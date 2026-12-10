@@ -8,6 +8,7 @@ Rust製のWindows向け画像ビューアーのお試し実装です。
 - [docs/SPEC.md](docs/SPEC.md)：合意済みの画面・操作仕様、軽量化方針、設計の変遷。
 - [docs/GLOSSARY.md](docs/GLOSSARY.md)：仕様・コード・テストで使用する用語集。
 - [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md)：Clean Architectureに沿った責務分離と依存関係。
+- [docs/TESTING.md](docs/TESTING.md)：画面なしのテスト、変更別の検証範囲、短い結果レポート。
 
 ## 起動
 
@@ -72,9 +73,11 @@ RustとWindows用リンカーのある環境で実行します。
 この作業場所では `build.ps1` が `../../work/toolchain` のポータブル環境を自動検出します。
 
 ```powershell
-./build.ps1 -Test
-./build.ps1
+./verify.ps1             # 差分からテストを選択し、releaseビルド
+./verify.ps1 -Scope All  # 全件検証
 ```
+
+実行予定だけ見る場合は `./verify.ps1 -PlanOnly`。反復中のビルド省略は `-SkipBuild`。詳細ログは `target/verification/` に保存し、成功時は短い結果だけ表示します。従来の `build.ps1` と `build.ps1 -Test` も利用できます。
 
 通常の開発環境では `cargo test --locked` / `cargo run --release --locked` も使えます。
 
@@ -93,7 +96,7 @@ API参考: [eframe App](https://docs.rs/eframe/0.33.3/eframe/trait.App.html)、[
 ## 確認結果
 
 - Windows GNU環境でreleaseビルド成功。EXEは約6.8 MB。
-- 単体テスト10件と依存方向の検査1件、計11件成功。表示単位、前後移動、フォルダ別設定、古い結果の破棄、旧設定互換性、デコード、ホイール入力を確認。
+- 単体テスト20件と依存方向の検査1件、計21件成功。入力変換、メニュー操作、最大化／復元要求、画像フィットと見開き配置を含めて画面なしで確認。
 - 30枚のテスト画像で一覧表示、日本語名の子フォルダへの移動を確認。
 - ダブルクリックで画像のみ表示、右キーで次画像、Escで一覧復帰を確認。
 - ウィンドウ最大化・復元に合わせた画像フィットを確認。

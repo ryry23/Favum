@@ -10,6 +10,7 @@ use crate::{
 };
 use std::{path::PathBuf, sync::Arc};
 
+#[derive(Debug, PartialEq, Eq)]
 pub(crate) enum ViewerCommand {
     OpenRoot(PathBuf),
     OpenFolder(PathBuf),

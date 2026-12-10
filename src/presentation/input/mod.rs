@@ -1,4 +1,9 @@
 mod wheel;
+mod window;
+pub(super) use window::maximize_command;
+
+#[cfg(test)]
+mod tests;
 use crate::application::viewing::{ViewerCommand, ViewerState};
 use eframe::egui::{self, Key};
 use wheel::WheelNavigation;

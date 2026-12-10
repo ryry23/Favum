@@ -2,6 +2,7 @@ mod spread_layout;
 use crate::{
     application::{loading::ImageRequest, viewing::ViewerService},
     presentation::{
+        input::maximize_command,
         menus,
         rendering::{TextureCache, paint_image},
     },
@@ -22,10 +23,8 @@ pub(super) fn image_view(
         ui.ctx().request_repaint();
         changed = true;
     }
-    if response.double_clicked() && !popup {
-        let maximized = ui.input(|i| i.viewport().maximized.unwrap_or(false));
-        ui.ctx()
-            .send_viewport_cmd(egui::ViewportCommand::Maximized(!maximized));
+    if let Some(command) = maximize_command(&response, popup || service.is_picking()) {
+        ui.ctx().send_viewport_cmd(command);
     }
     if let Some(contents) = service.current_contents() {
         if let Some(unit) = service.state().current_unit(contents.images.len()) {

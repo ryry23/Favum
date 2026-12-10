@@ -1,6 +1,9 @@
 use crate::{application::viewing::ViewerCommand, domain::viewing::DisplayMode};
 use eframe::egui;
 
+#[cfg(test)]
+mod tests;
+
 pub(super) fn main_menu(ctx: &egui::Context, picking: bool) -> Option<ViewerCommand> {
     let mut command = None;
     egui::TopBottomPanel::top("menu_bar").show(ctx, |ui| {
