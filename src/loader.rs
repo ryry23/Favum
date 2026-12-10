@@ -131,6 +131,22 @@ pub fn supported(path: &Path) -> bool {
         )
     })
 }
+/// Read headers only; use the same EXIF rotation as the actual image display.
+pub fn is_portrait(path: &Path) -> bool {
+    let result = (|| -> Result<bool, Box<dyn std::error::Error>> {
+        let mut decoder = image::ImageReader::open(path)?.into_decoder()?;
+        let (mut width, mut height) = decoder.dimensions();
+        use image::metadata::Orientation::*;
+        if matches!(
+            decoder.orientation()?,
+            Rotate90 | Rotate270 | Rotate90FlipH | Rotate270FlipH
+        ) {
+            std::mem::swap(&mut width, &mut height);
+        }
+        Ok(height > width)
+    })();
+    result.unwrap_or(false)
+}
 fn decode(path: &Path, edge: u32) -> Result<egui::ColorImage, Box<dyn std::error::Error>> {
     let mut reader = image::ImageReader::open(path)?;
     let mut limits = image::Limits::default();

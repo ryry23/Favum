@@ -1,6 +1,7 @@
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 mod loader;
 mod navigation;
+mod spread;
 use eframe::egui::{self, Color32, Key, Rect, Sense, Stroke, StrokeKind, TextureHandle, Vec2};
 use loader::{Loader, Request};
 use std::{
@@ -13,6 +14,8 @@ use std::{
 struct Settings {
     root: Option<PathBuf>,
     folder: Option<PathBuf>,
+    #[serde(default)]
+    spread_folders: HashSet<PathBuf>,
 }
 #[derive(Clone, Default)]
 struct Listing {
@@ -41,6 +44,11 @@ struct App {
     viewing: bool,
     columns: usize,
     wheel_navigation: navigation::WheelNavigation,
+    spread_groups: Option<Vec<std::ops::Range<usize>>>,
+    spread_loading: bool,
+    spread_tx: mpsc::Sender<(u64, Vec<std::ops::Range<usize>>)>,
+    spread_rx: mpsc::Receiver<(u64, Vec<std::ops::Range<usize>>)>,
+    scan_generation: Arc<std::sync::atomic::AtomicU64>,
 }
 impl App {
     fn new(cc: &eframe::CreationContext<'_>) -> Self {
@@ -64,6 +72,7 @@ impl App {
             .unwrap_or_default();
         let (scans_tx, scans_rx) = mpsc::channel();
         let (picker_tx, picker_rx) = mpsc::channel();
+        let (spread_tx, spread_rx) = mpsc::channel();
         let mut app = Self {
             settings,
             listings: HashMap::new(),
@@ -81,6 +90,11 @@ impl App {
             viewing: false,
             columns: 1,
             wheel_navigation: Default::default(),
+            spread_groups: None,
+            spread_loading: false,
+            spread_tx,
+            spread_rx,
+            scan_generation: Arc::new(std::sync::atomic::AtomicU64::new(0)),
         };
         if let Some(path) = std::env::args_os().nth(1).map(PathBuf::from) {
             app.set_root(path);
@@ -88,6 +102,7 @@ impl App {
         app
     }
     fn set_root(&mut self, path: PathBuf) {
+        let path = std::fs::canonicalize(&path).unwrap_or(path);
         let path = if path.is_file() {
             path.parent().unwrap_or(&path).to_owned()
         } else {
@@ -102,6 +117,10 @@ impl App {
         self.selected = None;
         self.viewing = false;
         self.generation += 1;
+        self.scan_generation
+            .store(self.generation, std::sync::atomic::Ordering::Relaxed);
+        self.spread_groups = None;
+        self.spread_loading = false;
         self.textures.clear();
         self.errors.clear();
     }
@@ -197,6 +216,34 @@ impl App {
             generation: self.generation,
         }
     }
+    fn spread_enabled(&self) -> bool {
+        self.settings
+            .folder
+            .as_ref()
+            .is_some_and(|p| self.settings.spread_folders.contains(p))
+    }
+    fn prepare_spreads(&mut self, files: &[PathBuf], ctx: &egui::Context) {
+        if self.spread_groups.is_some() || self.spread_loading || files.is_empty() {
+            return;
+        }
+        self.spread_loading = true;
+        let files = files.to_vec();
+        let generation = self.generation;
+        let token = self.scan_generation.clone();
+        let tx = self.spread_tx.clone();
+        let ctx = ctx.clone();
+        std::thread::spawn(move || {
+            let mut portrait = Vec::with_capacity(files.len());
+            for file in files {
+                if token.load(std::sync::atomic::Ordering::Relaxed) != generation {
+                    return;
+                }
+                portrait.push(loader::is_portrait(&file));
+            }
+            let _ = tx.send((generation, spread::groups(&portrait)));
+            ctx.request_repaint();
+        });
+    }
     fn paint_image(ui: &egui::Ui, rect: Rect, texture: &TextureHandle) {
         let size = texture.size_vec2();
         let scale = (rect.width() / size.x).min(rect.height() / size.y);
@@ -208,12 +255,31 @@ impl App {
             Color32::WHITE,
         );
     }
+    fn paint_page(&self, ui: &egui::Ui, rect: Rect, request: &Request) {
+        if let Some(texture) = self.textures.get(request) {
+            Self::paint_image(ui, rect, texture);
+        } else if self.errors.contains_key(request) {
+            ui.painter().text(
+                rect.center(),
+                egui::Align2::CENTER_CENTER,
+                "画像を読み込めません — Escで戻る",
+                egui::FontId::proportional(14.),
+                Color32::GRAY,
+            );
+        }
+    }
 }
 impl eframe::App for App {
     fn save(&mut self, storage: &mut dyn eframe::Storage) {
         eframe::set_value(storage, "settings", &self.settings);
     }
-    fn update(&mut self, ctx: &egui::Context, _: &mut eframe::Frame) {
+    fn update(&mut self, ctx: &egui::Context, frame: &mut eframe::Frame) {
+        while let Ok((generation, groups)) = self.spread_rx.try_recv() {
+            if generation == self.generation {
+                self.spread_groups = Some(groups);
+                self.spread_loading = false;
+            }
+        }
         while let Ok(path) = self.picker_rx.try_recv() {
             self.picking = false;
             if !path.as_os_str().is_empty() {
@@ -257,8 +323,12 @@ impl eframe::App for App {
             .and_then(|p| self.listings.get(p))
             .cloned();
         let files = listing.as_ref().map(|l| l.files.as_slice()).unwrap_or(&[]);
-        if ctx.input(|i| i.key_pressed(Key::Escape)) {
+        let popup_open = egui::Popup::is_any_open(ctx);
+        if ctx.input(|i| i.key_pressed(Key::Escape)) && !popup_open {
             self.viewing = false;
+        }
+        if self.viewing && self.spread_enabled() {
+            self.prepare_spreads(files, ctx);
         }
         if !files.is_empty() && !egui::Popup::is_any_open(ctx) && !self.picking {
             let step = if self.viewing { 1 } else { self.columns };
@@ -299,12 +369,20 @@ impl eframe::App for App {
                 self.wheel_navigation = Default::default();
             }
             if delta != 0 {
-                self.selected = Some(
-                    self.selected
-                        .unwrap_or(0)
-                        .saturating_add_signed(delta)
-                        .min(files.len() - 1),
-                );
+                if self.viewing && self.spread_enabled() {
+                    if let Some(groups) = &self.spread_groups {
+                        let current = spread::group_index(groups, self.selected.unwrap_or(0));
+                        let next = current.saturating_add_signed(delta).min(groups.len() - 1);
+                        self.selected = Some(groups[next].start);
+                    }
+                } else {
+                    self.selected = Some(
+                        self.selected
+                            .unwrap_or(0)
+                            .saturating_add_signed(delta)
+                            .min(files.len() - 1),
+                    );
+                }
             }
             if ctx.input(|i| i.key_pressed(Key::Enter)) && self.selected.is_some() {
                 self.viewing = true;
@@ -317,26 +395,103 @@ impl eframe::App for App {
                 .show(ctx, |ui| {
                     let response =
                         ui.interact(ui.max_rect(), ui.id().with("image_surface"), Sense::click());
-                    if response.double_clicked() {
+                    response.context_menu(|ui| {
+                        ui.menu_button("表示モード", |ui| {
+                            let mut enabled = self.spread_enabled();
+                            let before = enabled;
+                            let normal = ui.radio_value(&mut enabled, false, "通常表示").clicked();
+                            let spread = ui.radio_value(&mut enabled, true, "見開き表示").clicked();
+                            if before != enabled {
+                                if let Some(folder) = self.settings.folder.clone() {
+                                    if enabled {
+                                        self.settings.spread_folders.insert(folder);
+                                    } else {
+                                        self.settings.spread_folders.remove(&folder);
+                                    }
+                                }
+                                self.wheel_navigation = Default::default();
+                                if let Some(storage) = frame.storage_mut() {
+                                    eframe::set_value(storage, "settings", &self.settings);
+                                    storage.flush();
+                                }
+                                ctx.request_repaint();
+                            }
+                            if normal || spread {
+                                egui::Popup::close_all(ctx);
+                            }
+                        });
+                    });
+                    if response.double_clicked() && !popup_open {
                         let maximized = ctx.input(|i| i.viewport().maximized.unwrap_or(false));
                         ctx.send_viewport_cmd(egui::ViewportCommand::Maximized(!maximized));
                     }
-                    if let Some(path) = self.selected.and_then(|i| files.get(i)) {
+                    if let Some(selected) = self.selected.filter(|i| *i < files.len()) {
+                        let range = if self.spread_enabled() {
+                            self.spread_groups
+                                .as_ref()
+                                .map(|g| g[spread::group_index(g, selected)].clone())
+                                .unwrap_or(selected..selected + 1)
+                        } else {
+                            selected..selected + 1
+                        };
                         let edge = ((ui.available_size().max_elem() * ctx.pixels_per_point()).ceil()
                             as u32)
                             .div_ceil(256) * 256;
                         let edge = edge
                             .clamp(256, 4096)
                             .min(ctx.input(|i| i.max_texture_side) as u32);
-                        let request = self.request(path.clone(), edge);
-                        wanted.push(request.clone());
-                        if let Some(texture) = self.textures.get(&request) {
-                            Self::paint_image(ui, ui.max_rect(), texture);
-                        } else if let Some(error) = self.errors.get(&request) {
-                            ui.centered_and_justified(|ui| {
-                                ui.label("画像を読み込めません — Escで戻る")
-                                    .on_hover_text(error);
-                            });
+                        let requests: Vec<_> = range
+                            .map(|i| self.request(files[i].clone(), edge))
+                            .collect();
+                        wanted.extend(requests.iter().cloned());
+                        let area = ui.max_rect();
+                        if requests.len() == 2 {
+                            // Equal display height, adjacent inner edges, earlier page on the right.
+                            if let (Some(right), Some(left)) = (
+                                self.textures.get(&requests[0]),
+                                self.textures.get(&requests[1]),
+                            ) {
+                                let r = right.size_vec2();
+                                let l = left.size_vec2();
+                                let ratio_r = r.x / r.y;
+                                let ratio_l = l.x / l.y;
+                                let height = area.height().min(area.width() / (ratio_r + ratio_l));
+                                let start = area.center()
+                                    - egui::vec2(height * (ratio_r + ratio_l), height) / 2.;
+                                Self::paint_image(
+                                    ui,
+                                    Rect::from_min_size(
+                                        start,
+                                        egui::vec2(height * ratio_l, height),
+                                    ),
+                                    left,
+                                );
+                                Self::paint_image(
+                                    ui,
+                                    Rect::from_min_size(
+                                        start + egui::vec2(height * ratio_l, 0.),
+                                        egui::vec2(height * ratio_r, height),
+                                    ),
+                                    right,
+                                );
+                            } else {
+                                for (i, request) in requests.iter().enumerate() {
+                                    let rect = if i == 0 {
+                                        Rect::from_min_max(
+                                            egui::pos2(area.center().x, area.top()),
+                                            area.max,
+                                        )
+                                    } else {
+                                        Rect::from_min_max(
+                                            area.min,
+                                            egui::pos2(area.center().x, area.bottom()),
+                                        )
+                                    };
+                                    self.paint_page(ui, rect, request);
+                                }
+                            }
+                        } else {
+                            self.paint_page(ui, area, &requests[0]);
                         }
                     }
                 });
