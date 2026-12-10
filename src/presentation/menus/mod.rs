@@ -50,6 +50,19 @@ pub(super) fn context_menu(response: &egui::Response, mode: DisplayMode) -> Opti
                 egui::Popup::close_all(ui.ctx());
             }
         });
+        ui.separator();
+        if ui
+            .add(egui::Button::new("画像を閉じる").shortcut_text("Esc"))
+            .clicked()
+        {
+            command = Some(ViewerCommand::ShowList);
+            egui::Popup::close_all(ui.ctx());
+        }
+        ui.separator();
+        if ui.button("終了").clicked() {
+            egui::Popup::close_all(ui.ctx());
+            ui.ctx().send_viewport_cmd(egui::ViewportCommand::Close);
+        }
     });
     command
 }
