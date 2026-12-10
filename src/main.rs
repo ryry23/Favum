@@ -257,7 +257,7 @@ impl eframe::App for App {
         if ctx.input(|i| i.key_pressed(Key::Escape)) {
             self.viewing = false;
         }
-        if !files.is_empty() {
+        if !files.is_empty() && !egui::Popup::is_any_open(ctx) && !self.picking {
             let step = if self.viewing { 1 } else { self.columns };
             let delta = ctx.input(|i| {
                 if i.key_pressed(Key::ArrowRight) {
@@ -309,6 +309,30 @@ impl eframe::App for App {
                     }
                 });
         } else {
+            egui::TopBottomPanel::top("menu_bar").show(ctx, |ui| {
+                egui::MenuBar::new().ui(ui, |ui| {
+                    ui.menu_button(egui::RichText::new("☰").size(20.), |ui| {
+                        ui.set_min_width(220.);
+                        if ui
+                            .add_enabled(
+                                !self.picking,
+                                egui::Button::new("フォルダーを開く…").shortcut_text("Ctrl+O"),
+                            )
+                            .clicked()
+                        {
+                            ui.close();
+                            self.pick(ctx);
+                        }
+                        ui.separator();
+                        if ui.button("終了").clicked() {
+                            ui.close();
+                            ctx.send_viewport_cmd(egui::ViewportCommand::Close);
+                        }
+                    })
+                    .response
+                    .on_hover_text("メニュー");
+                });
+            });
             if let Some(root) = self.settings.root.clone() {
                 egui::SidePanel::left("folders")
                     .default_width(200.)
@@ -320,11 +344,6 @@ impl eframe::App for App {
             }
             egui::CentralPanel::default().show(ctx, |ui| {
                 if self.settings.root.is_none() {
-                    ui.centered_and_justified(|ui| {
-                        if ui.button("フォルダーを開く").clicked() {
-                            self.pick(ctx);
-                        }
-                    });
                     return;
                 }
                 if files.is_empty() {
