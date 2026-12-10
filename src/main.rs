@@ -1,5 +1,6 @@
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 mod loader;
+mod navigation;
 use eframe::egui::{self, Color32, Key, Rect, Sense, Stroke, StrokeKind, TextureHandle, Vec2};
 use loader::{Loader, Request};
 use std::{
@@ -39,6 +40,7 @@ struct App {
     selected: Option<usize>,
     viewing: bool,
     columns: usize,
+    wheel_navigation: navigation::WheelNavigation,
 }
 impl App {
     fn new(cc: &eframe::CreationContext<'_>) -> Self {
@@ -78,6 +80,7 @@ impl App {
             selected: None,
             viewing: false,
             columns: 1,
+            wheel_navigation: Default::default(),
         };
         if let Some(path) = std::env::args_os().nth(1).map(PathBuf::from) {
             app.set_root(path);
@@ -259,7 +262,7 @@ impl eframe::App for App {
         }
         if !files.is_empty() && !egui::Popup::is_any_open(ctx) && !self.picking {
             let step = if self.viewing { 1 } else { self.columns };
-            let delta = ctx.input(|i| {
+            let mut delta = ctx.input(|i| {
                 if i.key_pressed(Key::ArrowRight) {
                     1
                 } else if i.key_pressed(Key::ArrowLeft) {
@@ -272,6 +275,29 @@ impl eframe::App for App {
                     0
                 }
             });
+            if self.viewing {
+                let wheel_delta = ctx.input(|i| {
+                    let mut step = 0;
+                    for event in &i.events {
+                        if let egui::Event::MouseWheel {
+                            unit,
+                            delta,
+                            modifiers,
+                        } = event
+                        {
+                            if modifiers.is_none() {
+                                step += self.wheel_navigation.step(*unit, delta.y, i.time);
+                            }
+                        }
+                    }
+                    step.clamp(-1, 1)
+                });
+                if delta == 0 {
+                    delta = wheel_delta;
+                }
+            } else {
+                self.wheel_navigation = Default::default();
+            }
             if delta != 0 {
                 self.selected = Some(
                     self.selected
@@ -289,6 +315,12 @@ impl eframe::App for App {
             egui::CentralPanel::default()
                 .frame(egui::Frame::NONE.fill(Color32::BLACK))
                 .show(ctx, |ui| {
+                    let response =
+                        ui.interact(ui.max_rect(), ui.id().with("image_surface"), Sense::click());
+                    if response.double_clicked() {
+                        let maximized = ctx.input(|i| i.viewport().maximized.unwrap_or(false));
+                        ctx.send_viewport_cmd(egui::ViewportCommand::Maximized(!maximized));
+                    }
                     if let Some(path) = self.selected.and_then(|i| files.get(i)) {
                         let edge = ((ui.available_size().max_elem() * ctx.pixels_per_point()).ceil()
                             as u32)
