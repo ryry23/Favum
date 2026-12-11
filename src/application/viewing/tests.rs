@@ -150,3 +150,98 @@ fn old_metadata_and_root_scans_cannot_replace_current_folder() {
     assert!(!s.is_picking());
     assert_eq!(s.settings().folder, Some(PathBuf::from("new")));
 }
+
+#[test]
+fn prefetch_follows_exactly_one_unit_and_respects_limits() {
+    let (mut s, io, _) = setup();
+    s.execute(ViewerCommand::OpenRoot("root".into()));
+    s.poll();
+    folder(&io, 1, "root", 6);
+    s.poll();
+    s.execute(ViewerCommand::OpenImage(0));
+    let current = |s: &ViewerService, edge| {
+        s.state()
+            .current_unit(6)
+            .unwrap()
+            .images
+            .map(|i| s.request(format!("root/{i}.png").into(), edge))
+            .collect::<Vec<_>>()
+    };
+    assert_eq!(
+        s.prefetch_requests(&current(&s, 1024)),
+        vec![s.request("root/1.png".into(), 1024)]
+    );
+    s.execute(ViewerCommand::SetDisplayMode(DisplayMode::Spread));
+    assert!(s.prefetch_requests(&current(&s, 1024)).is_empty());
+    io.borrow_mut().events.push(BackgroundEvent::Metadata {
+        generation: s.generation(),
+        images: vec![
+            ImageMetadata {
+                width: 4135,
+                height: 5845
+            };
+            6
+        ],
+    });
+    s.poll();
+    let next = s.prefetch_requests(&current(&s, 1024));
+    assert_eq!(
+        next,
+        vec![
+            s.request("root/1.png".into(), 1024),
+            s.request("root/2.png".into(), 1024)
+        ]
+    );
+    assert!(
+        s.prefetch_requests(&current(&s, 4096)).is_empty(),
+        "Pair exceeds prefetch budget"
+    );
+    s.execute(ViewerCommand::Next);
+    assert_eq!(
+        current(&s, 1024),
+        next,
+        "Prepared pair must match navigation requests exactly"
+    );
+    assert_eq!(s.prefetch_requests(&next).len(), 2);
+    s.execute(ViewerCommand::Next);
+    assert_eq!(
+        s.prefetch_requests(&current(&s, 1024)),
+        vec![s.request("root/5.png".into(), 1024)]
+    );
+    s.execute(ViewerCommand::Next);
+    assert!(s.prefetch_requests(&current(&s, 1024)).is_empty());
+    s.execute(ViewerCommand::Previous);
+    s.execute(ViewerCommand::PickFolder);
+    assert!(s.prefetch_requests(&current(&s, 1024)).is_empty());
+    io.borrow_mut().events.push(BackgroundEvent::Picked(None));
+    s.poll();
+    s.execute(ViewerCommand::ShowList);
+    assert!(s.prefetch_requests(&current(&s, 1024)).is_empty());
+}
+
+#[test]
+fn prefetch_results_are_accepted_only_while_retained() {
+    use crate::application::loading::{DecodedImage, ImageResult};
+    let (mut s, io, _) = setup();
+    let current = s.request("current.png".into(), 1024);
+    let next = s.request("next.png".into(), 1024);
+    let event = || {
+        BackgroundEvent::Image(ImageResult {
+            request: next.clone(),
+            result: Ok(DecodedImage {
+                size: [1, 1],
+                rgba: vec![255; 4],
+            }),
+        })
+    };
+    s.request_images(&[current.clone(), next.clone()], vec![next.clone()]);
+    io.borrow_mut().events.push(event());
+    assert_eq!(s.poll().len(), 1);
+    s.request_images(&[current], vec![]);
+    io.borrow_mut().events.push(event());
+    assert!(s.poll().is_empty());
+    s.request_images(std::slice::from_ref(&next), vec![]);
+    s.execute(ViewerCommand::OpenFolder("other".into()));
+    io.borrow_mut().events.push(event());
+    assert!(s.poll().is_empty());
+}

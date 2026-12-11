@@ -90,7 +90,8 @@ impl eframe::App for ViewerApp {
                 );
             });
         }
-        let missing = self.textures.retain_and_missing(&wanted);
-        self.service.request_images(&wanted, missing);
+        let prefetch = self.service.prefetch_requests(&wanted);
+        let (retained, missing) = self.textures.prepare_requests(&wanted, &prefetch);
+        self.service.request_images(&retained, missing);
     }
 }

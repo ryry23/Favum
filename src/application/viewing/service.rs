@@ -91,6 +91,53 @@ impl ViewerService {
         self.loading.replace(wanted);
         self.backend.replace_images(missing);
     }
+    /// Forward-only prefetch: one display unit, at most 64 MiB of RGBA textures.
+    /// The square estimate deliberately overestimates portrait/landscape output.
+    pub fn prefetch_requests(&self, current: &[ImageRequest]) -> Vec<ImageRequest> {
+        const PREFETCH_BYTES: u64 = 64 * 1024 * 1024;
+        if !self.state.viewing || self.picking || current.is_empty() {
+            return Vec::new();
+        }
+        let Some(contents) = self.current_contents() else {
+            return Vec::new();
+        };
+        let Some(unit) = self.state.current_unit(contents.images.len()) else {
+            return Vec::new();
+        };
+        let edge = current[0].edge;
+        let expected: Vec<_> = unit
+            .images
+            .clone()
+            .map(|i| self.request(contents.images[i].path.clone(), edge))
+            .collect();
+        if current != expected {
+            return Vec::new();
+        }
+        let next = if self.state.display_mode == DisplayMode::Spread {
+            let Some(units) = &self.state.units else {
+                return Vec::new();
+            };
+            units
+                .iter()
+                .find(|u| u.images.start == unit.images.end)
+                .map(|u| u.images.clone())
+        } else {
+            (unit.images.end < contents.images.len())
+                .then_some(unit.images.end..unit.images.end + 1)
+        };
+        let Some(next) = next else {
+            return Vec::new();
+        };
+        let bytes = u64::from(edge)
+            .saturating_mul(u64::from(edge))
+            .saturating_mul(4)
+            .saturating_mul(next.len() as u64);
+        if bytes > PREFETCH_BYTES {
+            return Vec::new();
+        }
+        next.map(|i| self.request(contents.images[i].path.clone(), edge))
+            .collect()
+    }
     pub fn save(&mut self) {
         self.error = self.store.save(&self.settings).err();
     }
