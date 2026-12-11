@@ -174,6 +174,7 @@ impl ViewerService {
                     if generation == self.loading.generation() =>
                 {
                     self.state.units = Some(display_units(DisplayMode::Spread, &images));
+                    self.state.metadata = images;
                     self.state.metadata_pending = false;
                 }
                 BackgroundEvent::Image(result) if self.loading.accepts(&result.request) => {

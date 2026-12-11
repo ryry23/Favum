@@ -106,6 +106,8 @@ fn modes_are_per_folder_saved_and_restored_without_gui() {
     });
     s.poll();
     assert_eq!(s.state().current_unit(6).unwrap().images, 1..3);
+    assert_eq!(s.state().metadata[1].width, 400);
+    assert_eq!(s.state().metadata[1].height, 600);
     s.execute(ViewerCommand::Next);
     assert_eq!(s.state().selected, Some(3));
     s.execute(ViewerCommand::Previous);
@@ -114,6 +116,7 @@ fn modes_are_per_folder_saved_and_restored_without_gui() {
     assert_eq!(s.state().current_unit(6).unwrap().images, 1..2);
     s.execute(ViewerCommand::SetDisplayMode(DisplayMode::Spread));
     s.execute(ViewerCommand::OpenFolder("photos".into()));
+    assert!(s.state().metadata.is_empty());
     assert_eq!(s.state().display_mode, DisplayMode::Single);
     assert!(!s.state().viewing);
     s.execute(ViewerCommand::OpenFolder("root".into()));
@@ -139,6 +142,7 @@ fn old_metadata_and_root_scans_cannot_replace_current_folder() {
     s.poll();
     assert_eq!(s.current_contents().unwrap().images.len(), 2);
     assert!(s.state().units.is_none());
+    assert!(s.state().metadata.is_empty());
     s.execute(ViewerCommand::PickFolder);
     assert!(s.is_picking());
     io.borrow_mut().events.push(BackgroundEvent::Picked(None));

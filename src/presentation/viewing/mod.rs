@@ -1,6 +1,9 @@
 mod spread_layout;
+#[cfg(test)]
+mod tests;
 use crate::{
     application::{loading::ImageRequest, viewing::ViewerService},
+    domain::image::ImageMetadata,
     presentation::{
         input::maximize_command,
         menus,
@@ -37,27 +40,14 @@ pub(super) fn image_view(
                 .min(ui.input(|i| i.max_texture_side) as u32);
             let requests: Vec<_> = unit
                 .images
+                .clone()
                 .map(|i| service.request(contents.images[i].path.clone(), edge))
                 .collect();
             wanted.extend(requests.iter().cloned());
             let area = ui.max_rect();
             if requests.len() == 2 {
-                if let (Some(right), Some(left)) =
-                    (textures.get(&requests[0]), textures.get(&requests[1]))
-                {
-                    let (right_rect, left_rect) =
-                        spread_layout::rects(area, right.size_vec2(), left.size_vec2());
-                    paint_image(ui, left_rect, left);
-                    paint_image(ui, right_rect, right);
-                } else {
-                    for (i, request) in requests.iter().enumerate() {
-                        let rect = if i == 0 {
-                            Rect::from_min_max(egui::pos2(area.center().x, area.top()), area.max)
-                        } else {
-                            Rect::from_min_max(area.min, egui::pos2(area.center().x, area.bottom()))
-                        };
-                        paint_result(ui, rect, request, textures);
-                    }
+                if let Some(metadata) = service.state().metadata.get(unit.images) {
+                    paint_spread(ui, area, &requests, metadata, textures);
                 }
             } else {
                 paint_result(ui, area, &requests[0], textures);
@@ -65,6 +55,19 @@ pub(super) fn image_view(
         }
     }
     changed
+}
+// Layout depends on oriented source dimensions, never on which texture arrived first.
+fn paint_spread(
+    ui: &egui::Ui,
+    area: Rect,
+    requests: &[ImageRequest],
+    metadata: &[ImageMetadata],
+    textures: &TextureCache,
+) {
+    let size = |m: ImageMetadata| egui::vec2(m.width as f32, m.height as f32);
+    let (right, left) = spread_layout::rects(area, size(metadata[0]), size(metadata[1]));
+    paint_result(ui, left, &requests[1], textures);
+    paint_result(ui, right, &requests[0], textures);
 }
 fn paint_result(ui: &egui::Ui, rect: Rect, request: &ImageRequest, textures: &TextureCache) {
     if let Some(texture) = textures.get(request) {

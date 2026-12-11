@@ -1,3 +1,4 @@
+use crate::domain::image::ImageMetadata;
 use crate::domain::viewing::{Direction, DisplayMode, DisplayUnit, navigate, unit_index};
 
 #[derive(Default)]
@@ -7,6 +8,7 @@ pub(crate) struct ViewerState {
     pub display_mode: DisplayMode,
     pub units: Option<Vec<DisplayUnit>>,
     pub metadata_pending: bool,
+    pub metadata: Vec<ImageMetadata>,
 }
 impl ViewerState {
     pub fn current_unit(&self, count: usize) -> Option<DisplayUnit> {
