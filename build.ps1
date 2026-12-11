@@ -14,6 +14,6 @@ if ($Test) {
     cargo build --release --locked --manifest-path "$PSScriptRoot/Cargo.toml"
     if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
     New-Item -ItemType Directory -Force "$PSScriptRoot/dist" | Out-Null
-    Copy-Item "$PSScriptRoot/target/release/minimal-viewer.exe" "$PSScriptRoot/dist/minimal-viewer.exe" -Force
+    Copy-Item "$PSScriptRoot/target/release/pixhive.exe" "$PSScriptRoot/dist/PixHive.exe" -Force
 }
 exit $LASTEXITCODE

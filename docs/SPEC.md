@@ -1,10 +1,12 @@
-# Minimal Viewer 設計・仕様
+# PixHive 設計・仕様
 
 最終更新：2026-12-10。チャットで合意した仕様を保存する。実装の入口は `../AGENTS.md`、利用方法は `../README.md` を参照。
 
 用語は [GLOSSARY.md](GLOSSARY.md)、責務・依存方向は [ARCHITECTURE.md](ARCHITECTURE.md) に定義する。日本語表記は「フォルダ」に統一する。
 
 ## 目的
+
+アプリの表示名・ウィンドウタイトルはリポジトリと同じ「PixHive」。配布EXEは `PixHive.exe`、Cargoパッケージ名は `pixhive` とする。設定・キャッシュは引き続きEXE隣の `viewer-data/` を使用する。
 
 Rustで軽量なWindows用画像ビューアーを作る。フォルダをツリーで移動し、見やすいサムネイルから画像を開く。機能や装飾より、操作の少なさと応答性を優先する。
 

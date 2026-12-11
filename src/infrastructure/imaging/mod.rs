@@ -55,8 +55,7 @@ mod tests {
     }
     #[test]
     fn dimensions_thumbnail_and_corruption() {
-        let path =
-            std::env::temp_dir().join(format!("minimal-viewer-decoder-{}.png", std::process::id()));
+        let path = std::env::temp_dir().join(format!("pixhive-decoder-{}.png", std::process::id()));
         image::RgbaImage::new(800, 400).save(&path).unwrap();
         assert_eq!(decode(&path, 160).unwrap().size, [160, 80]);
         assert!(!metadata(&path).is_portrait());

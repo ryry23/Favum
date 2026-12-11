@@ -57,7 +57,7 @@ try {
             $env:CARGO_TARGET_X86_64_PC_WINDOWS_GNU_LINKER = "$portable/gcc/mingw64/bin/gcc.exe"
         }
         Invoke-Check 'format' 'cargo' @('fmt', '--', '--check')
-        $testArgs = @('test', '--locked', '--bin', 'minimal-viewer')
+        $testArgs = @('test', '--locked', '--bin', 'pixhive')
         if ($Scope -eq 'Presentation') { $testArgs += 'presentation::' }
         if ($Scope -eq 'Infrastructure') {
             $testArgs += @('--', '--skip', 'domain::', '--skip', 'presentation::')

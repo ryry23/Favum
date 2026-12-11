@@ -18,7 +18,7 @@ fn main() -> eframe::Result {
     let font = std::fs::read("C:/Windows/Fonts/meiryo.ttc").ok();
     let initial = std::env::args_os().nth(1).map(std::path::PathBuf::from);
     eframe::run_native(
-        "Minimal Viewer",
+        "PixHive",
         eframe::NativeOptions {
             viewport: eframe::egui::ViewportBuilder::default()
                 .with_inner_size([1100., 720.])
