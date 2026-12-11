@@ -192,8 +192,11 @@ fn prefetch_follows_exactly_one_unit_and_respects_limits() {
             s.request("root/2.png".into(), 1024)
         ]
     );
+    for edge in [3072, 3840, 4096] {
+        assert_eq!(s.prefetch_requests(&current(&s, edge)).len(), 2);
+    }
     assert!(
-        s.prefetch_requests(&current(&s, 4096)).is_empty(),
+        s.prefetch_requests(&current(&s, 8192)).is_empty(),
         "Pair exceeds prefetch budget"
     );
     s.execute(ViewerCommand::Next);

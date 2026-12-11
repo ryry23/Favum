@@ -2,7 +2,9 @@ use super::ViewerState;
 use crate::{
     application::{
         browsing::{BrowserState, FolderContents},
-        loading::{ImageRequest, ImageResult, LoadingCoordinator},
+        loading::{
+            ImageRequest, ImageResult, LoadingCoordinator, PREFETCH_BYTES, estimated_rgba_bytes,
+        },
         ports::{BackgroundEvent, BackgroundPort, SettingsStore},
         settings::{AppSettings, FolderSettings},
     },
@@ -91,10 +93,8 @@ impl ViewerService {
         self.loading.replace(wanted);
         self.backend.replace_images(missing);
     }
-    /// Forward-only prefetch: one display unit, at most 64 MiB of RGBA textures.
-    /// The square estimate deliberately overestimates portrait/landscape output.
+    /// Forward-only prefetch, bounded by oriented image dimensions and the RGBA budget.
     pub fn prefetch_requests(&self, current: &[ImageRequest]) -> Vec<ImageRequest> {
-        const PREFETCH_BYTES: u64 = 64 * 1024 * 1024;
         if !self.state.viewing || self.picking || current.is_empty() {
             return Vec::new();
         }
@@ -128,10 +128,12 @@ impl ViewerService {
         let Some(next) = next else {
             return Vec::new();
         };
-        let bytes = u64::from(edge)
-            .saturating_mul(u64::from(edge))
-            .saturating_mul(4)
-            .saturating_mul(next.len() as u64);
+        let bytes = next.clone().fold(0u64, |sum, i| {
+            sum.saturating_add(estimated_rgba_bytes(
+                self.state.metadata.get(i).copied(),
+                edge,
+            ))
+        });
         if bytes > PREFETCH_BYTES {
             return Vec::new();
         }
