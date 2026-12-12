@@ -1,12 +1,12 @@
 use crate::{
     application::{
-        loading::{ImageRequest, ImageResult},
+        loading::{DecodedImage, ImageRequest, ImageResult},
         ports::{BackgroundEvent, BackgroundPort},
     },
     domain::image::ImageList,
 };
 use std::{
-    collections::VecDeque,
+    collections::{HashSet, VecDeque},
     path::PathBuf,
     sync::{
         Arc, Condvar, Mutex,
@@ -18,8 +18,13 @@ use std::{
 type Wake = Arc<dyn Fn() + Send + Sync>;
 struct Queue {
     requests: VecDeque<ImageRequest>,
+    // Includes decoding and completed results not yet delivered by poll().
+    in_flight: HashSet<ImageRequest>,
     closed: bool,
 }
+
+#[cfg(test)]
+mod tests;
 
 pub(crate) struct WorkerBackend {
     queue: Arc<(Mutex<Queue>, Condvar)>,
@@ -32,9 +37,18 @@ pub(crate) struct WorkerBackend {
 }
 impl WorkerBackend {
     pub fn new(cache: PathBuf, wake: Wake) -> Self {
+        Self::with_loader(wake, move |request| {
+            super::cache::load(&request.path, request.edge, &cache)
+        })
+    }
+    fn with_loader(
+        wake: Wake,
+        load: impl Fn(&ImageRequest) -> Result<DecodedImage, String> + Send + 'static,
+    ) -> Self {
         let queue = Arc::new((
             Mutex::new(Queue {
                 requests: VecDeque::new(),
+                in_flight: HashSet::new(),
                 closed: false,
             }),
             Condvar::new(),
@@ -57,12 +71,15 @@ impl WorkerBackend {
                     if q.closed {
                         break;
                     }
-                    q.requests.pop_front().unwrap()
+                    let request = q.requests.pop_front().unwrap();
+                    q.in_flight.insert(request.clone());
+                    request
                 };
                 if request.generation != token.load(Ordering::Relaxed) {
+                    worker_queue.0.lock().unwrap().in_flight.remove(&request);
                     continue;
                 }
-                let result = super::cache::load(&request.path, request.edge, &cache);
+                let result = load(&request);
                 if image_tx
                     .send(BackgroundEvent::Image(ImageResult { request, result }))
                     .is_err()
@@ -136,11 +153,24 @@ impl BackgroundPort for WorkerBackend {
     }
     fn replace_images(&mut self, requests: Vec<ImageRequest>) {
         let (lock, wake) = &*self.queue;
-        lock.lock().unwrap().requests = requests.into();
+        let mut queue = lock.lock().unwrap();
+        let mut seen = HashSet::new();
+        queue.requests = requests
+            .into_iter()
+            .filter(|r| !queue.in_flight.contains(r) && seen.insert(r.clone()))
+            .collect();
+        drop(queue);
         wake.notify_one();
     }
     fn poll(&mut self) -> Vec<BackgroundEvent> {
-        self.rx.try_iter().chain(self.image_rx.try_iter()).collect()
+        let events: Vec<_> = self.rx.try_iter().chain(self.image_rx.try_iter()).collect();
+        let mut queue = self.queue.0.lock().unwrap();
+        for event in &events {
+            if let BackgroundEvent::Image(result) = event {
+                queue.in_flight.remove(&result.request);
+            }
+        }
+        events
     }
 }
 impl Drop for WorkerBackend {
