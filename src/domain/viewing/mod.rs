@@ -13,3 +13,13 @@ pub(crate) enum Direction {
     Next,
     Previous,
 }
+
+pub(crate) fn loop_index(index: usize, count: usize, direction: Direction) -> Option<usize> {
+    if index >= count {
+        return None;
+    }
+    Some(match direction {
+        Direction::Next => (index + 1) % count,
+        Direction::Previous => index.checked_sub(1).unwrap_or(count - 1),
+    })
+}

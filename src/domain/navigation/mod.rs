@@ -1,0 +1,87 @@
+use std::path::{Component, Path, PathBuf};
+
+pub(crate) fn contains(root: &Path, path: &Path) -> bool {
+    !root.as_os_str().is_empty()
+        && path.strip_prefix(root).is_ok_and(|rest| {
+            rest.components()
+                .all(|part| matches!(part, Component::Normal(_)))
+        })
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum Step {
+    Back,
+    Forward,
+    Up,
+}
+
+#[derive(Clone, Default)]
+pub(crate) struct HistoryEntry {
+    pub folder: PathBuf,
+    pub selected: Option<PathBuf>,
+    pub offset: f32,
+}
+#[derive(Default)]
+pub(crate) struct NavigationHistory {
+    entries: Vec<HistoryEntry>,
+    cursor: usize,
+}
+impl NavigationHistory {
+    pub fn current(&self) -> Option<&HistoryEntry> {
+        self.entries.get(self.cursor)
+    }
+    pub fn remember(&mut self, selected: Option<PathBuf>, offset: f32) {
+        if let Some(entry) = self.entries.get_mut(self.cursor) {
+            entry.selected = selected;
+            entry.offset = offset;
+        }
+    }
+    pub fn target(&self, step: Step) -> Option<&Path> {
+        let current = self.current()?;
+        match step {
+            Step::Back => Some(&self.entries.get(self.cursor.checked_sub(1)?)?.folder),
+            Step::Forward => Some(&self.entries.get(self.cursor + 1)?.folder),
+            Step::Up => current.folder.parent(),
+        }
+    }
+    pub fn skip(&mut self, step: Step) {
+        match step {
+            Step::Back if self.cursor > 0 => {
+                self.cursor -= 1;
+                self.entries.remove(self.cursor);
+            }
+            Step::Forward if self.cursor + 1 < self.entries.len() => {
+                self.entries.remove(self.cursor + 1);
+            }
+            _ => {}
+        }
+    }
+    pub fn commit(&mut self, folder: PathBuf, step: Option<Step>) {
+        match step {
+            Some(Step::Back) => self.cursor -= 1,
+            Some(Step::Forward) => self.cursor += 1,
+            _ => {
+                let selected = if step == Some(Step::Up) {
+                    self.current().map(|e| e.folder.clone())
+                } else {
+                    None
+                };
+                self.entries.truncate(self.cursor + 1);
+                self.entries.push(HistoryEntry {
+                    folder,
+                    selected,
+                    offset: 0.,
+                });
+                self.cursor = self.entries.len() - 1;
+            }
+        }
+    }
+}
+#[test]
+fn scope_uses_components() {
+    let root = Path::new("base");
+    assert!(contains(root, root));
+    assert!(contains(root, Path::new("base/a")));
+    assert!(!contains(root, Path::new("base/../outside")));
+    assert!(!contains(root, Path::new("base2/a")));
+}

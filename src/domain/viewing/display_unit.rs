@@ -34,10 +34,7 @@ pub(crate) fn navigate(
     direction: Direction,
 ) -> Option<usize> {
     let current = unit_index(units, selected)?;
-    let next = match direction {
-        Direction::Next => (current + 1).min(units.len() - 1),
-        Direction::Previous => current.saturating_sub(1),
-    };
+    let next = super::loop_index(current, units.len(), direction)?;
     Some(units[next].images.start)
 }
 
@@ -58,8 +55,11 @@ mod tests {
             vec![0..1, 1..3, 3..5, 5..6]
         );
         assert_eq!(navigate(&units, 4, Direction::Previous), Some(1));
-        assert_eq!(navigate(&units, 5, Direction::Next), Some(5));
-        assert_eq!(navigate(&units, 0, Direction::Previous), Some(0));
+        assert_eq!(navigate(&units, 5, Direction::Next), Some(0));
+        assert_eq!(navigate(&units, 0, Direction::Previous), Some(5));
+        let paired = display_units(DisplayMode::Spread, &[portrait(); 5]);
+        assert_eq!(navigate(&paired, 0, Direction::Previous), Some(3));
+        assert_eq!(navigate(&paired, 4, Direction::Next), Some(0));
         assert_eq!(navigate(&[], 0, Direction::Next), None);
     }
     #[test]

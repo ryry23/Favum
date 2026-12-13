@@ -1,3 +1,4 @@
+use super::navigation::{Destination, Visit};
 use crate::{
     application::{
         browsing::FolderContents,
@@ -9,9 +10,9 @@ use crate::{
 use std::path::PathBuf;
 
 pub(crate) enum BackgroundEvent {
-    Root {
+    Visited {
         id: u64,
-        result: Result<PathBuf, String>,
+        result: Result<Visit, String>,
     },
     Picked(Option<PathBuf>),
     Folder {
@@ -27,7 +28,8 @@ pub(crate) enum BackgroundEvent {
 }
 /// Asynchronous IO boundary. Implementations schedule work and publish completions.
 pub(crate) trait BackgroundPort {
-    fn open_root(&mut self, id: u64, path: PathBuf);
+    fn visit(&mut self, id: u64, destination: Destination);
+    fn set_scope(&mut self, root: PathBuf);
     fn pick_folder(&mut self);
     fn scan_folder(&mut self, epoch: u64, path: PathBuf);
     fn read_metadata(&mut self, generation: u64, images: ImageList);

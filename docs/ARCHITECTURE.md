@@ -2,7 +2,7 @@
 
 ## 目的と依存規則
 
-単一Rustクレート内でClean Architectureの依存性規則を適用する。画面の変更、画像読み込み方式の変更、閲覧ルールの変更を別の場所で行えるようにする。
+Clean Architectureの依存性規則を適用する。表示にはGPUIを使用する。画面の変更、画像読み込み方式の変更、閲覧ルールの変更を別の場所で行えるようにする。
 
 ```text
 Presentation ──→ Application ──→ Domain
@@ -12,59 +12,30 @@ Infrastructure ────────┘
 main.rs：具体的な実装を生成して接続するComposition Root
 ```
 
-- Domainは外側のレイヤー、egui、画像ライブラリ、ファイル操作に依存しない。
+- Domainは外側のレイヤー、GPUI、画像ライブラリ、ファイル操作に依存しない。
 - ApplicationはDomainと自ら定義するポートに依存する。GUI、ファイル形式、スレッド実装を知らない。
 - InfrastructureはApplicationのポートを実装する。Presentationには依存しない。
-- PresentationはApplicationの操作と読み取り用状態、Domainの語彙を使う。Infrastructureを直接呼ばない。
-- モジュールは原則非公開。必要な型・操作だけを `pub(crate)` 等で公開する。複数クレートへの分割は現時点では行わない。
+- PresentationはApplicationとDomainを参照し、Infrastructureを直接呼ばない。
 
-## 現在の構成
+## GPUIと起動処理
 
-```text
-src/
-├── main.rs                         # 起動、依存の生成・接続、フォント取得
-├── domain/
-│   ├── image/                      # Image、ImageList、ImageMetadata
-│   └── viewing/
-│       └── display_unit.rs         # DisplayUnit、組み合わせ、前後移動
-├── application/
-│   ├── browsing/                   # フォルダ取得状態、古い結果の拒否
-│   ├── loading/                    # 要求、RGBAデータ、要求の世代・可視範囲管理
-│   ├── ports/                      # BackgroundPort、SettingsStore
-│   ├── settings/                   # AppSettings、FolderSettings
-│   └── viewing/
-│       ├── service.rs              # ViewerCommandの実行、取得・保存の判断
-│       ├── state.rs                # ViewerState、現在の表示単位
-│       └── tests.rs                # 偽ポートを使った画面なしのテスト
-├── infrastructure/
-│   ├── filesystem/                 # フォルダ探索、起点の正規化
-│   ├── imaging/                    # 形式判定、ヘッダー取得、EXIF、デコード
-│   ├── cache/                      # サムネイルの保存・再利用・上限整理
-│   ├── persistence/                # RON保存、旧設定の読込
-│   └── background/                 # スレッド、チャネル、キュー、OS選択ダイアログ
-└── presentation/
-    ├── app.rs                      # フレーム処理の接続
-    ├── browsing/
-    │   ├── folder_tree.rs
-    │   └── thumbnail_grid.rs
-    ├── viewing/
-    │   └── spread_layout.rs        # 見開きの画面上の矩形計算
-    ├── menus/                      # 三本線、右クリックサブメニュー
-    ├── input/
-    │   └── wheel.rs                # キー・ホイール→ViewerCommand
-    └── rendering/
-        └── textures.rs             # RGBA→egui、GPUリソースの寿命
-```
+`src/main.rs` がViewerService、WorkerBackend、FileSettingsStoreを接続し、ウィンドウ状態を復元・保存する。
+`src/presentation/` は入力と画面接続（mod.rs）、RenderImageの寿命・BGRA変換・先読みの実バイト上限（images.rs）、純粋な矩形計算（layout.rs）を担当する。Domain／Application／InfrastructureにGPUI型は導入しない。依存方向の回帰検査にも `gpui::` を追加する。
 
-各ディレクトリの入口は `mod.rs`。同じ責務のコードが小さい場合は入口に置き、内容が増えた時に内部ファイルへ分ける。空の抽象化や用途のないディレクトリは作らない。
+ワーカーの完了通知は容量1のasync-channelでまとめ、GPUIの非同期タスクから再描画を通知する。アイドル時の定周期ポーリングはしない。画像の保持対象から外れた際はGPUIの画像アトラスも解放する。先読みはCPU上のRenderImage準備までで、初描画時のGPU転送費用は比較計測で別に扱う。
 
+BrowserState は子フォルダを先頭に含む一覧の選択位置を保持する。FolderContents が一覧位置を画像番号に変換し、ViewerState の画像移動・見開き・先読みには画像番号だけを使う。
+
+一覧のツリー、表示行とスクロール位置は browser.rs、メニューは menus.rs に置く。ウィンドウ状態の保存・復元は起動処理が担当する。
+
+GPUIのImagesは読み込み要求（current）と画面に確定済みの要求（displayed）を分離する。presentで最新の表示単位の全件成功／失敗を確認して、要求と配置比率を一括確定する。ViewerState::neighborsで循環する前後各5組を移動方向優先で列挙する。prepare_viewは表示中の旧組と現在を重複なく計上し、実データと未取得分の最大サイズの合計が1GiB以内に収まる組だけを要求する。表示を離れた画像のGPUアトラスは解放し、範囲内のCPUバッファを再利用する。旧組を再要求しない。これにより途中の組の完了が最新の選択を上書きせず、読み込み中の配置も変わらない。フォルダ世代変更・画像を閉じる操作では保持を解除する。
 ## 境界と処理の流れ
 
 ### 表示と移動
 
 Presentationは入力を `ViewerCommand::Next`、`Previous`、`SetDisplayMode` などに変換する。Applicationが現在の状態に操作を適用し、Domainが表示単位を決める。
 
-Domainは「先頭1枚を単独」「縦長が続いたら2枚」「先頭・末尾で止まる」を扱う。Presentationは返された表示単位を描画する。どの画像を組にするかと、左右どの位置に描くかは別の責務。
+Domainは表紙・縦長の組み合わせと表示単位の循環移動を扱う。Applicationは画像表示中の移動と順方向の先読みに同じ循環規則を使い、一覧の選択は端で止める。Presentationは表示単位の左右の配置を決める。
 
 ウィンドウの最大化、ポップアップ、ホイール微小入力の蓄積、DPI、表示サイズはPresentation側の責務。ウィンドウ状態をドメインに持ち込まない。
 
@@ -74,7 +45,7 @@ ViewerStateは表示単位の判定に使ったImageMetadataを現在のフォ�
 
 `BackgroundPort` は非同期I/Oの窓口。フォルダ取得・ヘッダー取得・画像要求・フォルダ選択を受け付け、`BackgroundEvent` で結果を返す。現段階ではキューと完了通知を一つのアダプターに集約し、汎用イベントバスは導入しない。独立した実装が必要になった場合に能力別ポートへ分割する。
 
-Applicationが「何をいつ要求するか」と「どの結果を採用するか」を決める。Infrastructureがスレッド、チャネル、待機キュー、ファイルI/Oを扱う。完了時の通知はComposition Rootから注入したコールバックで行い、InfrastructureはeguiのContextを保持しない。
+Applicationが「何をいつ要求するか」と「どの結果を採用するか」を決める。Infrastructureがスレッド、チャネル、待機キュー、ファイルI/Oを扱う。完了時の通知はComposition Rootから注入したコールバックで行い、InfrastructureはGPUIのContextを保持しない。
 
 - 画像結果は閲覧世代と現在の表示要求の両方を照合する。
 - フォルダ内容は起点変更の世代を照合し、起点を開き直す前の結果を採用しない。
@@ -84,33 +55,13 @@ Applicationが「何をいつ要求するか」と「どの結果を採用する
 - ワーカー破棄時に待機を解除する。実行中のファイルI/Oを強制中断するものではない。
 
 ### 画像とキャッシュ
+## 保存と検証
 
-デコーダーは `DecodedImage { size, rgba }` を返す。非乗算RGBAでありeguiの型ではない。サムネイルのディスクキャッシュはInfrastructure、GPUテクスチャとその可視範囲管理はPresentationに置く。
+設定は `viewer-data-gpui/app-settings.ron`、ウィンドウ状態は `viewer-data-gpui/window.ron` に保存する。旧形式の spread_folders は最後のフォルダからアプリ共通の表示モードに変換する。検証は [TESTING.md](TESTING.md) を参照。
 
-ViewerServiceは現在の要求と状態を照合し、次の表示単位1組の先読み要求を作る。最大128MiBのRGBA換算予算を要求サイズから保守的に判定する。TextureCacheは現在＋次の要求を保持し、現在が成功または失敗で確定するまで先読みをキューへ送らない。LoadingCoordinatorの採用対象には現在＋次を含める。進んだ際は同じ要求キーのテクスチャを再利用する。フォルダ・サイズ・モード変更で不要になった要求は保持対象から外す。Infrastructureの単一ワーカーと既存の処理中断方針は維持する。
+## フォルダ移動
 
-キャッシュ制限・デコード制限は従来仕様を維持する。見開き表示では最大2画像分の描画リソースが必要。これらの個別上限をプロセス全体のメモリ上限と説明しない。
-
-先読み予算はApplicationの共通定数128MiBを使用する。寸法がある場合は縦横比に応じて予測し、TextureCacheは先読みの実RGBA合計をテクスチャ化前に検査する。予算で拒否した要求は現在の先読み対象から外れるまで再試行を抑制する。現在の表示対象への昇格時には拒否状態を解除する。
-
-### 設定と互換性
-
-Applicationがフォルダ移動・モード変更時に `SettingsStore::save` を呼ぶ。保存形式や旧形式の読み替えはInfrastructureの責務。
-
-- アプリ設定：`viewer-data/app-settings.ron`。一時ファイルに書いた後、置き換える。
-- 旧設定：新ファイルがない場合、従来の `viewer-data/settings.ron` 内の `settings` 値を読み込む。`spread_folders` が存在しない旧版も通常表示として読める。
-- ウィンドウ位置・サイズ、egui状態：従来どおりeframeが `settings.ron` に保存する。
-- 旧サムネイルキャッシュも再利用する。
-- 保存の失敗はApplicationでエラーとして保持し、一覧画面で表示する。小さな設定ファイルの保存は現在同期処理。大規模化する場合に非同期保存ポートを検討する。
-
-## 検証
-
-- Domain：表紙、縦横混在、余り画像、前後移動と端の扱い。
-- Application：偽のバックグラウンド・設定ポートを使い、フォルダ別設定、表示単位、キャンセル、古い結果の破棄を画面なしで検証。
-- Infrastructure：デコード、破損画像、旧設定互換性。
-- Presentation：ホイール入力の蓄積・抑制、キーからコマンドへの変換、メニュー、ダブルクリックの最大化／復元要求をeguiの画面なしフレームで検証。画像フィット・見開き配置は矩形の不変条件で検証する。
-- `tests/architecture.rs`：レイヤー間の禁止依存をソース検査する回帰テスト。単一クレートのため、クレート単位の依存強制ではない。
-
-すべての型をtrait化せず、外部I/Oの差し替えが必要な境界だけにtraitを置く。DIフレームワーク、汎用Repository、抽象Factoryは導入しない。
-
-テスト用の `presentation/testing.rs` は `cfg(test)` のみで使用する。OSウィンドウやGPUを起動せず、時刻と入力を固定して実際のウィジェットを動かす。最大化要求の生成とOSによる実行を分け、後者は必要時の実画面確認に残す。検証範囲の選び方は [TESTING.md](TESTING.md) を参照。
+- Domain の navigation が起点とパス構成要素の照合、履歴の現在位置、戻る・進む・分岐を扱う。
+- Application の Navigation は移動要求と履歴の復元を管理する。ViewerService はボタン・キー・マウスに共通の可否判定を提供し、最新の移動要求が成功してから一覧・設定・読み込み世代を更新する。ツリー走査の世代も更新して、移動前の走査結果による上書きを防ぐ。
+- Infrastructure は BackgroundPort 経由で実パスを検証し、移動先の一覧を取得する。画像デコードと見開き用メタデータ取得時にも起点を検証する。ファイル操作は別プロセスによる同時差し替えを隔離する仕組みではない。
+- Presentation の title_bar.rs は Windows のウィンドウ操作領域と移動ボタンを描画する。browser.rs はスクロール量を渡し、復元時は現在の表示範囲に収める。履歴はメモリ内のみ。

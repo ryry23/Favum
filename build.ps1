@@ -1,6 +1,5 @@
-param([switch]$Test)
+param([switch]$Test, [switch]$Check)
 $ErrorActionPreference = 'Stop'
-# Prefer an installed Rust toolchain; use this chat's portable tools when available.
 $portable = [IO.Path]::GetFullPath((Join-Path $PSScriptRoot '../../work/toolchain'))
 if (-not (Get-Command cargo -ErrorAction SilentlyContinue) -and (Test-Path "$portable/cargo/bin/cargo.exe")) {
     $env:RUSTUP_HOME = "$portable/rustup"
@@ -8,10 +7,15 @@ if (-not (Get-Command cargo -ErrorAction SilentlyContinue) -and (Test-Path "$por
     $env:PATH = "$portable/cargo/bin;$portable/gcc/mingw64/bin;$env:PATH"
     $env:CARGO_TARGET_X86_64_PC_WINDOWS_GNU_LINKER = "$portable/gcc/mingw64/bin/gcc.exe"
 }
+$fxc = "$portable/windows-sdk-cpp/c/bin/10.0.28000.0/x64/fxc.exe"
+if (-not $env:GPUI_FXC_PATH -and (Test-Path $fxc)) { $env:GPUI_FXC_PATH = $fxc }
+$manifest = "$PSScriptRoot/Cargo.toml"
 if ($Test) {
-    cargo test --locked --manifest-path "$PSScriptRoot/Cargo.toml"
+    cargo test --release --locked --manifest-path $manifest
+} elseif ($Check) {
+    cargo check --locked --manifest-path $manifest
 } else {
-    cargo build --release --locked --manifest-path "$PSScriptRoot/Cargo.toml"
+    cargo build --release --locked --manifest-path $manifest
     if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
     New-Item -ItemType Directory -Force "$PSScriptRoot/dist" | Out-Null
     Copy-Item "$PSScriptRoot/target/release/pixhive.exe" "$PSScriptRoot/dist/PixHive.exe" -Force

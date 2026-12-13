@@ -1,5 +1,9 @@
 use super::*;
 use crate::{
+    application::navigation::{Destination, Visit},
+    domain::navigation::Step,
+};
+use crate::{
     application::{
         browsing::FolderContents,
         loading::ImageRequest,
@@ -21,12 +25,22 @@ struct FakeIo {
 }
 struct FakeBackend(Rc<RefCell<FakeIo>>);
 impl BackgroundPort for FakeBackend {
-    fn open_root(&mut self, id: u64, path: PathBuf) {
-        self.0.borrow_mut().events.push(BackgroundEvent::Root {
+    fn visit(&mut self, id: u64, d: Destination) {
+        let (root, folder) = match d {
+            Destination::Root(p) => (p.clone(), p),
+            Destination::Restore(r, p) => (r.clone(), p.unwrap_or(r)),
+            Destination::External(r, p) | Destination::Folder(r, p) => (r, p),
+        };
+        self.0.borrow_mut().events.push(BackgroundEvent::Visited {
             id,
-            result: Ok(path),
+            result: Ok(Visit {
+                root,
+                folder,
+                contents: Default::default(),
+            }),
         });
     }
+    fn set_scope(&mut self, _: PathBuf) {}
     fn pick_folder(&mut self) {}
     fn scan_folder(&mut self, _: u64, _: PathBuf) {}
     fn read_metadata(&mut self, generation: u64, _: ImageList) {
@@ -84,13 +98,13 @@ fn folder(io: &Rc<RefCell<FakeIo>>, epoch: u64, path: &str, count: usize) {
     });
 }
 #[test]
-fn modes_are_per_folder_saved_and_restored_without_gui() {
+fn mode_survives_folder_changes_and_restart() {
     let (mut s, io, saved) = setup();
     s.execute(ViewerCommand::OpenRoot("root".into()));
     s.poll();
     folder(&io, 1, "root", 6);
     s.poll();
-    s.execute(ViewerCommand::OpenImage(2));
+    s.execute(ViewerCommand::OpenItem(2));
     s.execute(ViewerCommand::SetDisplayMode(DisplayMode::Spread));
     s.poll();
     assert_eq!(io.borrow().metadata_requests, vec![s.generation()]);
@@ -115,15 +129,24 @@ fn modes_are_per_folder_saved_and_restored_without_gui() {
     s.execute(ViewerCommand::SetDisplayMode(DisplayMode::Single));
     assert_eq!(s.state().current_unit(6).unwrap().images, 1..2);
     s.execute(ViewerCommand::SetDisplayMode(DisplayMode::Spread));
-    s.execute(ViewerCommand::OpenFolder("photos".into()));
+    s.execute(ViewerCommand::ShowList);
+    s.execute(ViewerCommand::OpenFolder("root/photos".into()));
+    s.poll();
     assert!(s.state().metadata.is_empty());
-    assert_eq!(s.state().display_mode, DisplayMode::Single);
+    assert_eq!(s.state().display_mode, DisplayMode::Spread);
     assert!(!s.state().viewing);
     s.execute(ViewerCommand::OpenFolder("root".into()));
+    s.poll();
     assert_eq!(s.state().display_mode, DisplayMode::Spread);
     assert!(saved.borrow().writes >= 4);
     let restored = ViewerService::new(Box::new(FakeBackend(io)), Box::new(FakeStore(saved)));
     assert_eq!(restored.state().display_mode, DisplayMode::Spread);
+    let mut restored = restored;
+    restored.execute(ViewerCommand::OpenFolder("new".into()));
+    assert_eq!(restored.state().display_mode, DisplayMode::Spread);
+    restored.execute(ViewerCommand::SetDisplayMode(DisplayMode::Single));
+    restored.execute(ViewerCommand::OpenFolder("root".into()));
+    assert_eq!(restored.state().display_mode, DisplayMode::Single);
 }
 #[test]
 fn old_metadata_and_root_scans_cannot_replace_current_folder() {
@@ -152,77 +175,6 @@ fn old_metadata_and_root_scans_cannot_replace_current_folder() {
 }
 
 #[test]
-fn prefetch_follows_exactly_one_unit_and_respects_limits() {
-    let (mut s, io, _) = setup();
-    s.execute(ViewerCommand::OpenRoot("root".into()));
-    s.poll();
-    folder(&io, 1, "root", 6);
-    s.poll();
-    s.execute(ViewerCommand::OpenImage(0));
-    let current = |s: &ViewerService, edge| {
-        s.state()
-            .current_unit(6)
-            .unwrap()
-            .images
-            .map(|i| s.request(format!("root/{i}.png").into(), edge))
-            .collect::<Vec<_>>()
-    };
-    assert_eq!(
-        s.prefetch_requests(&current(&s, 1024)),
-        vec![s.request("root/1.png".into(), 1024)]
-    );
-    s.execute(ViewerCommand::SetDisplayMode(DisplayMode::Spread));
-    assert!(s.prefetch_requests(&current(&s, 1024)).is_empty());
-    io.borrow_mut().events.push(BackgroundEvent::Metadata {
-        generation: s.generation(),
-        images: vec![
-            ImageMetadata {
-                width: 4135,
-                height: 5845
-            };
-            6
-        ],
-    });
-    s.poll();
-    let next = s.prefetch_requests(&current(&s, 1024));
-    assert_eq!(
-        next,
-        vec![
-            s.request("root/1.png".into(), 1024),
-            s.request("root/2.png".into(), 1024)
-        ]
-    );
-    for edge in [3072, 3840, 4096] {
-        assert_eq!(s.prefetch_requests(&current(&s, edge)).len(), 2);
-    }
-    assert!(
-        s.prefetch_requests(&current(&s, 8192)).is_empty(),
-        "Pair exceeds prefetch budget"
-    );
-    s.execute(ViewerCommand::Next);
-    assert_eq!(
-        current(&s, 1024),
-        next,
-        "Prepared pair must match navigation requests exactly"
-    );
-    assert_eq!(s.prefetch_requests(&next).len(), 2);
-    s.execute(ViewerCommand::Next);
-    assert_eq!(
-        s.prefetch_requests(&current(&s, 1024)),
-        vec![s.request("root/5.png".into(), 1024)]
-    );
-    s.execute(ViewerCommand::Next);
-    assert!(s.prefetch_requests(&current(&s, 1024)).is_empty());
-    s.execute(ViewerCommand::Previous);
-    s.execute(ViewerCommand::PickFolder);
-    assert!(s.prefetch_requests(&current(&s, 1024)).is_empty());
-    io.borrow_mut().events.push(BackgroundEvent::Picked(None));
-    s.poll();
-    s.execute(ViewerCommand::ShowList);
-    assert!(s.prefetch_requests(&current(&s, 1024)).is_empty());
-}
-
-#[test]
 fn prefetch_results_are_accepted_only_while_retained() {
     use crate::application::loading::{DecodedImage, ImageResult};
     let (mut s, io, _) = setup();
@@ -244,7 +196,129 @@ fn prefetch_results_are_accepted_only_while_retained() {
     io.borrow_mut().events.push(event());
     assert!(s.poll().is_empty());
     s.request_images(std::slice::from_ref(&next), vec![]);
-    s.execute(ViewerCommand::OpenFolder("other".into()));
+    s.execute(ViewerCommand::OpenRoot("other".into()));
     io.borrow_mut().events.push(event());
     assert!(s.poll().is_empty());
+}
+
+#[test]
+fn single_image_navigation_wraps_only_while_viewing() {
+    let (mut s, io, _) = setup();
+    s.execute(ViewerCommand::OpenRoot("root".into()));
+    s.poll();
+    folder(&io, 1, "root", 6);
+    s.poll();
+    s.execute(ViewerCommand::OpenItem(0));
+    s.execute(ViewerCommand::Previous);
+    assert_eq!(s.state().selected, Some(5));
+    s.execute(ViewerCommand::Next);
+    assert_eq!(s.state().selected, Some(0));
+    s.execute(ViewerCommand::ShowList);
+    s.execute(ViewerCommand::Previous);
+    assert_eq!(s.state().selected, Some(0));
+}
+#[test]
+fn mixed_grid_keeps_image_navigation_separate() {
+    let (mut s, io, _) = setup();
+    s.execute(ViewerCommand::OpenRoot("root".into()));
+    s.poll();
+    folder(&io, 1, "root", 2);
+    if let BackgroundEvent::Folder { contents, .. } = &mut io.borrow_mut().events[0] {
+        contents.folders.push("root/sub".into());
+    }
+    s.poll();
+    s.execute(ViewerCommand::SelectItem(0));
+    assert_eq!(s.settings().folder, Some("root".into()));
+    s.execute(ViewerCommand::Next);
+    assert_eq!(s.list_selection(), Some(1));
+    s.execute(ViewerCommand::OpenItem(1));
+    assert_eq!(s.state().selected, Some(0));
+    s.execute(ViewerCommand::Previous);
+    assert_eq!(s.state().selected, Some(1));
+    s.execute(ViewerCommand::ShowList);
+    assert_eq!(s.list_selection(), Some(2));
+    s.execute(ViewerCommand::MoveSelection(-2));
+    assert_eq!(s.list_selection(), Some(0));
+    s.execute(ViewerCommand::OpenItem(0));
+    s.poll();
+    assert_eq!(s.settings().folder, Some("root/sub".into()));
+    assert_eq!(s.list_selection(), None);
+    assert!(!s.state().viewing);
+}
+#[test]
+fn bounded_history_and_branching() {
+    let (mut s, _, _) = setup();
+    s.execute(ViewerCommand::OpenRoot("root".into()));
+    s.poll();
+    assert!(!s.can_navigate(Step::Up));
+    s.execute(ViewerCommand::OpenFolder("root/../out".into()));
+    s.poll();
+    assert!(!s.can_navigate(Step::Back));
+    s.remember_offset(355.);
+    s.execute(ViewerCommand::OpenFolder("root/a".into()));
+    s.poll();
+    assert!(s.can_navigate(Step::Up));
+    s.execute(ViewerCommand::Navigate(Step::Back));
+    s.poll();
+    assert_eq!(s.restore_position(), (355., false));
+    assert!(s.can_navigate(Step::Forward));
+    s.execute(ViewerCommand::Navigate(Step::Forward));
+    s.poll();
+    s.execute(ViewerCommand::Navigate(Step::Up));
+    s.poll();
+    assert_eq!(s.settings().folder, Some("root".into()));
+    assert!(s.can_navigate(Step::Back));
+    s.execute(ViewerCommand::Navigate(Step::Back));
+    s.poll();
+    s.execute(ViewerCommand::OpenFolder("root/b".into()));
+    s.poll();
+    assert!(!s.can_navigate(Step::Forward));
+    s.execute(ViewerCommand::OpenRoot("replacement".into()));
+    s.poll();
+    assert!(!s.can_navigate(Step::Back));
+}
+#[test]
+fn invalid_history_is_skipped_and_stale_visits_are_ignored() {
+    let (mut s, io, _) = setup();
+    s.execute(ViewerCommand::OpenRoot("r".into()));
+    s.poll();
+    s.execute(ViewerCommand::OpenFolder("r/old".into()));
+    s.execute(ViewerCommand::OpenFolder("r/a".into()));
+    s.poll();
+    s.execute(ViewerCommand::OpenFolder("r/b".into()));
+    s.poll();
+    s.execute(ViewerCommand::Navigate(Step::Back));
+    if let BackgroundEvent::Visited { result, .. } = &mut io.borrow_mut().events[0] {
+        *result = Err("deleted".into());
+    }
+    s.poll();
+    assert_eq!(s.settings().folder, Some("r/b".into()));
+    s.poll();
+    assert_eq!(s.settings().folder, Some("r".into()));
+    assert!(!s.can_navigate(Step::Back));
+    s.execute(ViewerCommand::PickFolder);
+    assert!(!s.can_navigate(Step::Forward));
+}
+#[test]
+fn up_and_back_select_by_path_after_reordering() {
+    let (mut s, io, _) = setup();
+    s.execute(ViewerCommand::OpenRoot("r".into()));
+    if let BackgroundEvent::Visited { result: Ok(v), .. } = &mut io.borrow_mut().events[0] {
+        v.contents.folders.push("r/b".into());
+    }
+    s.poll();
+    s.execute(ViewerCommand::SelectItem(0));
+    s.execute(ViewerCommand::OpenItem(0));
+    s.poll();
+    for step in [Step::Back, Step::Up] {
+        s.execute(ViewerCommand::Navigate(step));
+        if let BackgroundEvent::Visited { result: Ok(v), .. } = &mut io.borrow_mut().events[0] {
+            v.contents.folders = vec!["r/a".into(), "r/b".into()];
+        }
+        s.poll();
+        assert_eq!(s.list_selection(), Some(1));
+        assert_eq!(s.restore_position().1, step == Step::Up);
+        s.execute(ViewerCommand::Navigate(Step::Forward));
+        s.poll();
+    }
 }

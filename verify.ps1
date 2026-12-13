@@ -56,14 +56,16 @@ try {
             $env:PATH = "$portable/cargo/bin;$portable/gcc/mingw64/bin;$env:PATH"
             $env:CARGO_TARGET_X86_64_PC_WINDOWS_GNU_LINKER = "$portable/gcc/mingw64/bin/gcc.exe"
         }
+        $fxc = "$portable/windows-sdk-cpp/c/bin/10.0.28000.0/x64/fxc.exe"
+if (-not $env:GPUI_FXC_PATH -and (Test-Path $fxc)) { $env:GPUI_FXC_PATH = $fxc }
         Invoke-Check 'format' 'cargo' @('fmt', '--', '--check')
-        $testArgs = @('test', '--locked', '--bin', 'pixhive')
+        $testArgs = @('test', '--release', '--locked', '--bin', 'pixhive')
         if ($Scope -eq 'Presentation') { $testArgs += 'presentation::' }
         if ($Scope -eq 'Infrastructure') {
             $testArgs += @('--', '--skip', 'domain::', '--skip', 'presentation::')
         }
         Invoke-Check 'unit' 'cargo' $testArgs -Tests
-        Invoke-Check 'architecture' 'cargo' @('test', '--locked', '--test', 'architecture') -Tests
+        Invoke-Check 'architecture' 'cargo' @('test', '--release', '--locked', '--test', 'architecture') -Tests
         if (-not $SkipBuild) {
             Invoke-Check 'release' $shell @('-NoProfile', '-File', "$PSScriptRoot/build.ps1")
         }

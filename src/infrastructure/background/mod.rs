@@ -1,3 +1,4 @@
+use crate::application::navigation::Destination;
 use crate::{
     application::{
         loading::{DecodedImage, ImageRequest, ImageResult},
@@ -27,6 +28,7 @@ struct Queue {
 mod tests;
 
 pub(crate) struct WorkerBackend {
+    scope: Arc<Mutex<PathBuf>>,
     queue: Arc<(Mutex<Queue>, Condvar)>,
     generation: Arc<AtomicU64>,
     stopped: Arc<AtomicBool>,
@@ -37,9 +39,17 @@ pub(crate) struct WorkerBackend {
 }
 impl WorkerBackend {
     pub fn new(cache: PathBuf, wake: Wake) -> Self {
-        Self::with_loader(wake, move |request| {
+        let scope = Arc::new(Mutex::new(PathBuf::new()));
+        let current = scope.clone();
+        let mut backend = Self::with_loader(wake, move |request| {
+            let root = current.lock().unwrap().clone();
+            if !super::filesystem::valid(&root, &request.path) {
+                return Err("画像を開けません".into());
+            }
             super::cache::load(&request.path, request.edge, &cache)
-        })
+        });
+        backend.scope = scope;
+        backend
     }
     fn with_loader(
         wake: Wake,
@@ -90,6 +100,7 @@ impl WorkerBackend {
             }
         });
         Self {
+            scope: Default::default(),
             queue,
             generation,
             stopped,
@@ -109,18 +120,22 @@ impl WorkerBackend {
     }
 }
 impl BackgroundPort for WorkerBackend {
-    fn open_root(&mut self, id: u64, path: PathBuf) {
-        self.spawn(move || BackgroundEvent::Root {
+    fn visit(&mut self, id: u64, destination: Destination) {
+        self.spawn(move || BackgroundEvent::Visited {
             id,
-            result: super::filesystem::open_root(path),
+            result: super::filesystem::visit(destination),
         });
+    }
+    fn set_scope(&mut self, root: PathBuf) {
+        *self.scope.lock().unwrap() = root;
     }
     fn pick_folder(&mut self) {
         self.spawn(|| BackgroundEvent::Picked(rfd::FileDialog::new().pick_folder()));
     }
     fn scan_folder(&mut self, epoch: u64, path: PathBuf) {
+        let root = self.scope.lock().unwrap().clone();
         self.spawn(move || {
-            let contents = super::filesystem::scan(&path);
+            let contents = super::filesystem::scan(&root, &path);
             BackgroundEvent::Folder {
                 epoch,
                 path,
@@ -129,6 +144,7 @@ impl BackgroundPort for WorkerBackend {
         });
     }
     fn read_metadata(&mut self, generation: u64, images: ImageList) {
+        let root = self.scope.lock().unwrap().clone();
         let token = self.generation.clone();
         let stopped = self.stopped.clone();
         let tx = self.tx.clone();
@@ -139,7 +155,11 @@ impl BackgroundPort for WorkerBackend {
                 if stopped.load(Ordering::Relaxed) || token.load(Ordering::Relaxed) != generation {
                     return;
                 }
-                metadata.push(super::imaging::metadata(&image.path));
+                metadata.push(if super::filesystem::valid(&root, &image.path) {
+                    super::imaging::metadata(&image.path)
+                } else {
+                    Default::default()
+                });
             }
             let _ = tx.send(BackgroundEvent::Metadata {
                 generation,

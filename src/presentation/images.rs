@@ -1,0 +1,357 @@
+use crate::application::loading::{ImageRequest, ImageResult, max_rgba_bytes};
+use gpui::RenderImage;
+use std::{
+    collections::{HashMap, HashSet},
+    sync::Arc,
+};
+
+const CACHE_BYTES: u64 = 1024 * 1024 * 1024;
+#[derive(Default)]
+pub(super) struct Images {
+    ready: HashMap<ImageRequest, Arc<RenderImage>>,
+    errors: HashSet<ImageRequest>,
+    previous_frame: Vec<ImageRequest>,
+    displayed: Vec<ImageRequest>,
+    displayed_ratios: Vec<f32>,
+}
+impl Images {
+    /// Commit a whole display unit. A failed image is terminal, so it cannot
+    /// keep the previous unit visible forever. Never retain another folder.
+    pub fn present(&mut self, current: &[ImageRequest], ratios: &[f32]) {
+        if current.is_empty()
+            || self
+                .displayed
+                .first()
+                .zip(current.first())
+                .is_some_and(|(old, new)| old.generation != new.generation)
+        {
+            self.displayed.clear();
+            self.displayed_ratios.clear();
+        }
+        if !current.is_empty()
+            && current
+                .iter()
+                .all(|r| self.ready.contains_key(r) || self.failed(r))
+        {
+            self.displayed = current.to_vec();
+            self.displayed_ratios = ratios.to_vec();
+        }
+    }
+    pub fn displayed(&self) -> (&[ImageRequest], &[f32]) {
+        (&self.displayed, &self.displayed_ratios)
+    }
+    pub fn accept(&mut self, results: Vec<ImageResult>) {
+        for result in results {
+            match result.result {
+                Ok(mut image) => {
+                    // Each pending request reserves its maximum possible decoded size.
+                    if image.rgba.len() as u64 > max_rgba_bytes(result.request.edge) {
+                        self.errors.insert(result.request);
+                        continue;
+                    }
+                    // GPUI RenderImage consumes BGRA, while the shared decoder returns RGBA.
+                    for pixel in image.rgba.chunks_exact_mut(4) {
+                        pixel.swap(0, 2);
+                    }
+                    if let Some(buffer) = image::RgbaImage::from_raw(
+                        image.size[0] as u32,
+                        image.size[1] as u32,
+                        image.rgba,
+                    ) {
+                        self.ready.insert(
+                            result.request,
+                            Arc::new(RenderImage::new(vec![image::Frame::new(buffer)])),
+                        );
+                    } else {
+                        self.errors.insert(result.request);
+                    }
+                }
+                Err(_) => {
+                    self.errors.insert(result.request);
+                }
+            }
+        }
+    }
+    pub fn get(&self, r: &ImageRequest) -> Option<Arc<RenderImage>> {
+        self.ready.get(r).cloned()
+    }
+    pub fn failed(&self, r: &ImageRequest) -> bool {
+        self.errors.contains(r)
+    }
+    pub fn ratio(&self, r: &ImageRequest) -> Option<f32> {
+        self.ready.get(r).map(|i| {
+            let s = i.size(0);
+            s.width.0 as f32 / s.height.0 as f32
+        })
+    }
+    // Ready buffers cost their actual BGRA size. Pending images reserve a square
+    // until they arrive, so even stale metadata cannot overcommit the cache.
+    fn cost(&self, r: &ImageRequest) -> u64 {
+        if self.failed(r) {
+            return 0;
+        }
+        self.ready.get(r).map_or_else(
+            || max_rgba_bytes(r.edge),
+            |image| image.as_bytes(0).unwrap().len() as u64,
+        )
+    }
+    fn fit_groups(
+        &self,
+        current: &[ImageRequest],
+        groups: &[Vec<ImageRequest>],
+        budget: u64,
+    ) -> Vec<ImageRequest> {
+        let mut keep: HashSet<_> = current.iter().chain(&self.displayed).collect();
+        let mut used: u64 = keep.iter().map(|r| self.cost(r)).sum();
+        let mut next = Vec::new();
+        for group in groups {
+            let cost: u64 = group
+                .iter()
+                .filter(|r| !keep.contains(r))
+                .map(|r| self.cost(r))
+                .sum();
+            if used.saturating_add(cost) > budget {
+                break;
+            }
+            used += cost;
+            keep.extend(group);
+            next.extend_from_slice(group);
+        }
+        next
+    }
+    pub fn prepare_view(
+        &mut self,
+        current: &[ImageRequest],
+        groups: &[Vec<ImageRequest>],
+        paused: bool,
+        mut retire: impl FnMut(Arc<RenderImage>),
+    ) -> (Vec<ImageRequest>, Vec<ImageRequest>) {
+        let next = self.fit_groups(current, groups, CACHE_BYTES);
+        // Keep CPU buffers on backtracking, but release the old GPU atlas entries.
+        for r in &self.previous_frame {
+            if !self.displayed.contains(r) && next.contains(r) {
+                if let Some(image) = self.get(r) {
+                    retire(image);
+                }
+            }
+        }
+        self.previous_frame.clone_from(&self.displayed);
+        let (keep, mut missing) = self.prepare(current, &next, retire);
+        if paused {
+            missing.retain(|r| current.contains(r));
+        }
+        (keep, missing)
+    }
+    pub fn prepare(
+        &mut self,
+        current: &[ImageRequest],
+        next: &[ImageRequest],
+        mut retire: impl FnMut(Arc<RenderImage>),
+    ) -> (Vec<ImageRequest>, Vec<ImageRequest>) {
+        let mut retained = current.to_vec();
+        retained.extend_from_slice(next);
+        self.ready.retain(|r, image| {
+            if retained.contains(r) || self.displayed.contains(r) {
+                true
+            } else {
+                retire(image.clone());
+                false
+            }
+        });
+        self.errors
+            .retain(|r| retained.contains(r) || self.displayed.contains(r));
+        let complete = current
+            .iter()
+            .all(|r| self.ready.contains_key(r) || self.failed(r));
+        let missing = retained
+            .iter()
+            .filter(|r| {
+                (complete || current.contains(r)) && !self.ready.contains_key(r) && !self.failed(r)
+            })
+            .cloned()
+            .collect();
+        (retained, missing)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::application::loading::DecodedImage;
+    fn request(name: &str) -> ImageRequest {
+        ImageRequest {
+            path: name.into(),
+            edge: 256,
+            generation: 0,
+        }
+    }
+    fn result(r: &ImageRequest) -> ImageResult {
+        ImageResult {
+            request: r.clone(),
+            result: Ok(DecodedImage {
+                size: [1, 1],
+                rgba: vec![255, 0, 20, 128],
+            }),
+        }
+    }
+    #[test]
+    fn backtracking_reuses_both_buffers_and_budget_never_splits_a_pair() {
+        let mut cache = Images::default();
+        let a = vec![request("a"), request("b")];
+        let b = vec![request("c"), request("d")];
+        let c = vec![request("e"), request("f")];
+        cache.accept(a.iter().map(result).collect());
+        cache.present(&a, &[0.5, 0.5]);
+        let groups = vec![b.clone(), c.clone()];
+        let limit = 8 + 2 * 256 * 256 * 4;
+        assert_eq!(cache.fit_groups(&a, &groups, limit), b);
+        assert!(cache.fit_groups(&a, &groups, limit - 1).is_empty());
+        assert_eq!(
+            cache.prepare_view(&a, &groups, false, |_| {}).1,
+            [b.clone(), c.clone()].concat()
+        );
+        let ids = a
+            .iter()
+            .map(|r| cache.get(r).unwrap().id)
+            .collect::<Vec<_>>();
+        cache.accept(b.iter().map(result).collect());
+        cache.present(&b, &[0.5, 0.5]);
+        let mut released = 0;
+        assert!(
+            cache
+                .prepare_view(&b, std::slice::from_ref(&a), false, |_| released += 1)
+                .1
+                .is_empty()
+        );
+        assert_eq!(released, 2);
+        cache.present(&a, &[0.5, 0.5]);
+        assert!(
+            cache
+                .prepare_view(&a, std::slice::from_ref(&b), false, |_| {})
+                .1
+                .is_empty()
+        );
+        assert_eq!(
+            a.iter()
+                .map(|r| cache.get(r).unwrap().id)
+                .collect::<Vec<_>>(),
+            ids
+        );
+        let large: Vec<_> = (0..22)
+            .map(|i| ImageRequest {
+                edge: 4096,
+                ..request(&format!("large{i}"))
+            })
+            .collect();
+        cache.present(&[], &[]);
+        let neighbors = large[2..].chunks(2).map(|g| g.to_vec()).collect::<Vec<_>>();
+        assert_eq!(
+            cache.fit_groups(&large[..2], &neighbors, CACHE_BYTES).len(),
+            14
+        );
+    }
+    #[test]
+    fn commits_pairs_only_when_complete_and_skips_superseded_units() {
+        let mut cache = Images::default();
+        let a = vec![request("a"), request("b")];
+        let b = vec![request("c"), request("d")];
+        let c = vec![request("e"), request("f")];
+        cache.accept(vec![result(&a[1])]);
+        cache.present(&a, &[0.5, 0.7]);
+        assert!(
+            cache.displayed().0.is_empty(),
+            "Initial partial pair stays blank"
+        );
+        cache.accept(vec![result(&a[0])]);
+        cache.present(&a, &[0.5, 0.7]);
+        assert_eq!(cache.displayed().0, a);
+        cache.prepare(&b, &c, |_| panic!("Displayed pair must stay resident"));
+        cache.accept(vec![result(&b[0])]);
+        cache.present(&b, &[0.8, 0.8]);
+        assert_eq!(cache.displayed(), (a.as_slice(), &[0.5, 0.7][..]));
+        assert_eq!(cache.prepare(&b, &c, |_| {}).1, vec![b[1].clone()]);
+        cache.accept(vec![result(&b[1]), result(&c[1])]);
+        cache.present(&c, &[0.6, 0.6]);
+        assert_eq!(
+            cache.displayed().0,
+            a,
+            "Late completion must not show skipped pair"
+        );
+        cache.prepare(&c, &[], |_| {});
+        cache.accept(vec![result(&c[0])]);
+        cache.present(&c, &[0.6, 0.6]);
+        let mut retired = 0;
+        cache.prepare(&c, &[], |_| retired += 1);
+        assert_eq!(retired, 2);
+        assert_eq!(cache.displayed().0, c);
+    }
+    #[test]
+    fn resize_failure_close_and_folder_change_do_not_leave_stale_images() {
+        let mut cache = Images::default();
+        let a = vec![request("a"), request("b")];
+        cache.accept(a.iter().map(result).collect());
+        cache.present(&a, &[0.5, 0.5]);
+        let resized: Vec<_> = a
+            .iter()
+            .map(|r| ImageRequest {
+                edge: 512,
+                ..r.clone()
+            })
+            .collect();
+        cache.present(&resized, &[0.5, 0.5]);
+        cache.prepare(&resized, &[], |_| {});
+        assert_eq!(cache.displayed().0, a);
+        cache.accept(vec![
+            result(&resized[0]),
+            ImageResult {
+                request: resized[1].clone(),
+                result: Err("broken".into()),
+            },
+        ]);
+        cache.present(&resized, &[0.5, 0.5]);
+        assert_eq!(
+            cache.displayed().0,
+            resized,
+            "Failure is a terminal placeholder"
+        );
+        let other = vec![ImageRequest {
+            generation: 1,
+            ..request("other")
+        }];
+        cache.present(&other, &[1.]);
+        cache.prepare(&other, &[], |_| {});
+        assert!(cache.displayed().0.is_empty());
+        assert!(cache.ready.is_empty());
+        cache.accept(vec![result(&other[0])]);
+        cache.present(&other, &[1.]);
+        cache.present(&[], &[]);
+        cache.prepare(&[], &[], |_| {});
+        assert!(cache.displayed().0.is_empty());
+        assert!(cache.ready.is_empty());
+    }
+    #[test]
+    fn converts_channels_preserves_alpha_and_reuses_prefetch() {
+        let mut cache = Images::default();
+        let a = vec![request("a")];
+        let b = vec![request("b")];
+        assert_eq!(cache.prepare(&a, &b, |_| {}).1, a);
+        cache.accept(vec![result(&a[0])]);
+        assert_eq!(
+            cache.get(&a[0]).unwrap().as_bytes(0).unwrap(),
+            &[20, 0, 255, 128]
+        );
+        assert_eq!(cache.prepare(&a, &b, |_| {}).1, b);
+        cache.accept(vec![result(&b[0])]);
+        let id = cache.get(&b[0]).unwrap().id;
+        let mut retired = 0;
+        assert!(cache.prepare(&b, &[], |_| retired += 1).1.is_empty());
+        assert_eq!(retired, 1);
+        assert_eq!(cache.get(&b[0]).unwrap().id, id);
+        let changed = vec![ImageRequest {
+            generation: 1,
+            ..b[0].clone()
+        }];
+        assert_eq!(cache.prepare(&changed, &[], |_| {}).1, changed);
+        assert!(cache.get(&b[0]).is_none());
+    }
+}
