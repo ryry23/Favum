@@ -5,7 +5,8 @@ RustとGPUIで作ったWindows用画像ビューアーです。起動するフ�
 ## 設計・開発方針
 
 - [AGENTS.md](AGENTS.md)：今後の実装で守る方針と検証方法。
-- [docs/SPEC.md](docs/SPEC.md)：合意済みの画面・操作仕様、軽量化方針、設計の変遷。
+- [docs/SPEC.md](docs/SPEC.md)：実装済みの画面・操作仕様、軽量化方針、設計の変遷。
+- [実装状況と計画](docs/plans/README.md) で完了した機能と今後の検討案を確認できます。
 - [docs/GLOSSARY.md](docs/GLOSSARY.md)：仕様・コード・テストで使用する用語集。
 - [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md)：Clean Architectureに沿った責務分離と依存関係。
 - [docs/TESTING.md](docs/TESTING.md)：画面なしのテスト、変更別の検証範囲、短い結果レポート。
