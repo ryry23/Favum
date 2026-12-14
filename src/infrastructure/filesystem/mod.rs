@@ -26,6 +26,23 @@ pub(super) fn valid(root: &Path, path: &Path) -> bool {
         && fs::canonicalize(path).is_ok_and(|actual| actual == path && contains(root, &actual))
 }
 
+pub(super) fn open_in_explorer(root: &Path, path: &Path) -> Result<(), String> {
+    if !valid(root, path) || !clean(path) || !path.is_dir() {
+        return Err("フォルダを開けません".into());
+    }
+    #[cfg(windows)]
+    {
+        let windows = std::env::var_os("SystemRoot").ok_or("Windowsの場所を取得できません")?;
+        std::process::Command::new(Path::new(&windows).join("explorer.exe"))
+            .arg(dunce::simplified(path))
+            .spawn()
+            .map(|_| ())
+            .map_err(|e| format!("エクスプローラを開けません ({e})"))
+    }
+    #[cfg(not(windows))]
+    Err("この環境ではエクスプローラを利用できません".into())
+}
+
 pub(super) fn visit(destination: Destination) -> Result<Visit, String> {
     let (root, folder) = match destination {
         Destination::Root(path) => {
@@ -93,17 +110,92 @@ pub(super) fn scan(root: &Path, path: &Path) -> FolderContents {
             }
         }
     }
+    sort_by_name(&mut contents);
     contents
-        .folders
-        .sort_by_cached_key(|p| p.to_string_lossy().to_lowercase());
-    contents
-        .images
-        .sort_by_cached_key(|i| i.path.to_string_lossy().to_lowercase());
-    contents
+}
+
+// Preserve text order. Encode each decimal run by significant length, then
+// digits, so even numbers larger than u64 compare without parsing or overflow.
+fn natural_key(name: &str) -> Vec<u8> {
+    let lower = name.to_lowercase();
+    let mut key = Vec::with_capacity(lower.len());
+    let mut rest = lower.as_bytes();
+    while let Some((&first, tail)) = rest.split_first() {
+        if !first.is_ascii_digit() {
+            key.push(first);
+            rest = tail;
+            continue;
+        }
+        let end = rest
+            .iter()
+            .position(|b| !b.is_ascii_digit())
+            .unwrap_or(rest.len());
+        let run = &rest[..end];
+        let zeros = run.iter().take_while(|&&b| b == b'0').count();
+        let digits = &run[zeros..];
+        key.push(b'0');
+        key.extend_from_slice(&digits.len().to_be_bytes());
+        key.extend_from_slice(digits);
+        rest = &rest[end..];
+    }
+    key
+}
+
+fn sort_by_name(contents: &mut FolderContents) {
+    let key = |path: &Path| {
+        let name = path.file_name().unwrap_or_default();
+        (
+            natural_key(&name.to_string_lossy()),
+            name.len(),
+            name.to_owned(),
+        )
+    };
+    contents.folders.sort_by_cached_key(|p| key(p));
+    contents.images.sort_by_cached_key(|i| key(&i.path));
 }
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn folders_and_images_have_fixed_ascending_name_order() {
+        let mut c = FolderContents {
+            folders: vec!["第10巻".into(), "第2巻".into()],
+            images: ["Z.png", "2.png", "a.png", "10.png"]
+                .into_iter()
+                .map(|name| Image { path: name.into() })
+                .collect(),
+            ..Default::default()
+        };
+        sort_by_name(&mut c);
+        assert_eq!(c.folders[0], Path::new("第2巻"));
+        assert_eq!(
+            c.images
+                .iter()
+                .map(|i| i.path.to_str().unwrap())
+                .collect::<Vec<_>>(),
+            ["2.png", "10.png", "a.png", "Z.png"]
+        );
+    }
+    #[test]
+    fn numbered_pages_and_padded_names_sort_naturally() {
+        let mut c = FolderContents::default();
+        for n in (1..=16).rev() {
+            c.images.push(Image {
+                path: format!("{n}.png").into(),
+            });
+        }
+        c.images.push(Image {
+            path: "002.png".into(),
+        });
+        sort_by_name(&mut c);
+        assert_eq!(c.images.remove(2).path, Path::new("002.png"));
+        for (index, image) in c.images.iter().enumerate() {
+            assert_eq!(image.path, Path::new(&format!("{}.png", index + 1)));
+        }
+        assert!(natural_key("Vol2-9") < natural_key("vol2-10"));
+        assert!(natural_key("Vol2-10") < natural_key("vol10-1"));
+        assert!(natural_key("99999999999999999999") < natural_key("100000000000000000000"));
+    }
     #[test]
     fn restore_and_external_paths_are_confined() {
         let base = std::env::temp_dir().join(format!("pixhive-scope-{}", std::process::id()));

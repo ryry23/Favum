@@ -1,0 +1,69 @@
+name: Windows release
+
+on:
+  push:
+    tags: ['**']
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    runs-on: windows-2022
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+
+      - name: Set up Rust and Windows SDK
+        shell: pwsh
+        run: |
+          rustup toolchain install stable-x86_64-pc-windows-msvc --profile minimal --component rustfmt
+          rustup override set stable-x86_64-pc-windows-msvc
+          $fxc = Get-ChildItem "${env:ProgramFiles(x86)}\Windows Kits\10\bin\*\x64\fxc.exe" -File |
+            Sort-Object FullName -Descending | Select-Object -First 1
+          if (!$fxc) { throw 'Windows SDK x64 fxc.exe is missing' }
+          "GPUI_FXC_PATH=$($fxc.FullName)" >> $env:GITHUB_ENV
+
+      - name: Test and build Windows x64
+        shell: pwsh
+        run: ./verify.ps1 -Scope All
+
+      - uses: actions/upload-artifact@v7
+        with:
+          name: PixHive-Windows-x64
+          path: dist/PixHive.exe
+          if-no-files-found: error
+          retention-days: 30
+          overwrite: true
+
+  publish:
+    needs: build
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@v8
+        with:
+          name: PixHive-Windows-x64
+          path: release
+
+      - name: Attach executable to GitHub Release
+        shell: pwsh
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          TAG: ${{ github.ref_name }}
+        run: |
+          $asset = 'release/PixHive.exe'
+          if ((Get-Item -LiteralPath $asset).Length -eq 0) { throw 'Empty release asset' }
+          $PSNativeCommandUseErrorActionPreference = $false
+          gh release view -- $env:TAG *> $null
+          if ($LASTEXITCODE -eq 0) {
+            gh release upload -- $env:TAG $asset
+          } else {
+            gh release create --verify-tag --title $env:TAG --generate-notes -- $env:TAG $asset
+          }
+          if ($LASTEXITCODE -ne 0) { throw 'Release publication failed' }

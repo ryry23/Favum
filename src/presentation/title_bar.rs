@@ -7,7 +7,208 @@ const BUTTONS: [(&str, &str, Option<Step>); 4] = [
     ("\u{e72a}", "進む（Alt + →）", Some(Step::Forward)),
     ("\u{e74a}", "親フォルダへ移動（Backspace）", Some(Step::Up)),
 ];
+const CONTROLS: f32 = 3. * 46.;
+const DRAG: f32 = 28.;
+pub(super) fn split_width(width: f32, desired: f32) -> f32 {
+    desired.clamp(4. * 38., (width - CONTROLS - DRAG - 80.).max(4. * 38.))
+}
+fn tab_width(width: f32, split: f32, count: usize) -> f32 {
+    ((width - split - CONTROLS - DRAG).max(0.) / count.max(1) as f32).min(180.)
+}
+fn drag(width: f32) -> Div {
+    div()
+        .flex_none()
+        .w(px(width))
+        .h_full()
+        .window_control_area(WindowControlArea::Drag)
+}
+
+pub(super) struct TabDrag {
+    from: usize,
+    start: f32,
+    moving: bool,
+    slot: Option<usize>,
+}
+impl TabDrag {
+    fn update(&mut self, x: f32, y: f32, width: f32, split: f32, count: usize) {
+        self.moving |= (x - self.start).abs() >= 5.;
+        let size = tab_width(width, split, count);
+        self.slot = if self.moving
+            && size > 0.
+            && (0.0..HEIGHT).contains(&y)
+            && x >= split
+            && x < width - CONTROLS
+        {
+            Some((((x - split) / size).round() as usize).min(count))
+        } else {
+            None
+        };
+    }
+    fn destination(&self) -> Option<usize> {
+        let slot = self.slot?;
+        Some(slot - usize::from(slot > self.from))
+    }
+}
 impl Viewer {
+    pub(super) fn track_tab(
+        &mut self,
+        p: Point<Pixels>,
+        window: &Window,
+        release: bool,
+        cx: &mut Context<Self>,
+    ) {
+        let Some(drag) = self.tab_drag.as_mut() else {
+            return;
+        };
+        let width = f32::from(window.viewport_size().width);
+        let split = split_width(width, self.navigation_width);
+        let count = self.service.tab_count();
+        let x = f32::from(p.x);
+        let y = f32::from(p.y);
+        drag.update(x, y, width, split, count);
+        if release {
+            let drag = self.tab_drag.take().unwrap();
+            if let Some(to) = drag.destination() {
+                self.command(ViewerCommand::MoveTab(drag.from, to), cx);
+            } else if !drag.moving
+                && (0.0..HEIGHT).contains(&y)
+                && x >= split
+                && ((x - split) / tab_width(width, split, count)).floor() as usize == drag.from
+            {
+                self.command(ViewerCommand::SelectTab(drag.from), cx);
+            }
+        }
+        cx.notify();
+    }
+
+    fn tab_button(&self, index: usize, width: f32, cx: &mut Context<Self>) -> Stateful<Div> {
+        let active = index == self.service.active_index();
+        let label = self
+            .service
+            .tab_folder(index)
+            .map(|path| {
+                path.file_name()
+                    .unwrap_or(path.as_os_str())
+                    .to_string_lossy()
+                    .into_owned()
+            })
+            .unwrap_or_else(|| "一覧".to_string());
+        let mut tab = div()
+            .id(("tab", index))
+            .h_full()
+            .flex_none()
+            .w(px(width))
+            .overflow_hidden()
+            .flex()
+            .items_center()
+            .border_r_1()
+            .border_color(rgb(0x191a1c))
+            .bg(rgb(if active { 0x353940 } else { 0x242528 }))
+            .text_color(rgb(if active { 0xffffff } else { 0xbfc3c9 }))
+            .on_hover(cx.listener(move |v, over: &bool, _, cx| {
+                if *over {
+                    v.hover_tab = Some(index);
+                } else if v.hover_tab == Some(index) {
+                    v.hover_tab = None;
+                }
+                cx.notify();
+            }))
+            .on_mouse_down(
+                MouseButton::Middle,
+                cx.listener(move |v, _, _, cx| {
+                    cx.stop_propagation();
+                    v.command(ViewerCommand::CloseTab(index), cx);
+                }),
+            );
+        {
+            tab = tab
+                .bg(rgb(if active { 0x242424 } else { 0x141414 }))
+                .border_color(rgb(sidebar::LINE));
+        }
+        if active {
+            tab = tab.child(
+                div()
+                    .absolute()
+                    .bottom_0()
+                    .w_full()
+                    .h(px(2.))
+                    .bg(rgb(0xc9b8a8)),
+            );
+        } else {
+            tab = tab.hover(|s| s.bg(rgb(0x202020)));
+        }
+        let content = div()
+            .flex()
+            .w_full()
+            .items_center()
+            .child(div().flex_1().min_w_0().text_sm().truncate().child(label));
+        let content = if let Some((page, total)) =
+            self.service.tab_progress(index).filter(|_| width >= 132.)
+        {
+            content.child(
+                div()
+                    .flex_none()
+                    .mx_1()
+                    .text_size(px(11.))
+                    .text_color(rgb(if active { sidebar::SAND } else { 0x999999 }))
+                    .child(format!("{page}/{total}")),
+            )
+        } else {
+            content
+        };
+        tab = tab.child(
+            div()
+                .id(("tab-select", index))
+                .h_full()
+                .flex_1()
+                .min_w_0()
+                .flex()
+                .items_center()
+                .pl(px(if width >= 60. { 10. } else { 2. }))
+                .cursor_pointer()
+                .child(content)
+                .on_mouse_down(
+                    MouseButton::Left,
+                    cx.listener(move |v, event: &MouseDownEvent, _, cx| {
+                        if !v.service.is_picking() {
+                            v.tab_drag = Some(TabDrag {
+                                from: index,
+                                start: f32::from(event.position.x),
+                                moving: false,
+                                slot: None,
+                            });
+                            v.hover_tab = None;
+                            cx.notify();
+                        }
+                    }),
+                ),
+        );
+        if width >= 44. {
+            tab = tab.child(
+                div()
+                    .id(("tab-close", index))
+                    .flex_none()
+                    .w(px(22.))
+                    .h(px(22.))
+                    .mr(px(3.))
+                    .flex()
+                    .items_center()
+                    .justify_center()
+                    .rounded_sm()
+                    .cursor_pointer()
+                    .hover(|s| s.bg(rgb(0x51565e)))
+                    .font_family("Segoe MDL2 Assets")
+                    .text_size(px(9.))
+                    .child("\u{e8bb}")
+                    .on_click(cx.listener(move |v, _, _, cx| {
+                        cx.stop_propagation();
+                        v.command(ViewerCommand::CloseTab(index), cx)
+                    })),
+            );
+        }
+        tab
+    }
+
     pub(super) fn title_bar(&self, window: &Window, cx: &mut Context<Self>) -> Div {
         let mut bar = div()
             .absolute()
@@ -16,60 +217,114 @@ impl Viewer {
             .right_0()
             .h(px(HEIGHT))
             .flex()
-            .bg(rgb(0x242528));
+            .bg(rgb(0x141414));
         let mut tip = None;
-        if !self.service.state().viewing {
-            for (i, (icon, label, step)) in BUTTONS.into_iter().enumerate() {
-                let enabled = step.map_or(!self.service.is_picking(), |step| {
-                    self.service.can_navigate(step)
-                });
-                let mut button = div()
-                    .id(("nav", i))
-                    .font_family("Segoe MDL2 Assets")
-                    .text_size(px(15.))
-                    .h_full()
-                    .w(px(38.))
-                    .flex()
-                    .items_center()
-                    .justify_center()
-                    .text_color(rgb(if enabled { 0xe5e7eb } else { 0x62656b }))
-                    .child(icon);
-                if enabled {
-                    button = button
-                        .cursor_pointer()
-                        .hover(|b| b.bg(rgb(0x404248)))
-                        .on_hover(cx.listener(move |v, over: &bool, _, cx| {
-                            if *over {
-                                v.hover_nav = Some(i)
-                            } else if v.hover_nav == Some(i) {
-                                v.hover_nav = None;
-                            }
-                            cx.notify();
-                        }))
-                        .on_click(cx.listener(move |v, _, _, cx| {
+        for (i, (icon, label, step)) in BUTTONS.into_iter().enumerate() {
+            let enabled = step.map_or(!self.service.is_picking(), |step| {
+                self.service.can_navigate(step)
+            });
+            let mut button = div()
+                .id(("nav", i))
+                .font_family("Segoe MDL2 Assets")
+                .text_size(px(15.))
+                .h_full()
+                .w(px(38.))
+                .flex()
+                .items_center()
+                .justify_center()
+                .text_color(rgb(if enabled { 0xe5e7eb } else { 0x62656b }))
+                .child(icon);
+            if enabled {
+                button = button
+                    .cursor_pointer()
+                    .hover(|b| b.bg(rgb(0x404248)))
+                    .on_hover(cx.listener(move |v, over: &bool, _, cx| {
+                        if *over {
+                            v.hover_nav = Some(i)
+                        } else if v.hover_nav == Some(i) {
                             v.hover_nav = None;
-                            if let Some(step) = step {
-                                v.command(ViewerCommand::Navigate(step), cx);
-                            } else if !v.service.is_picking() {
-                                v.menu = Some(point(px(0.), px(HEIGHT)));
-                                cx.notify();
-                            }
-                        }));
-                    if self.hover_nav == Some(i) && self.menu.is_none() {
-                        tip = Some(
-                            div()
-                                .absolute()
-                                .top(px(HEIGHT + 3.))
-                                .left(px(i as f32 * 38.))
-                                .text_sm()
-                                .px_2()
-                                .py_1()
-                                .bg(rgb(0x34363b))
-                                .child(label),
-                        );
-                    }
+                        }
+                        cx.notify();
+                    }))
+                    .on_click(cx.listener(move |v, _, _, cx| {
+                        v.hover_nav = None;
+                        if let Some(step) = step {
+                            v.command(ViewerCommand::Navigate(step), cx);
+                        } else if !v.service.is_picking() {
+                            v.menu = Some(menus::Popup::main(point(px(0.), px(HEIGHT))));
+                            cx.notify();
+                        }
+                    }));
+                if self.hover_nav == Some(i) && self.menu.is_none() {
+                    tip = Some(
+                        div()
+                            .absolute()
+                            .top(px(HEIGHT + 3.))
+                            .left(px(i as f32 * 38.))
+                            .text_sm()
+                            .px_2()
+                            .py_1()
+                            .bg(rgb(0x34363b))
+                            .child(label),
+                    );
                 }
-                bar = bar.child(button);
+            }
+            bar = bar.child(button);
+        }
+        let count = self.service.tab_count();
+        if count > 0 {
+            let width = f32::from(window.viewport_size().width);
+            let split = split_width(width, self.navigation_width);
+            let used = 4. * 38.;
+            bar = bar.child(drag(split - used));
+            let size = tab_width(width, split, count);
+            for index in 0..count {
+                if self.tab_drag.is_none()
+                    && self.hover_tab == Some(index)
+                    && self.menu.is_none()
+                    && let Some(path) = self
+                        .service
+                        .tab_image_path(index)
+                        .or_else(|| self.service.tab_folder(index))
+                {
+                    let limit = (width - 12.).clamp(1., 640.);
+                    let left = (split + size * index as f32).min(width - limit - 6.);
+                    let label = dunce::simplified(path)
+                        .to_string_lossy()
+                        .replace(['\\', '/'], std::path::MAIN_SEPARATOR_STR);
+                    let label = label.replace(
+                        std::path::MAIN_SEPARATOR,
+                        &format!("{}\u{200b}", std::path::MAIN_SEPARATOR),
+                    );
+                    tip = Some(
+                        div()
+                            .absolute()
+                            .top(px(HEIGHT + 3.))
+                            .left(px(left))
+                            .max_w(px(limit))
+                            .text_sm()
+                            .text_color(rgb(0xffffff))
+                            .px_2()
+                            .py_1()
+                            .bg(rgb(0x34363b))
+                            .child(label),
+                    );
+                }
+                bar = bar.child(self.tab_button(index, size, cx));
+            }
+            if let Some(drag) = &self.tab_drag
+                && let Some(slot) = drag.slot
+                && drag.destination() != Some(drag.from)
+            {
+                bar = bar.child(
+                    div()
+                        .absolute()
+                        .left(px(split + size * slot as f32 - 1.))
+                        .top(px(3.))
+                        .w(px(2.))
+                        .h(px(HEIGHT - 6.))
+                        .bg(rgb(sidebar::SAND)),
+                );
             }
         }
         bar = bar.child(
@@ -78,9 +333,15 @@ impl Viewer {
                 .h_full()
                 .window_control_area(WindowControlArea::Drag),
         );
-        for (area, icon, color) in [
-            (WindowControlArea::Min, "\u{e921}", 0x404248),
+        for (id, area, icon, color) in [
             (
+                "window-minimize",
+                WindowControlArea::Min,
+                "\u{e921}",
+                0x404248,
+            ),
+            (
+                "window-maximize",
                 WindowControlArea::Max,
                 if window.is_maximized() {
                     "\u{e923}"
@@ -89,10 +350,16 @@ impl Viewer {
                 },
                 0x404248,
             ),
-            (WindowControlArea::Close, "\u{e8bb}", 0xc42b1c),
+            (
+                "window-close",
+                WindowControlArea::Close,
+                "\u{e8bb}",
+                0xc42b1c,
+            ),
         ] {
             bar = bar.child(
                 div()
+                    .id(id)
                     .h_full()
                     .w(px(46.))
                     .flex()
@@ -106,5 +373,40 @@ impl Viewer {
             );
         }
         bar.children(tip)
+    }
+}
+#[cfg(test)]
+mod tests {
+    use super::{CONTROLS, DRAG, split_width, tab_width};
+    #[test]
+    fn drag_snaps_to_boundaries_and_cancels_outside() {
+        let mut d = super::TabDrag {
+            from: 1,
+            start: 420.,
+            moving: false,
+            slot: None,
+        };
+        d.update(424., 10., 1100., 220., 3);
+        assert!(!d.moving);
+        d.update(240., 10., 1100., 220., 3);
+        assert_eq!(d.destination(), Some(0));
+        d.update(730., 10., 1100., 220., 3);
+        assert_eq!(d.destination(), Some(2));
+        d.update(730., 48., 1100., 220., 3);
+        assert_eq!(d.destination(), None);
+        d.update(1050., 10., 1100., 220., 3);
+        assert_eq!(d.destination(), None);
+    }
+    #[test]
+    fn tabs_shrink_and_keep_drag_space() {
+        for w in [360., 640., 1080.] {
+            for n in [1, 3, 15] {
+                let split = split_width(w, 200.);
+                let tw = tab_width(w, split, n);
+                assert!(split >= 152. && tw > 0. && tw <= 180.);
+                assert!(split + tw * n as f32 + CONTROLS + DRAG <= w + 0.01);
+            }
+        }
+        assert_eq!(split_width(900., 280.), 280.);
     }
 }

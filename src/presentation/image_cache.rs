@@ -7,14 +7,14 @@ use std::{
 
 const CACHE_BYTES: u64 = 1024 * 1024 * 1024;
 #[derive(Default)]
-pub(super) struct Images {
+pub(super) struct ImageCache {
     ready: HashMap<ImageRequest, Arc<RenderImage>>,
     errors: HashSet<ImageRequest>,
     previous_frame: Vec<ImageRequest>,
     displayed: Vec<ImageRequest>,
     displayed_ratios: Vec<f32>,
 }
-impl Images {
+impl ImageCache {
     /// Commit a whole display unit. A failed image is terminal, so it cannot
     /// keep the previous unit visible forever. Never retain another folder.
     pub fn present(&mut self, current: &[ImageRequest], ratios: &[f32]) {
@@ -77,6 +77,31 @@ impl Images {
     }
     pub fn failed(&self, r: &ImageRequest) -> bool {
         self.errors.contains(r)
+    }
+    /// Keeps a decoded image across a window-size change when it already has
+    /// the file's own pixels, or when shrinking by at most 1.5×.
+    pub fn resolve(&self, request: &ImageRequest) -> ImageRequest {
+        if self.ready.contains_key(request) || self.errors.contains(request) {
+            return request.clone();
+        }
+        let mut native = None;
+        let mut cover = None;
+        for (cached, image) in &self.ready {
+            if cached.path != request.path || cached.generation != request.generation {
+                continue;
+            }
+            let size = image.size(0);
+            let long = (size.width.0 as u32).max(size.height.0 as u32);
+            if u64::from(long) + 1 < u64::from(cached.edge) {
+                native = Some(cached);
+            } else if u64::from(cached.edge) >= u64::from(request.edge)
+                && u64::from(cached.edge) * 2 <= u64::from(request.edge) * 3
+                && cover.is_none_or(|c: &ImageRequest| cached.edge < c.edge)
+            {
+                cover = Some(cached);
+            }
+        }
+        native.or(cover).cloned().unwrap_or_else(|| request.clone())
     }
     pub fn ratio(&self, r: &ImageRequest) -> Option<f32> {
         self.ready.get(r).map(|i| {
@@ -196,7 +221,7 @@ mod tests {
     }
     #[test]
     fn backtracking_reuses_both_buffers_and_budget_never_splits_a_pair() {
-        let mut cache = Images::default();
+        let mut cache = ImageCache::default();
         let a = vec![request("a"), request("b")];
         let b = vec![request("c"), request("d")];
         let c = vec![request("e"), request("f")];
@@ -252,7 +277,7 @@ mod tests {
     }
     #[test]
     fn commits_pairs_only_when_complete_and_skips_superseded_units() {
-        let mut cache = Images::default();
+        let mut cache = ImageCache::default();
         let a = vec![request("a"), request("b")];
         let b = vec![request("c"), request("d")];
         let c = vec![request("e"), request("f")];
@@ -287,7 +312,7 @@ mod tests {
     }
     #[test]
     fn resize_failure_close_and_folder_change_do_not_leave_stale_images() {
-        let mut cache = Images::default();
+        let mut cache = ImageCache::default();
         let a = vec![request("a"), request("b")];
         cache.accept(a.iter().map(result).collect());
         cache.present(&a, &[0.5, 0.5]);
@@ -331,7 +356,7 @@ mod tests {
     }
     #[test]
     fn converts_channels_preserves_alpha_and_reuses_prefetch() {
-        let mut cache = Images::default();
+        let mut cache = ImageCache::default();
         let a = vec![request("a")];
         let b = vec![request("b")];
         assert_eq!(cache.prepare(&a, &b, |_| {}).1, a);
@@ -353,5 +378,54 @@ mod tests {
         }];
         assert_eq!(cache.prepare(&changed, &[], |_| {}).1, changed);
         assert!(cache.get(&b[0]).is_none());
+    }
+    fn sized(r: &ImageRequest, width: u32, height: u32) -> ImageResult {
+        ImageResult {
+            request: r.clone(),
+            result: Ok(DecodedImage {
+                size: [width as usize, height as usize],
+                rgba: vec![255; (width * height * 4) as usize],
+            }),
+        }
+    }
+    fn at(name: &str, edge: u32) -> ImageRequest {
+        ImageRequest {
+            edge,
+            ..request(name)
+        }
+    }
+    #[test]
+    fn resize_reuses_native_pixels_and_modest_downscales() {
+        let mut cache = ImageCache::default();
+        let native = at("small", 2048);
+        let sharp = at("photo", 4096);
+        let medium = at("photo", 3072);
+        cache.accept(vec![
+            sized(&native, 100, 50),
+            sized(&sharp, 4096, 1),
+            sized(&medium, 3072, 1),
+        ]);
+        assert_eq!(cache.resolve(&at("small", 4096)), native);
+        assert_eq!(cache.resolve(&at("small", 256)), native);
+        // 3072 is within 1.5× of 2560 and exactly 1.5× of 2048; 4096 is not.
+        assert_eq!(cache.resolve(&at("photo", 2560)), medium);
+        assert_eq!(cache.resolve(&at("photo", 2048)), medium);
+        assert_eq!(cache.resolve(&at("photo", 1920)), at("photo", 1920));
+        assert_eq!(cache.resolve(&at("photo", 4096)), sharp);
+        let other = ImageRequest {
+            generation: 1,
+            ..medium.clone()
+        };
+        assert_eq!(cache.resolve(&other), other);
+        assert_eq!(cache.resolve(&at("other", 2560)), at("other", 2560));
+        cache.errors.insert(at("photo", 2048));
+        assert_eq!(cache.resolve(&at("photo", 2048)).edge, 2048);
+        let reused = cache.resolve(&at("photo", 2560));
+        assert!(
+            cache
+                .prepare_view(&[reused], &[], false, |_| {})
+                .1
+                .is_empty()
+        );
     }
 }

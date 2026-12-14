@@ -10,6 +10,7 @@ if (-not (Get-Command cargo -ErrorAction SilentlyContinue) -and (Test-Path "$por
 $fxc = "$portable/windows-sdk-cpp/c/bin/10.0.28000.0/x64/fxc.exe"
 if (-not $env:GPUI_FXC_PATH -and (Test-Path $fxc)) { $env:GPUI_FXC_PATH = $fxc }
 $manifest = "$PSScriptRoot/Cargo.toml"
+$output = "$PSScriptRoot/dist/PixHive.exe"
 if ($Test) {
     cargo test --release --locked --manifest-path $manifest
 } elseif ($Check) {
@@ -17,7 +18,7 @@ if ($Test) {
 } else {
     cargo build --release --locked --manifest-path $manifest
     if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
-    New-Item -ItemType Directory -Force "$PSScriptRoot/dist" | Out-Null
-    Copy-Item "$PSScriptRoot/target/release/pixhive.exe" "$PSScriptRoot/dist/PixHive.exe" -Force
+    New-Item -ItemType Directory -Force (Split-Path -Parent $output) | Out-Null
+    Copy-Item "$PSScriptRoot/target/release/pixhive.exe" $output -Force
 }
 exit $LASTEXITCODE

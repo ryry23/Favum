@@ -14,6 +14,7 @@ pub(crate) enum BackgroundEvent {
         id: u64,
         result: Result<Visit, String>,
     },
+    ExplorerOpened(Result<(), String>),
     Picked(Option<PathBuf>),
     Folder {
         epoch: u64,
@@ -30,11 +31,13 @@ pub(crate) enum BackgroundEvent {
 pub(crate) trait BackgroundPort {
     fn visit(&mut self, id: u64, destination: Destination);
     fn set_scope(&mut self, root: PathBuf);
+    fn open_in_explorer(&mut self, path: PathBuf);
     fn pick_folder(&mut self);
     fn scan_folder(&mut self, epoch: u64, path: PathBuf);
     fn read_metadata(&mut self, generation: u64, images: ImageList);
     fn set_generation(&mut self, generation: u64);
-    fn replace_images(&mut self, requests: Vec<ImageRequest>);
+    /// Replaces queued decodes. `display` never waits behind `prefetch`; each list is in priority order.
+    fn replace_images(&mut self, display: Vec<ImageRequest>, prefetch: Vec<ImageRequest>);
     fn poll(&mut self) -> Vec<BackgroundEvent>;
 }
 pub(crate) trait SettingsStore {

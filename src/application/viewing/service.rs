@@ -1,16 +1,14 @@
-use super::ViewerState;
-use crate::{
-    application::navigation::{Destination, Navigation, Visit},
-    domain::navigation::{Step, contains},
-};
+use super::{ViewerState, tab::TabState};
 use crate::{
     application::{
-        browsing::{BrowserState, FolderContents},
+        browsing::FolderContents,
         loading::{ImageRequest, ImageResult, LoadingCoordinator},
+        navigation::Destination,
         ports::{BackgroundEvent, BackgroundPort, SettingsStore},
         settings::AppSettings,
     },
-    domain::viewing::{Direction, DisplayMode, display_units},
+    domain::navigation::{Step, contains},
+    domain::viewing::{Direction, DisplayMode},
 };
 use std::{path::PathBuf, sync::Arc};
 
@@ -19,9 +17,16 @@ pub(crate) enum ViewerCommand {
     OpenRoot(PathBuf),
     ExternalFolder(PathBuf),
     Navigate(Step),
+    ToggleFavorite(PathBuf),
+    BackgroundFolder(PathBuf),
+    BackgroundItem(usize),
+    ToggleBranch(PathBuf),
     OpenFolder(PathBuf),
+    OpenInExplorer(PathBuf),
     PickFolder,
-    SelectItem(usize),
+    SelectTab(usize),
+    MoveTab(usize, usize),
+    CloseTab(usize),
     OpenItem(usize),
     ShowList,
     Next,
@@ -29,23 +34,51 @@ pub(crate) enum ViewerCommand {
     MoveSelection(isize),
     SetDisplayMode(DisplayMode),
 }
+#[path = "background_tabs.rs"]
+mod background_tabs;
+#[path = "restore.rs"]
+mod restore;
+#[path = "tabs.rs"]
+mod tabs;
+#[path = "visit.rs"]
+mod visit;
 pub(crate) struct ViewerService {
-    state: ViewerState,
-    settings: AppSettings,
+    favorites: Vec<PathBuf>,
+    tab: TabState,
+    background_tabs: background_tabs::BackgroundTabs,
+    restoring: Option<restore::Restore>,
+    active: usize,
+    visit_id: u64,
+    display_mode: DisplayMode,
     picking: bool,
     error: Option<String>,
-    browser: BrowserState,
     loading: LoadingCoordinator,
     backend: Box<dyn BackgroundPort>,
     store: Box<dyn SettingsStore>,
-    nav: Navigation,
 }
 impl ViewerService {
     pub fn state(&self) -> &ViewerState {
-        &self.state
+        &self.tab.viewer
     }
-    pub fn settings(&self) -> &AppSettings {
-        &self.settings
+    fn state_mut(&mut self) -> &mut ViewerState {
+        &mut self.tab.viewer
+    }
+    pub fn folder(&self) -> Option<&PathBuf> {
+        self.tab.folder()
+    }
+    pub fn root(&self) -> Option<&PathBuf> {
+        self.tab.root.as_ref()
+    }
+    pub fn favorites(&self) -> impl Iterator<Item = &PathBuf> {
+        self.favorites
+            .iter()
+            .filter(|p| self.root().is_some_and(|r| contains(r, p)))
+    }
+    pub fn is_expanded(&self, path: &std::path::Path) -> bool {
+        self.tab.expanded.contains(path)
+    }
+    pub fn display_mode(&self) -> DisplayMode {
+        self.display_mode
     }
     pub fn is_picking(&self) -> bool {
         self.picking
@@ -58,22 +91,24 @@ impl ViewerService {
             Ok(s) => (s, None),
             Err(e) => (AppSettings::default(), Some(e)),
         };
-        let state = ViewerState {
-            display_mode: settings.display_mode,
-            ..Default::default()
-        };
         let restored = settings.root.take();
         let folder = settings.folder.take();
         let mut service = Self {
-            state,
-            settings,
+            favorites: settings.favorites,
+            tab: Default::default(),
+            background_tabs: Default::default(),
+            restoring: settings
+                .tabs
+                .take()
+                .map(|tabs| restore::Restore::new(tabs, settings.active)),
+            active: 0,
+            visit_id: 0,
+            display_mode: settings.display_mode,
             error,
             picking: false,
-            browser: Default::default(),
             loading: Default::default(),
             backend,
             store,
-            nav: Default::default(),
         };
         if let Some(root) = restored {
             service.start(Destination::Restore(root, folder), None);
@@ -84,147 +119,67 @@ impl ViewerService {
         self.loading.generation()
     }
     pub fn contents(&self, folder: &PathBuf) -> Option<Arc<FolderContents>> {
-        self.browser.contents.get(folder).cloned()
+        self.tab.browser.contents.get(folder).cloned()
     }
     pub fn current_contents(&self) -> Option<Arc<FolderContents>> {
-        self.settings.folder.as_ref().and_then(|p| self.contents(p))
-    }
-    pub fn ensure_folder(&mut self, folder: PathBuf) {
-        if !self
-            .settings
-            .root
-            .as_ref()
-            .is_some_and(|r| contains(r, &folder))
-        {
-            return;
-        }
-        if !self.browser.contents.contains_key(&folder)
-            && self.browser.pending.insert(folder.clone())
-        {
-            self.backend.scan_folder(self.browser.epoch, folder);
-        }
+        self.folder().and_then(|p| self.contents(p))
     }
     pub fn request(&self, path: PathBuf, edge: u32) -> ImageRequest {
         self.loading.request(path, edge)
     }
-    pub fn request_images(&mut self, wanted: &[ImageRequest], missing: Vec<ImageRequest>) {
+    /// `current` is the display unit or visible thumbnails; other missing images are prefetch.
+    pub fn request_images(
+        &mut self,
+        wanted: &[ImageRequest],
+        current: &[ImageRequest],
+        missing: Vec<ImageRequest>,
+    ) {
         self.loading.replace(wanted);
-        self.backend.replace_images(missing);
+        let (display, prefetch) = missing.into_iter().partition(|r| current.contains(r));
+        self.backend.replace_images(display, prefetch);
     }
     pub fn save(&mut self) {
-        self.error = self.store.save(&self.settings).err();
+        if self.restoring.is_some() {
+            return;
+        }
+        self.error = self
+            .store
+            .save(&AppSettings {
+                tabs: Some(self.snapshot()),
+                active: self.active,
+                favorites: self.favorites.clone(),
+                root: self.tab.root.clone(),
+                folder: self.folder().cloned(),
+                display_mode: self.display_mode,
+            })
+            .err();
     }
     pub fn remember_offset(&mut self, offset: f32) {
-        self.nav.offset = offset;
+        self.tab.nav.offset = offset;
     }
     pub fn restore_position(&self) -> (f32, bool) {
-        (self.nav.offset, self.nav.reveal)
+        (self.tab.nav.offset, self.tab.nav.reveal)
     }
     pub fn can_navigate(&self, step: Step) -> bool {
         !self.picking
-            && !self.state.viewing
             && self
-                .settings
+                .tab
                 .root
                 .as_ref()
-                .and_then(|r| self.nav.target(r, step))
+                .and_then(|r| self.tab.nav.target(r, step))
                 .is_some()
     }
-    fn start(&mut self, destination: Destination, step: Option<Step>) {
-        self.nav.id += 1;
-        self.nav.pending = Some(destination.clone());
-        self.nav.step = step;
-        self.backend.visit(self.nav.id, destination);
-    }
-    fn go_to(&mut self, path: PathBuf, step: Option<Step>) {
-        let Some(root) = self.settings.root.clone() else {
-            return;
-        };
-        if self.picking
-            || self.state.viewing
-            || !contains(&root, &path)
-            || (step.is_none() && self.settings.folder.as_ref() == Some(&path))
-        {
-            return;
-        }
-        self.start(Destination::Folder(root, path), step);
-    }
-    fn finish_visit(&mut self, result: Result<Visit, String>) {
-        let Some(destination) = self.nav.pending.take() else {
-            return;
-        };
-        let visit = match result {
-            Ok(v) => v,
-            Err(e) => {
-                self.error = Some(e);
-                match self.nav.step.take() {
-                    Some(step @ (Step::Back | Step::Forward)) => {
-                        self.nav.history.skip(step);
-                        self.execute(ViewerCommand::Navigate(step));
-                    }
-                    Some(Step::Up) => self.nav.up_failed = true,
-                    None => {}
-                }
-                return;
-            }
-        };
-        let Visit {
-            root,
-            folder,
-            contents,
-        } = visit;
-        if !contains(&root, &folder) {
-            return;
-        }
-        if let Destination::Folder(expected, _) | Destination::External(expected, _) = &destination
-        {
-            if expected != &root
-                || matches!(&destination,Destination::Folder(_,path) if path!=&folder)
-                || (self.nav.step.is_none() && self.settings.folder.as_ref() == Some(&folder))
-            {
-                return;
-            }
-            let selected = self.browser.selection.and_then(|i| {
-                let c = self.current_contents()?;
-                c.folders
-                    .get(i)
-                    .cloned()
-                    .or_else(|| c.image_index(i).map(|index| c.images[index].path.clone()))
-            });
-            self.nav.history.remember(selected, self.nav.offset);
-            self.browser.epoch += 1;
-            self.browser.pending.clear();
-        } else {
-            self.browser.reset();
-            self.nav.history = Default::default();
-            self.backend.set_scope(root.clone());
-            self.settings.root = Some(root);
-        }
-        self.browser.selection = self.nav.arrived(folder.clone(), &contents);
-        self.browser
-            .accept(self.browser.epoch, folder.clone(), contents);
-        self.settings.folder = Some(folder);
-        self.state = ViewerState {
-            display_mode: self.settings.display_mode,
-            ..Default::default()
-        };
-        self.loading.invalidate();
-        self.backend.set_generation(self.loading.generation());
-        self.backend.replace_images(Vec::new());
-        self.save();
-        if matches!(destination, Destination::Restore(..))
-            && let Some(path) = self.nav.after_restore.take()
-        {
-            self.execute(ViewerCommand::ExternalFolder(path));
-        }
+    pub fn active_index(&self) -> usize {
+        self.active
     }
     pub fn list_selection(&self) -> Option<usize> {
-        self.browser.selection
+        self.tab.browser.selection
     }
     fn move_selection(&mut self, delta: isize, count: usize) {
         if count > 0 {
-            self.browser.selection = Some(
-                self.browser
+            self.tab.browser.selection = Some(
+                self.tab
+                    .browser
                     .selection
                     .unwrap_or(0)
                     .saturating_add_signed(delta)
@@ -237,58 +192,84 @@ impl ViewerService {
         let count = contents.as_ref().map_or(0, |c| c.images.len());
         let items = contents.as_ref().map_or(0, |c| c.item_count());
         match command {
-            ViewerCommand::ExternalFolder(path) if !self.picking && !self.state.viewing => {
-                if let Some(root) = self.settings.root.clone() {
+            ViewerCommand::ExternalFolder(path) if !self.picking && !self.state().viewing => {
+                if let Some(root) = self.tab.root.clone() {
                     self.start(Destination::External(root, path), None)
-                } else if matches!(self.nav.pending, Some(Destination::Restore(..))) {
-                    self.nav.after_restore = Some(path);
-                } else if self.nav.pending.is_none() {
+                } else if matches!(self.tab.nav.pending, Some(Destination::Restore(..))) {
+                    self.tab.nav.after_restore = Some(path);
+                } else if self.tab.nav.pending.is_none() {
                     self.start(Destination::Root(path), None)
                 }
             }
             ViewerCommand::OpenRoot(path) => self.start(Destination::Root(path), None),
             ViewerCommand::Navigate(step) if self.can_navigate(step) => {
                 if let Some(path) = self
-                    .settings
+                    .tab
                     .root
                     .as_ref()
-                    .and_then(|r| self.nav.target(r, step))
+                    .and_then(|r| self.tab.nav.target(r, step))
                 {
                     self.go_to(path.to_owned(), Some(step));
                 }
             }
-            ViewerCommand::OpenFolder(path) => self.go_to(path, None),
+            ViewerCommand::OpenInExplorer(path) if !self.picking => {
+                if self
+                    .tab
+                    .root
+                    .as_ref()
+                    .is_some_and(|root| contains(root, &path))
+                {
+                    self.backend.open_in_explorer(path);
+                }
+            }
+            ViewerCommand::ToggleFavorite(path)
+                if !self.picking && self.root().is_some_and(|r| contains(r, &path)) =>
+            {
+                if let Some(i) = self.favorites.iter().position(|p| p == &path) {
+                    self.favorites.remove(i);
+                } else {
+                    self.favorites.push(path);
+                }
+                self.save();
+            }
+            ViewerCommand::ToggleBranch(path) => self.tab.toggle_branch(path),
+            ViewerCommand::OpenFolder(path) => {
+                let collapse = self.tab.is_expanded_ancestor(&path);
+                self.go_to(path, None);
+                self.tab.collapse_on_arrival = collapse;
+            }
+            ViewerCommand::MoveTab(from, to) if !self.picking => self.move_tab(from, to),
+            ViewerCommand::SelectTab(i) if !self.picking => self.select_tab(i),
+            ViewerCommand::CloseTab(i) if !self.picking => self.close_tab(i),
             ViewerCommand::PickFolder if !self.picking => {
                 self.picking = true;
                 self.backend.pick_folder();
             }
             ViewerCommand::PickFolder => {}
-            ViewerCommand::SelectItem(i) if i < items => self.browser.selection = Some(i),
-            ViewerCommand::OpenItem(i) => {
-                if let Some(c) = contents {
-                    if let Some(folder) = c.folders.get(i) {
-                        self.go_to(folder.clone(), None);
-                    } else if let Some(index) = c.image_index(i) {
-                        self.nav.pending = None;
-                        self.state.selected = Some(index);
-                        self.state.viewing = true;
-                    }
-                }
+            ViewerCommand::BackgroundFolder(path) if !self.picking => self.queue_folder(path),
+            ViewerCommand::BackgroundItem(i) if !self.picking && !self.state().viewing => {
+                self.open_item(i, true)
             }
-            ViewerCommand::ShowList => {
-                if self.state.viewing {
-                    self.browser.selection = self.state.selected.map(|i| i + items - count);
-                    self.state.viewing = false;
-                }
+            ViewerCommand::OpenItem(i) if !self.picking && !self.state().viewing => {
+                self.open_item(i, false)
             }
-            ViewerCommand::Next if !self.state.viewing => self.move_selection(1, items),
-            ViewerCommand::Previous if !self.state.viewing => self.move_selection(-1, items),
-            ViewerCommand::Next => self.state.navigate(count, Direction::Next),
-            ViewerCommand::Previous => self.state.navigate(count, Direction::Previous),
+
+            ViewerCommand::ShowList if self.state().viewing => self.local_step(Step::Back),
+            ViewerCommand::Next if !self.state().viewing => self.move_selection(1, items),
+            ViewerCommand::Previous if !self.state().viewing => self.move_selection(-1, items),
+            ViewerCommand::Next | ViewerCommand::Previous => {
+                let direction = if command == ViewerCommand::Next {
+                    Direction::Next
+                } else {
+                    Direction::Previous
+                };
+                let mode = self.display_mode;
+                self.state_mut().navigate(mode, count, direction);
+                self.tab.record_image();
+            }
             ViewerCommand::MoveSelection(delta) => self.move_selection(delta, items),
             ViewerCommand::SetDisplayMode(mode) => {
-                self.settings.display_mode = mode;
-                self.state.display_mode = mode;
+                self.display_mode = mode;
                 self.save();
             }
             _ => {}
@@ -298,47 +279,27 @@ impl ViewerService {
         let mut images = Vec::new();
         for event in self.backend.poll() {
             match event {
-                BackgroundEvent::Visited { id, result } if id == self.nav.id => {
-                    self.finish_visit(result)
+                BackgroundEvent::Image(result) if self.loading.accepts(&result.request) => {
+                    images.push(result)
                 }
+                BackgroundEvent::ExplorerOpened(Err(error)) => self.error = Some(error),
                 BackgroundEvent::Picked(path) => {
                     self.picking = false;
                     if let Some(path) = path {
                         self.execute(ViewerCommand::OpenRoot(path));
                     }
                 }
-                BackgroundEvent::Folder {
-                    epoch,
-                    path,
-                    contents,
-                } => self.browser.accept(epoch, path, contents),
-                BackgroundEvent::Metadata { generation, images }
-                    if generation == self.loading.generation() =>
-                {
-                    self.state.units = Some(display_units(DisplayMode::Spread, &images));
-                    self.state.metadata = images;
-                    self.state.metadata_pending = false;
-                }
-                BackgroundEvent::Image(result) if self.loading.accepts(&result.request) => {
-                    images.push(result)
-                }
-                _ => {}
+                other => self.adopt(other),
             }
         }
-        if let Some(folder) = self.settings.folder.clone() {
-            self.ensure_folder(folder);
-        }
-        if self.state.viewing
-            && self.state.display_mode == DisplayMode::Spread
-            && self.state.units.is_none()
-            && !self.state.metadata_pending
-        {
-            if let Some(contents) = self.current_contents().filter(|c| !c.images.is_empty()) {
-                self.state.metadata_pending = true;
-                self.backend
-                    .read_metadata(self.loading.generation(), contents.images.clone());
-            }
-        }
+        self.settle();
         images
+    }
+}
+impl Drop for ViewerService {
+    fn drop(&mut self) {
+        if self.root().is_some() {
+            self.save();
+        }
     }
 }

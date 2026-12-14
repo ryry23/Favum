@@ -1,8 +1,10 @@
+mod sidebar;
 mod title_bar;
 mod window;
 use crate::domain::navigation::Step;
 mod browser;
-mod images;
+mod image_cache;
+mod image_pane;
 mod layout;
 mod menus;
 
@@ -11,17 +13,22 @@ use crate::{
     domain::viewing::{Direction, DisplayMode},
 };
 use gpui::{prelude::*, *};
-use images::Images;
+use image_cache::ImageCache;
 use std::time::Instant;
 
 pub(crate) struct Viewer {
     service: ViewerService,
-    images: Images,
+    image_cache: ImageCache,
     focus: FocusHandle,
-    menu: Option<Point<Pixels>>,
+    menu: Option<menus::Popup>,
+    tab_drag: Option<title_bar::TabDrag>,
+    hover_tab: Option<usize>,
     hover_nav: Option<usize>,
-    modes: bool,
+    image_clicks: window::ImageClicks,
+    submenu_open: bool,
     browser: browser::Browser,
+    navigation_width: f32,
+    resizing_navigation: bool,
     direction: Direction,
     wheel_step: Option<Instant>,
     wheel_input: Option<Instant>,
@@ -47,12 +54,17 @@ impl Viewer {
         });
         Self {
             service,
-            images: Images::default(),
+            image_cache: ImageCache::default(),
             focus,
             menu: None,
+            tab_drag: None,
+            hover_tab: None,
             hover_nav: None,
-            modes: false,
+            image_clicks: Default::default(),
+            submenu_open: false,
             browser: Default::default(),
+            navigation_width: 220.,
+            resizing_navigation: false,
             direction: Direction::Next,
             wheel_step: None,
             wheel_input: None,
@@ -61,10 +73,20 @@ impl Viewer {
         }
     }
 
-    fn escape(&mut self, cx: &mut Context<Self>) {
+    fn toggle_fullscreen(&mut self, window: &Window, cx: &mut Context<Self>) {
+        self.hover_nav = None;
+        self.hover_tab = None;
+        self.resizing_navigation = false;
+        self.image_clicks = Default::default();
+        window.toggle_fullscreen();
+        cx.notify();
+    }
+    fn escape(&mut self, window: &Window, cx: &mut Context<Self>) {
         if self.menu.take().is_some() {
-            self.modes = false;
+            self.submenu_open = false;
             cx.notify();
+        } else if window.is_fullscreen() {
+            self.toggle_fullscreen(window, cx);
         } else if self.service.state().viewing {
             self.command(ViewerCommand::ShowList, cx);
         }
@@ -74,15 +96,26 @@ impl Viewer {
         if self.service.is_picking() {
             return;
         }
+        self.tab_drag = None;
         match command {
             ViewerCommand::Previous => self.direction = Direction::Previous,
             ViewerCommand::Next | ViewerCommand::OpenItem(_) => self.direction = Direction::Next,
             _ => {}
         }
+        if matches!(
+            command,
+            ViewerCommand::MoveTab(..)
+                | ViewerCommand::CloseTab(_)
+                | ViewerCommand::ShowList
+                | ViewerCommand::OpenItem(_)
+        ) {
+            self.hover_tab = None;
+        }
         self.hover_nav = None;
+        self.image_clicks = Default::default();
         self.service.execute(command);
         self.menu = None;
-        self.modes = false;
+        self.submenu_open = false;
         cx.notify();
     }
 }
@@ -90,75 +123,24 @@ impl Viewer {
 impl Render for Viewer {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let results = self.service.poll();
-        self.images.accept(results);
-        let contents = self.service.current_contents();
+        self.image_cache.accept(results);
         let viewport = window.viewport_size();
         let width = f32::from(viewport.width);
         let height = f32::from(viewport.height);
-        let edge = (((width.max(height) * window.scale_factor()).ceil() as u32).div_ceil(256)
-            * 256)
-            .clamp(256, 4096);
-        let list = if !self.service.state().viewing {
-            self.images.present(&[], &[]);
+        let fullscreen = window.is_fullscreen();
+        let top = if fullscreen { 0. } else { title_bar::HEIGHT };
+        let left = if !fullscreen {
+            title_bar::split_width(width, self.navigation_width) + 5.
+        } else {
+            0.
+        };
+        let inside = move |p: Point<Pixels>| p.y >= px(top) && p.x >= px(left);
+        self.release_view_for_list();
+        let list = if !fullscreen {
             Some(self.browse(width, height, window, cx))
         } else {
             None
         };
-        let state = self.service.state();
-        let indices: Vec<_> = if state.viewing {
-            contents
-                .as_ref()
-                .and_then(|c| state.current_unit(c.images.len()))
-                .map(|u| u.images.collect())
-                .unwrap_or_default()
-        } else {
-            vec![]
-        };
-        let current: Vec<_> = indices
-            .iter()
-            .map(|i| {
-                self.service
-                    .request(contents.as_ref().unwrap().images[*i].path.clone(), edge)
-            })
-            .collect();
-        let groups: Vec<Vec<_>> = contents
-            .as_ref()
-            .map(|c| {
-                state
-                    .neighbors(c.images.len(), self.direction, 5)
-                    .into_iter()
-                    .map(|range| {
-                        range
-                            .map(|i| self.service.request(c.images[i].path.clone(), edge))
-                            .collect()
-                    })
-                    .collect()
-            })
-            .unwrap_or_default();
-        let ratios: Vec<_> = indices
-            .iter()
-            .zip(&current)
-            .map(|(i, r)| {
-                state
-                    .metadata
-                    .get(*i)
-                    .filter(|m| m.width > 0 && m.height > 0)
-                    .map(|m| m.width as f32 / m.height as f32)
-                    .or_else(|| self.images.ratio(r))
-                    .unwrap_or(1.)
-            })
-            .collect();
-        if state.viewing {
-            self.images.present(&current, &ratios);
-            let (retained, missing) =
-                self.images
-                    .prepare_view(&current, &groups, self.service.is_picking(), |image| {
-                        let _ = window.drop_image(image);
-                    });
-            self.service.request_images(&retained, missing);
-        }
-        let (displayed, displayed_ratios) = self.images.displayed();
-        let rects = layout::rects(width, height - title_bar::HEIGHT, displayed_ratios);
         let mut root = div()
             .id("viewer")
             .track_focus(&self.focus)
@@ -169,16 +151,16 @@ impl Render for Viewer {
             .relative()
             .on_mouse_down(
                 MouseButton::Navigate(NavigationDirection::Back),
-                cx.listener(|v, _, _, cx| {
-                    if v.menu.is_none() {
+                cx.listener(move |v, _, _, cx| {
+                    if !fullscreen && v.menu.is_none() {
                         v.command(ViewerCommand::Navigate(Step::Back), cx)
                     }
                 }),
             )
             .on_mouse_down(
                 MouseButton::Navigate(NavigationDirection::Forward),
-                cx.listener(|v, _, _, cx| {
-                    if v.menu.is_none() {
+                cx.listener(move |v, _, _, cx| {
+                    if !fullscreen && v.menu.is_none() {
                         v.command(ViewerCommand::Navigate(Step::Forward), cx)
                     }
                 }),
@@ -188,43 +170,63 @@ impl Render for Viewer {
                     this.command(ViewerCommand::ExternalFolder(path.clone()), cx);
                 }
             }))
-            .capture_any_mouse_down(cx.listener(|this, event: &MouseDownEvent, _, cx| {
-                if event.button == MouseButton::Middle
-                    && event.position.y >= px(title_bar::HEIGHT)
-                    && this.service.state().viewing
-                    && !this.service.is_picking()
-                {
-                    cx.stop_propagation();
-                    this.escape(cx);
-                }
-            }))
+            .capture_any_mouse_down(
+                cx.listener(move |this, event: &MouseDownEvent, window, cx| {
+                    if event.button == MouseButton::Middle
+                        && inside(event.position)
+                        && this.service.state().viewing
+                        && !this.service.is_picking()
+                    {
+                        cx.stop_propagation();
+                        this.escape(window, cx);
+                    }
+                }),
+            )
             .on_mouse_down(
                 MouseButton::Right,
-                cx.listener(|this, event: &MouseDownEvent, _, cx| {
-                    if this.service.state().viewing && !this.service.is_picking() {
-                        this.menu = Some(event.position);
-                        this.modes = false;
+                cx.listener(move |this, event: &MouseDownEvent, _window, cx| {
+                    if inside(event.position)
+                        && this.service.state().viewing
+                        && !this.service.is_picking()
+                    {
+                        this.menu = Some(menus::Popup::new(event.position));
+                        this.submenu_open = false;
                         cx.notify();
                     }
                 }),
             )
-            .on_mouse_move(cx.listener(|this, e: &MouseMoveEvent, _, cx| {
-                if this.browser.dragging {
-                    this.browser.dragging = e.pressed_button == Some(MouseButton::Left);
-                    if this.browser.dragging {
-                        this.browser.width = f32::from(e.position.x);
+            .on_mouse_move(cx.listener(|this, e: &MouseMoveEvent, window, cx| {
+                if this.tab_drag.is_some() {
+                    if e.pressed_button == Some(MouseButton::Left) {
+                        this.track_tab(e.position, window, false, cx);
+                    } else {
+                        this.tab_drag = None;
+                        cx.notify();
+                    }
+                }
+                if this.resizing_navigation {
+                    this.resizing_navigation = e.pressed_button == Some(MouseButton::Left);
+                    if this.resizing_navigation {
+                        this.navigation_width = f32::from(e.position.x);
                         cx.notify();
                     }
                 }
             }))
             .on_mouse_up(
                 MouseButton::Left,
-                cx.listener(|this, _, _, _| this.browser.dragging = false),
+                cx.listener(|this, e: &MouseUpEvent, window, cx| {
+                    this.resizing_navigation = false;
+                    this.track_tab(e.position, window, true, cx);
+                }),
             )
-            .on_key_down(cx.listener(|this, event: &KeyDownEvent, _, cx| {
+            .on_key_down(cx.listener(|this, event: &KeyDownEvent, window, cx| {
                 let key = event.keystroke.key.as_str();
+                if this.tab_drag.take().is_some() {
+                    cx.notify();
+                    return;
+                }
                 if key == "escape" {
-                    this.escape(cx);
+                    this.escape(window, cx);
                     return;
                 }
                 if this.menu.is_some() {
@@ -232,6 +234,41 @@ impl Render for Viewer {
                 }
                 let viewing = this.service.state().viewing;
                 let mods = event.keystroke.modifiers;
+                if key == "f"
+                    && viewing
+                    && mods == Modifiers::default()
+                    && !this.service.is_picking()
+                {
+                    if !event.is_held {
+                        this.toggle_fullscreen(window, cx);
+                    }
+                    return;
+                }
+                if window.is_fullscreen() && (mods != Modifiers::default() || key == "backspace") {
+                    return;
+                }
+                if mods.control && this.service.tab_count() > 0 {
+                    let i = this.service.active_index();
+                    let n = this.service.tab_count();
+                    match key {
+                        "w" => {
+                            this.command(ViewerCommand::CloseTab(i), cx);
+                            return;
+                        }
+                        "tab" => {
+                            this.command(
+                                ViewerCommand::SelectTab(if mods.shift {
+                                    (i + n - 1) % n
+                                } else {
+                                    (i + 1) % n
+                                }),
+                                cx,
+                            );
+                            return;
+                        }
+                        _ => {}
+                    }
+                }
                 if mods.alt || key == "backspace" {
                     let step = match key {
                         "left" if mods.alt => Some(Step::Back),
@@ -271,19 +308,30 @@ impl Render for Viewer {
             }))
             .on_mouse_down(
                 MouseButton::Left,
-                cx.listener(|this, event: &MouseDownEvent, window, _| {
-                    if this.menu.is_none()
+                cx.listener(move |this, event: &MouseDownEvent, window, cx| {
+                    let in_image = this.menu.is_none()
                         && this.service.state().viewing
                         && !this.service.is_picking()
-                        && event.position.y >= px(title_bar::HEIGHT)
-                        && event.click_count == 2
+                        && inside(event.position);
+                    if in_image
+                        && let Some(command) = image_pane::edge_command(
+                            f32::from(event.position.x) - left,
+                            width - left,
+                        )
                     {
+                        if event.click_count == 1 {
+                            this.command(command, cx);
+                        }
+                        return;
+                    }
+                    if !fullscreen && this.image_clicks.should_toggle(in_image, event.click_count) {
                         window::toggle_maximized(window);
                     }
                 }),
             )
-            .on_scroll(cx.listener(|this, event: &ScrollEvent, _, cx| {
-                if this.menu.is_some()
+            .on_scroll(cx.listener(move |this, event: &ScrollEvent, _, cx| {
+                if !inside(event.position)
+                    || this.menu.is_some()
                     || !this.service.state().viewing
                     || this.service.is_picking()
                     || event.modifiers != Modifiers::default()
@@ -328,33 +376,15 @@ impl Render for Viewer {
                     cx,
                 );
             }));
-        for (request, rect) in displayed.iter().zip(rects) {
-            if let Some(image) = self.images.get(request) {
-                root = root.child(
-                    img(image)
-                        .absolute()
-                        .left(px(rect[0]))
-                        .top(px(rect[1] + title_bar::HEIGHT))
-                        .w(px(rect[2]))
-                        .h(px(rect[3]))
-                        .object_fit(ObjectFit::Contain),
-                );
-            } else if self.images.failed(request) {
-                root = root.child(
-                    div()
-                        .absolute()
-                        .left(px(rect[0]))
-                        .top(px(rect[1] + title_bar::HEIGHT))
-                        .child("画像を読み込めません"),
-                );
-            }
-        }
+        root = self.attach_images(root, window, left, top, width, height);
         if let Some(list) = list {
             root = root.child(list);
         }
-        root = root.child(self.title_bar(window, cx));
-        if let Some(pos) = self.menu {
-            root = root.child(self.popup(pos, width, height, cx));
+        if !fullscreen {
+            root = root.child(self.title_bar(window, cx));
+        }
+        if let Some(pos) = &self.menu {
+            root = root.child(self.popup(pos, width, height, fullscreen, cx));
         }
         root
     }

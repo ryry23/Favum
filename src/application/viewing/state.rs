@@ -5,15 +5,14 @@ use crate::domain::viewing::{Direction, DisplayMode, DisplayUnit, navigate, unit
 pub(crate) struct ViewerState {
     pub selected: Option<usize>,
     pub viewing: bool,
-    pub display_mode: DisplayMode,
     pub units: Option<Vec<DisplayUnit>>,
     pub metadata_pending: bool,
     pub metadata: Vec<ImageMetadata>,
 }
 impl ViewerState {
-    pub fn current_unit(&self, count: usize) -> Option<DisplayUnit> {
+    pub fn current_unit(&self, mode: DisplayMode, count: usize) -> Option<DisplayUnit> {
         let selected = self.selected.filter(|i| *i < count)?;
-        if self.display_mode == DisplayMode::Spread {
+        if mode == DisplayMode::Spread {
             if let Some(units) = &self.units {
                 return unit_index(units, selected).map(|i| units[i].clone());
             }
@@ -22,12 +21,12 @@ impl ViewerState {
             images: selected..selected + 1,
         })
     }
-    pub fn navigate(&mut self, count: usize, direction: Direction) {
+    pub fn navigate(&mut self, mode: DisplayMode, count: usize, direction: Direction) {
         if count == 0 {
             return;
         }
         let selected = self.selected.unwrap_or(0);
-        if self.viewing && self.display_mode == DisplayMode::Spread {
+        if self.viewing && mode == DisplayMode::Spread {
             if let Some(units) = &self.units {
                 self.selected = navigate(units, selected, direction);
             }
@@ -46,6 +45,7 @@ impl ViewerState {
     /// Circular neighbors in decode priority order. Never visit a short folder twice.
     pub fn neighbors(
         &self,
+        mode: DisplayMode,
         count: usize,
         direction: Direction,
         radius: usize,
@@ -53,7 +53,7 @@ impl ViewerState {
         let Some(selected) = self.selected.filter(|&i| self.viewing && i < count) else {
             return vec![];
         };
-        let units = match self.display_mode {
+        let units = match mode {
             DisplayMode::Single => None,
             DisplayMode::Spread => match &self.units {
                 Some(u) => Some(u),
@@ -106,7 +106,7 @@ mod neighbor_tests {
         };
         let starts = |d| {
             state
-                .neighbors(13, d, 5)
+                .neighbors(DisplayMode::Single, 13, d, 5)
                 .into_iter()
                 .map(|r| r.start)
                 .collect::<Vec<_>>()
@@ -116,9 +116,16 @@ mod neighbor_tests {
             starts(Direction::Previous),
             [12, 1, 11, 10, 9, 8, 2, 3, 4, 5]
         );
-        assert!(state.neighbors(1, Direction::Next, 5).is_empty());
-        state.display_mode = DisplayMode::Spread;
-        assert!(state.neighbors(5, Direction::Next, 5).is_empty());
+        assert!(
+            state
+                .neighbors(DisplayMode::Single, 1, Direction::Next, 5)
+                .is_empty()
+        );
+        assert!(
+            state
+                .neighbors(DisplayMode::Spread, 5, Direction::Next, 5)
+                .is_empty()
+        );
         state.units = Some(crate::domain::viewing::display_units(
             DisplayMode::Spread,
             &[ImageMetadata {
@@ -126,8 +133,14 @@ mod neighbor_tests {
                 height: 3,
             }; 5],
         ));
-        assert_eq!(state.neighbors(5, Direction::Previous, 5), [3..5, 1..3]);
+        assert_eq!(
+            state.neighbors(DisplayMode::Spread, 5, Direction::Previous, 5),
+            [3..5, 1..3]
+        );
         state.selected = Some(4);
-        assert_eq!(state.neighbors(5, Direction::Next, 5), [0..1, 1..3]);
+        assert_eq!(
+            state.neighbors(DisplayMode::Spread, 5, Direction::Next, 5),
+            [0..1, 1..3]
+        );
     }
 }

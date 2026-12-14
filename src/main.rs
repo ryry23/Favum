@@ -44,12 +44,9 @@ fn main() {
         let saved = std::rc::Rc::new(std::cell::Cell::new(initial));
         let observed = saved.clone();
         let (sender, receiver) = async_channel::bounded(1);
-        let backend = WorkerBackend::new(
-            data.join("thumbnails"),
-            Arc::new(move || {
-                let _ = sender.try_send(());
-            }),
-        );
+        let backend = WorkerBackend::new(Arc::new(move || {
+            let _ = sender.try_send(());
+        }));
         let mut service =
             ViewerService::new(Box::new(backend), Box::new(FileSettingsStore::new(data)));
         if let Some(path) = std::env::args_os().nth(1) {
@@ -68,6 +65,9 @@ fn main() {
         cx.open_window(options, |window, cx| {
             cx.new(|cx| {
                 cx.observe_window_bounds(window, move |_, window, cx| {
+                    if window.is_fullscreen() {
+                        return;
+                    }
                     let b = window.window_bounds();
                     if b.get_bounds().size.width >= px(360.)
                         && b.get_bounds().size.height >= px(240.)

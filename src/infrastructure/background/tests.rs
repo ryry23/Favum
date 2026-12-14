@@ -1,5 +1,7 @@
 use super::*;
-use std::time::Duration;
+use std::time::{Duration, Instant};
+
+const WAIT: Duration = Duration::from_secs(5);
 
 fn request(name: &str) -> ImageRequest {
     ImageRequest {
@@ -8,96 +10,217 @@ fn request(name: &str) -> ImageRequest {
         generation: 0,
     }
 }
+#[track_caller]
 fn receive<T>(rx: &mpsc::Receiver<T>) -> T {
-    rx.recv_timeout(Duration::from_secs(5))
-        .expect("worker did not progress")
+    rx.recv_timeout(WAIT).expect("worker did not progress")
+}
+fn wait_until(mut done: impl FnMut() -> bool) {
+    let deadline = Instant::now() + WAIT;
+    while !done() {
+        assert!(Instant::now() < deadline, "worker did not progress");
+        thread::sleep(Duration::from_millis(1));
+    }
+}
+
+/// Each decode blocks until its path is released, so tests choose the completion order.
+struct Harness {
+    worker: WorkerBackend,
+    started: mpsc::Receiver<ImageRequest>,
+    done: mpsc::Receiver<()>,
+    gate: Arc<(Mutex<HashSet<PathBuf>>, Condvar)>,
+}
+impl Harness {
+    fn new(fail: bool) -> Self {
+        let (started_tx, started) = mpsc::channel();
+        let (done_tx, done) = mpsc::channel();
+        let gate = Arc::new((Mutex::new(HashSet::new()), Condvar::new()));
+        let open = gate.clone();
+        let worker = WorkerBackend::with_loader(
+            Arc::new(move || {
+                let _ = done_tx.send(());
+            }),
+            move |r| {
+                started_tx.send(r.clone()).unwrap();
+                let (lock, released) = &*open;
+                let mut paths = lock.lock().unwrap();
+                while !paths.remove(&r.path) {
+                    paths = released.wait_timeout(paths, WAIT).unwrap().0;
+                }
+                if fail {
+                    Err("test failure".into())
+                } else {
+                    Ok(DecodedImage {
+                        size: [1, 1],
+                        rgba: vec![255; 4],
+                    })
+                }
+            },
+        );
+        Self {
+            worker,
+            started,
+            done,
+            gate,
+        }
+    }
+    #[track_caller]
+    fn started(&self, count: usize) -> HashSet<ImageRequest> {
+        (0..count).map(|_| receive(&self.started)).collect()
+    }
+    fn idle(&self) {
+        assert!(
+            self.started
+                .recv_timeout(Duration::from_millis(100))
+                .is_err()
+        );
+    }
+    fn open(&self, r: &ImageRequest) {
+        self.gate.0.lock().unwrap().insert(r.path.clone());
+        self.gate.1.notify_all();
+    }
+    #[track_caller]
+    fn release(&self, r: &ImageRequest) {
+        self.open(r);
+        receive(&self.done);
+    }
+    fn queued(&self) -> (Vec<ImageRequest>, Vec<ImageRequest>) {
+        let q = self.worker.queue.0.lock().unwrap();
+        (
+            q.display.iter().cloned().collect(),
+            q.prefetch.iter().cloned().collect(),
+        )
+    }
+}
+fn set(requests: &[&ImageRequest]) -> HashSet<ImageRequest> {
+    requests.iter().map(|r| (*r).clone()).collect()
+}
+
+#[test]
+fn display_starts_while_prefetch_is_decoding() {
+    let mut h = Harness::new(false);
+    let [d, p1, p2] = ["display", "ahead1", "ahead2"].map(request);
+    h.worker
+        .replace_images(vec![], vec![p1.clone(), p2.clone()]);
+    assert_eq!(receive(&h.started), p1);
+    // The second decoder stays free for display work.
+    h.idle();
+    h.worker.replace_images(vec![d.clone()], vec![p2.clone()]);
+    assert_eq!(receive(&h.started), d);
+    h.release(&d);
+    assert_eq!(h.worker.poll().len(), 1);
+    h.idle();
+    h.release(&p1);
+    assert_eq!(receive(&h.started), p2);
+    h.release(&p2);
+    assert_eq!(h.worker.poll().len(), 2);
+    assert!(h.worker.queue.0.lock().unwrap().in_flight.is_empty());
+}
+
+#[test]
+fn unpolled_prefetch_results_do_not_block_display() {
+    let mut h = Harness::new(false);
+    let [p1, p2, p3, d] = ["ahead1", "ahead2", "ahead3", "display"].map(request);
+    h.worker
+        .replace_images(vec![], vec![p1.clone(), p2.clone(), p3.clone()]);
+    for p in [&p1, &p2] {
+        assert_eq!(&receive(&h.started), p);
+        h.release(p);
+    }
+    assert_eq!(receive(&h.started), p3);
+    // P3 finishes but cannot be sent until the UI polls.
+    h.open(&p3);
+    h.worker.replace_images(vec![d.clone()], vec![]);
+    assert_eq!(receive(&h.started), d);
+    h.release(&d);
+    let delivered: Vec<_> = h
+        .worker
+        .poll()
+        .into_iter()
+        .filter_map(|e| match e {
+            BackgroundEvent::Image(r) => Some(r.request),
+            _ => None,
+        })
+        .collect();
+    assert!(delivered.contains(&d));
+    receive(&h.done);
+    h.worker.poll();
+    wait_until(|| h.worker.queue.0.lock().unwrap().in_flight.is_empty());
+}
+
+#[test]
+fn spread_pair_decodes_in_parallel() {
+    let mut h = Harness::new(false);
+    let [a, b, c] = ["left", "right", "ahead"].map(request);
+    h.worker
+        .replace_images(vec![a.clone(), b.clone()], vec![c.clone()]);
+    assert_eq!(h.started(2), set(&[&a, &b]));
+    h.release(&b);
+    // Prefetch waits until display work has drained.
+    assert_eq!(receive(&h.started), c);
+    h.release(&a);
+    h.release(&c);
+    assert_eq!(h.worker.poll().len(), 3);
 }
 
 #[test]
 fn decoding_and_unpolled_results_are_not_queued_twice() {
-    let (started_tx, started_rx) = mpsc::channel();
-    let (release_tx, release_rx) = mpsc::channel();
-    let (done_tx, done_rx) = mpsc::channel();
-    let mut worker = WorkerBackend::with_loader(
-        Arc::new(move || {
-            done_tx.send(()).unwrap();
-        }),
-        move |r| {
-            started_tx.send(r.clone()).unwrap();
-            receive(&release_rx);
-            Ok(DecodedImage {
-                size: [1, 1],
-                rgba: vec![255; 4],
-            })
-        },
-    );
-    let a = request("a");
-    let b = request("b");
-    let c = request("c");
-    worker.replace_images(vec![a.clone(), b.clone(), a.clone()]);
-    assert_eq!(receive(&started_rx), a);
+    let mut h = Harness::new(false);
+    let [a, b, c] = ["a", "b", "c"].map(request);
+    h.worker
+        .replace_images(vec![a.clone(), b.clone(), a.clone()], vec![b.clone()]);
+    assert_eq!(h.started(2), set(&[&a, &b]));
     for _ in 0..10 {
-        worker.replace_images(vec![a.clone(), b.clone(), b.clone()]);
+        h.worker
+            .replace_images(vec![a.clone(), b.clone(), c.clone()], vec![c.clone()]);
     }
-    release_tx.send(()).unwrap();
-    receive(&done_rx);
-    assert_eq!(receive(&started_rx), b);
-    // A has completed but the UI has not polled it; B is still decoding.
-    worker.replace_images(vec![a.clone(), b.clone(), c.clone()]);
-    release_tx.send(()).unwrap();
-    receive(&done_rx);
-    assert_eq!(receive(&started_rx), c);
-    release_tx.send(()).unwrap();
-    receive(&done_rx);
-    worker.replace_images(vec![a, b, c]);
-    assert!(worker.queue.0.lock().unwrap().requests.is_empty());
-    assert_eq!(worker.poll().len(), 3);
-    assert!(worker.queue.0.lock().unwrap().in_flight.is_empty());
+    assert_eq!(h.queued(), (vec![c.clone()], vec![]));
+    h.release(&a);
+    assert_eq!(receive(&h.started), c);
+    // A has completed but the UI has not polled it; B and C are still decoding.
+    h.worker
+        .replace_images(vec![a.clone()], vec![b.clone(), c.clone()]);
+    assert_eq!(h.queued(), (vec![], vec![]));
+    h.release(&b);
+    // Two unpolled display results fill their channel; polling lets C deliver.
+    assert_eq!(h.worker.poll().len(), 2);
+    h.release(&c);
+    assert_eq!(h.worker.poll().len(), 1);
+    assert!(h.worker.queue.0.lock().unwrap().in_flight.is_empty());
 }
 
 #[test]
 fn replacing_pending_work_preserves_latest_priority_and_allows_retry() {
-    let (started_tx, started_rx) = mpsc::channel();
-    let (release_tx, release_rx) = mpsc::channel();
-    let (done_tx, done_rx) = mpsc::channel();
-    let mut worker = WorkerBackend::with_loader(
-        Arc::new(move || {
-            done_tx.send(()).unwrap();
-        }),
-        move |r| {
-            started_tx.send(r.clone()).unwrap();
-            receive(&release_rx);
-            Err("test failure".into())
-        },
-    );
-    let a = request("a");
-    let b = request("obsolete");
-    let c = request("latest");
-    worker.replace_images(vec![a.clone(), b]);
-    assert_eq!(receive(&started_rx), a);
-    worker.replace_images(vec![c.clone(), a.clone()]);
-    release_tx.send(()).unwrap();
-    receive(&done_rx);
-    assert_eq!(receive(&started_rx), c);
-    release_tx.send(()).unwrap();
-    receive(&done_rx);
-    assert_eq!(worker.poll().len(), 2);
+    let mut h = Harness::new(true);
+    let [a, b, obsolete, latest] = ["a", "b", "obsolete", "latest"].map(request);
+    h.worker
+        .replace_images(vec![a.clone(), b.clone(), obsolete], vec![]);
+    assert_eq!(h.started(2), set(&[&a, &b]));
+    h.worker
+        .replace_images(vec![latest.clone(), a.clone()], vec![]);
+    h.release(&a);
+    assert_eq!(receive(&h.started), latest);
+    h.release(&b);
+    assert_eq!(h.worker.poll().len(), 2);
+    h.release(&latest);
+    assert_eq!(h.worker.poll().len(), 1);
     // Failed and discarded results can be requested again after poll.
-    worker.replace_images(vec![a.clone()]);
-    assert_eq!(receive(&started_rx), a);
-    release_tx.send(()).unwrap();
-    receive(&done_rx);
-    worker.poll();
+    h.worker.replace_images(vec![], vec![a.clone()]);
+    assert_eq!(receive(&h.started), a);
+    h.release(&a);
+    h.worker.poll();
     let resized = ImageRequest {
         edge: 2048,
         generation: 1,
         ..a
     };
-    worker.set_generation(1);
-    worker.replace_images(vec![request("stale"), resized.clone()]);
-    assert_eq!(receive(&started_rx), resized);
-    release_tx.send(()).unwrap();
-    receive(&done_rx);
-    worker.poll();
-    assert!(worker.queue.0.lock().unwrap().in_flight.is_empty());
+    h.worker.set_generation(1);
+    h.worker.replace_images(
+        vec![request("stale")],
+        vec![request("stale-ahead"), resized.clone()],
+    );
+    // Skipped stale prefetch must hand the prefetch slot back.
+    assert_eq!(receive(&h.started), resized);
+    h.release(&resized);
+    h.worker.poll();
+    wait_until(|| h.worker.queue.0.lock().unwrap().in_flight.is_empty());
 }

@@ -17,7 +17,6 @@ pub(crate) struct Visit {
 #[derive(Default)]
 pub(crate) struct Navigation {
     pub history: NavigationHistory,
-    pub id: u64,
     pub after_restore: Option<PathBuf>,
     pub pending: Option<Destination>,
     pub step: Option<Step>,

@@ -18,6 +18,7 @@ pub(crate) enum Step {
 #[derive(Clone, Default)]
 pub(crate) struct HistoryEntry {
     pub folder: PathBuf,
+    pub image: Option<PathBuf>,
     pub selected: Option<PathBuf>,
     pub offset: f32,
 }
@@ -34,6 +35,11 @@ impl NavigationHistory {
         if let Some(entry) = self.entries.get_mut(self.cursor) {
             entry.selected = selected;
             entry.offset = offset;
+        }
+    }
+    pub fn record_image(&mut self, path: PathBuf) {
+        if let Some(entry) = self.entries.get_mut(self.cursor) {
+            entry.image = Some(path);
         }
     }
     pub fn target(&self, step: Step) -> Option<&Path> {
@@ -70,6 +76,7 @@ impl NavigationHistory {
                 self.entries.push(HistoryEntry {
                     folder,
                     selected,
+                    image: None,
                     offset: 0.,
                 });
                 self.cursor = self.entries.len() - 1;

@@ -18,3 +18,27 @@ pub(super) fn toggle_maximized(window: &Window) {
     }
     window.zoom_window();
 }
+
+#[derive(Default)]
+pub(super) struct ImageClicks {
+    started_in_image: bool,
+}
+impl ImageClicks {
+    pub(super) fn should_toggle(&mut self, in_image: bool, count: usize) -> bool {
+        let toggle = in_image && count == 2 && self.started_in_image;
+        self.started_in_image = in_image && count == 1;
+        toggle
+    }
+}
+
+#[test]
+fn only_double_clicks_started_in_image_toggle_maximization() {
+    let mut clicks = ImageClicks::default();
+    assert!(!clicks.should_toggle(false, 1));
+    assert!(!clicks.should_toggle(true, 2));
+    assert!(!clicks.should_toggle(true, 1));
+    assert!(clicks.should_toggle(true, 2));
+    assert!(!clicks.should_toggle(true, 3));
+    assert!(!clicks.should_toggle(true, 1));
+    assert!(!clicks.should_toggle(false, 2));
+}

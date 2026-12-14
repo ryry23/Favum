@@ -1,30 +1,22 @@
 use super::*;
-use std::{collections::HashSet, path::PathBuf};
+use std::path::PathBuf;
 pub(super) struct Browser {
-    pub width: f32,
-    pub dragging: bool,
     pub columns: usize,
     pub reveal: bool,
     tree_scroll: ScrollHandle,
     reveal_tree: bool,
     offset: f32,
     generation: Option<u64>,
-    expanded: HashSet<PathBuf>,
-    root: Option<PathBuf>,
 }
 impl Default for Browser {
     fn default() -> Self {
         Self {
-            width: 200.,
-            dragging: false,
             columns: 1,
             reveal: false,
             tree_scroll: ScrollHandle::new(),
             reveal_tree: false,
             offset: 0.,
             generation: None,
-            expanded: Default::default(),
-            root: None,
         }
     }
 }
@@ -39,8 +31,8 @@ impl Viewer {
             return;
         }
         let index = rows.len();
-        let open = self.browser.expanded.contains(&path);
-        let active = self.service.settings().folder.as_ref() == Some(&path);
+        let open = self.service.is_expanded(&path);
+        let active = self.service.folder() == Some(&path);
         if active && self.browser.reveal_tree {
             self.browser.tree_scroll.scroll_to_item(index);
             self.browser.reveal_tree = false;
@@ -58,31 +50,71 @@ impl Viewer {
                 .flex_none()
                 .h(px(28.))
                 .pl(px(depth as f32 * 14.))
+                .mx_1()
+                .rounded_sm()
+                .bg(rgb(if active { 0x36312d } else { 0x171717 }))
+                .text_color(rgb(if active { 0xffffff } else { 0xcacaca }))
+                .on_mouse_down(
+                    MouseButton::Right,
+                    cx.listener({
+                        let folder = path.clone();
+                        move |v, event: &MouseDownEvent, _, cx| {
+                            cx.stop_propagation();
+                            if !v.service.is_picking() {
+                                v.menu = Some(menus::Popup {
+                                    main_menu: false,
+                                    position: event.position,
+                                    folder: Some(folder.clone()),
+                                });
+                                v.submenu_open = false;
+                                cx.notify();
+                            }
+                        }
+                    }),
+                )
                 .items_center()
                 .child(
                     div()
                         .id(("toggle", index))
                         .w(px(23.))
+                        .flex()
+                        .justify_center()
+                        .text_color(rgb(0x999999))
                         .cursor_pointer()
                         .child(if open { "▾" } else { "▸" })
                         .on_click(cx.listener(move |v, _, _, cx| {
-                            if !v.browser.expanded.remove(&toggle) {
-                                v.browser.expanded.insert(toggle.clone());
-                            }
-                            cx.notify();
+                            v.command(ViewerCommand::ToggleBranch(toggle.clone()), cx);
                         })),
                 )
                 .child(
                     div()
                         .id(("folder", index))
+                        .on_mouse_down(
+                            MouseButton::Middle,
+                            cx.listener({
+                                let target = select.clone();
+                                move |v, _, _, cx| {
+                                    cx.stop_propagation();
+                                    v.command(ViewerCommand::BackgroundFolder(target.clone()), cx);
+                                }
+                            }),
+                        )
                         .flex_1()
                         .truncate()
                         .cursor_pointer()
-                        .bg(rgb(if active { 0x314763 } else { 0x202124 }))
-                        .hover(|d| d.bg(rgb(0x39404a)))
-                        .child(name)
+                        .hover(|d| d.bg(rgb(0x2c2c2c)))
+                        .child(sidebar::folder_icon(false, active).mr_2())
+                        .flex()
+                        .items_center()
+                        .h_full()
+                        .min_w_0()
+                        .child(div().min_w_0().truncate().child(name))
                         .on_click(cx.listener(move |v, _, _, cx| {
-                            v.command(ViewerCommand::OpenFolder(select.clone()), cx)
+                            if active && !v.service.state().viewing {
+                                v.command(ViewerCommand::ToggleBranch(select.clone()), cx);
+                            } else if !v.service.is_picking() {
+                                v.command(ViewerCommand::OpenFolder(select.clone()), cx);
+                            }
                         })),
                 ),
         );
@@ -102,29 +134,22 @@ impl Viewer {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) -> Div {
-        let mut pane = div().size_full().bg(rgb(0x18191b)).text_sm();
+        let mut pane = div().size_full().text_sm();
+        if !self.service.state().viewing {
+            pane = pane.bg(rgb(0x101010));
+        }
         let generation = self.service.generation();
         if self.browser.generation != Some(generation) {
             self.browser.generation = Some(generation);
             (self.browser.offset, self.browser.reveal) = self.service.restore_position();
             self.browser.reveal_tree = true;
-            let root = self.service.settings().root.clone();
-            if self.browser.root != root {
-                self.browser.expanded.clear();
-                self.browser.root = root.clone();
-            }
-            if let (Some(root), Some(folder)) = (root, self.service.settings().folder.as_ref()) {
-                self.browser.expanded.insert(root.clone());
-                for p in folder.ancestors().take_while(|p| p.starts_with(&root)) {
-                    self.browser.expanded.insert(p.to_owned());
-                }
-            }
         }
         let mut rows = vec![];
         let mut split = 0.;
-        if let Some(root) = self.browser.root.clone() {
+        if let Some(root) = self.service.root().cloned() {
+            self.sidebar_sections(&mut rows, cx);
             self.tree(root, 0, &mut rows, cx);
-            split = self.browser.width.clamp(90., (w - 130.).max(90.));
+            split = title_bar::split_width(w, self.navigation_width);
             pane = pane
                 .child(
                     div()
@@ -134,6 +159,8 @@ impl Viewer {
                         .bottom_0()
                         .w(px(split))
                         .bg(rgb(0x202124))
+                        .bg(rgb(0x171717))
+                        .text_size(px(13.))
                         .flex()
                         .flex_col()
                         .overflow_y_scroll()
@@ -148,13 +175,19 @@ impl Viewer {
                         .bottom_0()
                         .w(px(5.))
                         .bg(rgb(0x353639))
+                        .bg(rgb(0x101010))
+                        .border_l_1()
+                        .border_color(rgb(0x303030))
                         .cursor_col_resize()
                         .on_mouse_down(
                             MouseButton::Left,
-                            cx.listener(|v, _, _, _| v.browser.dragging = true),
+                            cx.listener(|v, _, _, _| v.resizing_navigation = true),
                         ),
                 );
             split += 5.;
+        }
+        if self.service.state().viewing {
+            return pane;
         }
         let height = (h - title_bar::HEIGHT).max(0.);
         let width = (w - split).max(1.);
@@ -182,6 +215,7 @@ impl Viewer {
                     cx.notify();
                 }
             }));
+        let gutter = ((width - columns as f32 * 172.) / 2.).max(0.);
         let mut wanted = vec![];
         if let Some(c) = contents {
             if count == 0 {
@@ -190,42 +224,42 @@ impl Viewer {
             for i in range {
                 let mut tile = div()
                     .id(("thumbnail", i))
+                    .on_mouse_down(
+                        MouseButton::Middle,
+                        cx.listener(move |v, _, _, cx| {
+                            cx.stop_propagation();
+                            v.command(ViewerCommand::BackgroundItem(i), cx);
+                        }),
+                    )
                     .absolute()
-                    .left(px((i % columns) as f32 * 172. + 6.))
+                    .left(px(gutter + (i % columns) as f32 * 172. + 6.))
                     .top(px((i / columns) as f32 * 172. + 6. - self.browser.offset))
                     .size(px((width - 12.).clamp(1., 160.)))
-                    .bg(rgb(0x131416))
                     .border_1()
+                    .rounded_sm()
+                    .bg(rgb(0x171717))
                     .border_color(rgb(if selected == Some(i) {
-                        0x64a0e6
+                        0xc9b8a8
                     } else {
-                        0x131416
+                        0x242424
                     }))
                     .hover(|d| d.border_color(rgb(0x949494)))
-                    .on_mouse_down(
-                        MouseButton::Left,
-                        cx.listener(move |v, e: &MouseDownEvent, _, cx| {
-                            cx.stop_propagation();
-                            v.command(
-                                if e.click_count == 2 {
-                                    ViewerCommand::OpenItem(i)
-                                } else {
-                                    ViewerCommand::SelectItem(i)
-                                },
-                                cx,
-                            );
-                        }),
-                    );
+                    .cursor_pointer()
+                    .on_click(cx.listener(move |v, e: &ClickEvent, _, cx| {
+                        cx.stop_propagation();
+                        // A second click can land on a new tile after a folder change.
+                        if e.click_count() == 1 {
+                            v.command(ViewerCommand::OpenItem(i), cx);
+                        }
+                    }));
                 if let Some(folder) = c.folders.get(i) {
                     let label = folder
                         .file_name()
                         .unwrap_or(folder.as_os_str())
                         .to_string_lossy()
                         .into_owned();
-                    let icon = div()
-                        .w(px(80.))
-                        .child(div().w(px(32.)).h(px(8.)).rounded_t_md().bg(rgb(0xd4a651)))
-                        .child(div().w_full().h(px(52.)).rounded_b_md().bg(rgb(0xf1c674)));
+
+                    let icon = sidebar::folder_icon(true, false);
                     grid = grid.child(
                         tile.flex()
                             .flex_col()
@@ -242,10 +276,13 @@ impl Viewer {
                 let Some(index) = c.image_index(i) else {
                     continue;
                 };
-                let r = self.service.request(c.images[index].path.clone(), 256);
-                if let Some(image) = self.images.get(&r) {
+                let r = self
+                    .image_cache
+                    .resolve(&self.service.request(c.images[index].path.clone(), 256));
+                if let Some(image) = self.image_cache.get(&r) {
                     let edge = (width - 14.).clamp(1., 158.);
-                    let rect = layout::rects(edge, edge, &[self.images.ratio(&r).unwrap_or(1.)])[0];
+                    let rect =
+                        layout::rects(edge, edge, &[self.image_cache.ratio(&r).unwrap_or(1.)])[0];
                     tile = tile.overflow_hidden().child(
                         img(image)
                             .absolute()
@@ -255,18 +292,20 @@ impl Viewer {
                             .h(px(rect[3]))
                             .object_fit(ObjectFit::Contain),
                     );
-                } else if self.images.failed(&r) {
+                } else if self.image_cache.failed(&r) {
                     tile = tile.child("×");
                 }
                 grid = grid.child(tile);
                 wanted.push(r);
             }
         }
-        let (keep, missing) = self.images.prepare(&wanted, &[], |image| {
+        let (keep, missing) = self.image_cache.prepare(&wanted, &[], |image| {
             let _ = window.drop_image(image);
         });
-        self.service.request_images(&keep, missing);
-        if let Some(e) = self.service.error() {
+        self.service.request_images(&keep, &wanted, missing);
+        if let Some(e) = self.service.error()
+            && self.service.tab_count() > 0
+        {
             grid = grid.child(
                 div()
                     .absolute()

@@ -60,6 +60,7 @@ try {
 if (-not $env:GPUI_FXC_PATH -and (Test-Path $fxc)) { $env:GPUI_FXC_PATH = $fxc }
         Invoke-Check 'format' 'cargo' @('fmt', '--', '--check')
         $testArgs = @('test', '--release', '--locked', '--bin', 'pixhive')
+        $buildArgs = @('-NoProfile', '-File', "$PSScriptRoot/build.ps1")
         if ($Scope -eq 'Presentation') { $testArgs += 'presentation::' }
         if ($Scope -eq 'Infrastructure') {
             $testArgs += @('--', '--skip', 'domain::', '--skip', 'presentation::')
@@ -67,7 +68,7 @@ if (-not $env:GPUI_FXC_PATH -and (Test-Path $fxc)) { $env:GPUI_FXC_PATH = $fxc }
         Invoke-Check 'unit' 'cargo' $testArgs -Tests
         Invoke-Check 'architecture' 'cargo' @('test', '--release', '--locked', '--test', 'architecture') -Tests
         if (-not $SkipBuild) {
-            Invoke-Check 'release' $shell @('-NoProfile', '-File', "$PSScriptRoot/build.ps1")
+            Invoke-Check 'release' $shell $buildArgs
         }
     }
     @{ status = 'passed'; scope = $Scope; testsPassed = $passed; buildSkipped = ($SkipBuild.IsPresent -or $Scope -eq 'Docs'); seconds = $timer.Elapsed.TotalSeconds; steps = $steps } |

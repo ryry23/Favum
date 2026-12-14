@@ -1,0 +1,245 @@
+use super::ViewerService;
+use crate::{
+    application::{
+        browsing::FolderContents,
+        navigation::{Destination, Visit},
+        settings::SavedTab,
+        viewing::{ViewerState, tab::TabState},
+    },
+    domain::navigation::{Step, contains},
+};
+use std::{path::PathBuf, sync::Arc};
+
+pub(super) struct Restore {
+    tabs: Vec<SavedTab>,
+    active: usize,
+    root: Option<PathBuf>,
+    pending: Vec<PathBuf>,
+    contents: std::collections::HashMap<PathBuf, Arc<FolderContents>>,
+}
+impl Restore {
+    pub(super) fn new(tabs: Vec<SavedTab>, active: usize) -> Self {
+        Self {
+            tabs,
+            active,
+            root: None,
+            pending: vec![],
+            contents: Default::default(),
+        }
+    }
+}
+impl ViewerService {
+    pub(super) fn snapshot(&self) -> Vec<SavedTab> {
+        (0..self.tab_count())
+            .filter_map(|i| {
+                let tab = self.tab_at(i)?;
+                let folder = tab.folder()?.clone();
+                let selection = tab.browser.selection.and_then(|j| {
+                    let c = tab.current()?;
+                    c.folders
+                        .get(j)
+                        .cloned()
+                        .or_else(|| c.image_index(j).map(|k| c.images[k].path.clone()))
+                });
+                Some(SavedTab {
+                    from_list: tab.viewer.viewing
+                        && tab.nav.history.target(Step::Back) == Some(folder.as_path()),
+                    folder,
+                    image: tab.image().cloned(),
+                    selection,
+                    offset: tab.nav.offset.round() as u32,
+                })
+            })
+            .collect()
+    }
+    // Reuse the validated folder visitor. Scan each distinct directory once,
+    // with just one outstanding request even for many saved tabs.
+    pub(super) fn restore_next(&mut self, result: Result<Visit, String>) {
+        let Some(mut state) = self.restoring.take() else {
+            return;
+        };
+        if state.root.is_none() {
+            let first = match result {
+                Ok(v) => v,
+                Err(e) => {
+                    self.finish_visit(Err(e));
+                    return;
+                }
+            };
+            let mut seen = std::collections::HashSet::new();
+            seen.insert(first.folder.clone());
+            for t in &state.tabs {
+                if contains(&first.root, &t.folder) && seen.insert(t.folder.clone()) {
+                    state.pending.push(t.folder.clone());
+                }
+            }
+            state.root = Some(first.root);
+            state
+                .contents
+                .insert(first.folder, Arc::new(first.contents));
+        } else if let Ok(v) = result
+            && state.root.as_ref() == Some(&v.root)
+            && contains(&v.root, &v.folder)
+        {
+            state.contents.insert(v.folder, Arc::new(v.contents));
+        }
+        let root = state.root.as_ref().unwrap().clone();
+        if let Some(path) = state.pending.pop() {
+            self.restoring = Some(state);
+            self.backend
+                .visit(self.visit_id, Destination::Folder(root, path));
+            return;
+        }
+        let external = self.tab.nav.after_restore.take();
+        let mut tabs = Vec::new();
+        let mut active = 0;
+        for (i, saved) in state.tabs.into_iter().enumerate() {
+            let Some(c) = state.contents.get(&saved.folder) else {
+                continue;
+            };
+            if i <= state.active {
+                active = tabs.len();
+            }
+            let mut tab = TabState::default();
+            tab.reset_root(root.clone());
+            tab.nav.history.commit(saved.folder.clone(), None);
+            tab.nav.offset = saved.offset as f32;
+            tab.browser.contents.insert(saved.folder.clone(), c.clone());
+            tab.browser.selection = saved.selection.as_ref().and_then(|p| {
+                c.folders
+                    .iter()
+                    .chain(c.images.iter().map(|img| &img.path))
+                    .position(|item| item == p)
+            });
+            if let Some(path) = saved.image
+                && let Some(index) = c.images.iter().position(|img| img.path == path)
+            {
+                if saved.from_list {
+                    tab.view(index);
+                } else {
+                    tab.viewer = ViewerState {
+                        viewing: true,
+                        selected: Some(index),
+                        ..Default::default()
+                    };
+                    tab.record_image();
+                }
+            }
+            tabs.push(tab);
+        }
+        self.tab = if tabs.is_empty() {
+            let mut empty = TabState::default();
+            empty.reset_root(root.clone());
+            empty
+        } else {
+            tabs.remove(active)
+        };
+        self.tab.browser.contents = state.contents;
+        let folder = self.folder().cloned().unwrap_or_else(|| root.clone());
+        self.tab.expanded.extend(
+            folder
+                .ancestors()
+                .take_while(|p| p.starts_with(&root))
+                .map(|p| p.to_owned()),
+        );
+        self.background_tabs.tabs = tabs;
+        self.active = active;
+        self.activate();
+        if let Some(path) = external {
+            self.start(Destination::External(root, path), None);
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::super::super::harness::{FakeBackend, FakeStore, folder, setup};
+    use crate::{
+        application::{
+            ports::BackgroundEvent,
+            viewing::{ViewerCommand, ViewerService},
+        },
+        domain::{image::Image, navigation::Step},
+    };
+    use std::path::PathBuf;
+    #[test]
+    fn restart_keeps_tab_order_active_image_and_back_behavior() {
+        use ViewerCommand::*;
+        let (mut s, io, saved) = setup();
+        s.execute(OpenRoot("r".into()));
+        s.poll();
+        folder(&io, s.generation(), "r", 5);
+        s.poll();
+        s.remember_offset(120.);
+        s.execute(BackgroundItem(1));
+        s.execute(BackgroundFolder("r/b".into()));
+        s.poll();
+        s.execute(MoveTab(2, 0));
+        s.execute(OpenItem(2));
+        s.execute(Next);
+        drop(s);
+        let mut again = ViewerService::new(
+            Box::new(FakeBackend(io.clone())),
+            Box::new(FakeStore(saved.clone())),
+        );
+        if let BackgroundEvent::Visited { result: Ok(v), .. } = &mut io.borrow_mut().events[0] {
+            v.contents.images = (0..5)
+                .map(|i| Image {
+                    path: format!("r/{i}.png").into(),
+                })
+                .collect();
+        }
+        again.poll();
+        again.poll();
+        assert_eq!(again.tab_count(), 3);
+        assert_eq!(again.active_index(), 1);
+        assert_eq!(again.tab_folder(0), Some(&PathBuf::from("r/b")));
+        assert_eq!(again.tab_progress(1), Some((4, 5)));
+        assert_eq!(again.tab_progress(2), Some((2, 5)));
+        again.execute(ShowList);
+        assert_eq!(again.restore_position().0, 120.);
+        again.execute(SelectTab(2));
+        assert!(!again.can_navigate(Step::Back));
+        for i in (0..3).rev() {
+            again.execute(CloseTab(i));
+        }
+        drop(again);
+        let mut empty = ViewerService::new(Box::new(FakeBackend(io)), Box::new(FakeStore(saved)));
+        empty.poll();
+        assert_eq!(empty.tab_count(), 0);
+        assert!(empty.root().is_some());
+    }
+    #[test]
+    fn restore_skips_invalid_folders_and_missing_image() {
+        use crate::application::settings::SavedTab;
+        let (_, io, saved) = setup();
+        {
+            let mut st = saved.borrow_mut();
+            st.settings.root = Some("r".into());
+            st.settings.tabs = Some(
+                ["r/../outside", "r/missing", "r"]
+                    .into_iter()
+                    .map(|p| SavedTab {
+                        folder: p.into(),
+                        image: Some("r/gone.png".into()),
+                        ..Default::default()
+                    })
+                    .collect(),
+            );
+            st.settings.active = 2;
+        }
+        let mut s = ViewerService::new(
+            Box::new(FakeBackend(io.clone())),
+            Box::new(FakeStore(saved)),
+        );
+        s.poll();
+        if let BackgroundEvent::Visited { result, .. } = &mut io.borrow_mut().events[0] {
+            *result = Err("missing".into());
+        }
+        s.poll();
+        assert!(io.borrow().events.is_empty());
+        assert_eq!(s.tab_count(), 1);
+        assert!(!s.state().viewing);
+        assert_eq!(s.active_index(), 0);
+    }
+}
