@@ -1,0 +1,14 @@
+---
+description: ビルドとテストは PATH を汚さないポータブルな toolchain で行う。PowerShell スクリプトを編集するときに使う。
+globs: "**/*.ps1"
+alwaysApply: false
+---
+
+# 開発環境
+
+ツールはリポジトリ内の `toolchain/` に置く。`.gitignore` 済みで、コミットしない。ユーザー PATH、マシン PATH、`~\.cargo`、WinGet、Docker、Visual Studio のビルドツールへ入れない。
+
+- 初回は `./scripts/setup-toolchain.ps1`。Rust（GNU）、WinLibs GCC、`fxc.exe` をそのフォルダへ取る。PATH は変えない。
+- `scripts/toolchain.ps1` の `Use-PixHiveToolchain` が、`build.ps1` と `verify.ps1` の実行中だけそのフォルダを載せる。同じ処理をスクリプトへ書き戻さない。
+- フォルダが既にあるときは、システムの `cargo` よりそちらを使う。
+- GitHub Actions のランナーは使い捨てなので、ワークフロー内の `rustup` だけは許す。

@@ -23,6 +23,8 @@ pub(crate) struct Viewer {
     menu: Option<menus::Popup>,
     tab_drag: Option<title_bar::TabDrag>,
     hover_tab: Option<usize>,
+    tab_tip_at: Option<Instant>,
+    hover_favorite: Option<std::path::PathBuf>,
     hover_nav: Option<usize>,
     image_clicks: window::ImageClicks,
     submenu_open: bool,
@@ -59,6 +61,8 @@ impl Viewer {
             menu: None,
             tab_drag: None,
             hover_tab: None,
+            tab_tip_at: None,
+            hover_favorite: None,
             hover_nav: None,
             image_clicks: Default::default(),
             submenu_open: false,
@@ -76,6 +80,7 @@ impl Viewer {
     fn toggle_fullscreen(&mut self, window: &Window, cx: &mut Context<Self>) {
         self.hover_nav = None;
         self.hover_tab = None;
+        self.tab_tip_at = None;
         self.resizing_navigation = false;
         self.image_clicks = Default::default();
         window.toggle_fullscreen();
@@ -110,6 +115,7 @@ impl Viewer {
                 | ViewerCommand::OpenItem(_)
         ) {
             self.hover_tab = None;
+            self.tab_tip_at = None;
         }
         self.hover_nav = None;
         self.image_clicks = Default::default();
@@ -282,10 +288,18 @@ impl Render for Viewer {
                     }
                     return;
                 }
+                if key == "f5" && !window.is_fullscreen() && !this.service.is_picking() {
+                    this.command(ViewerCommand::RefreshFolder, cx);
+                    return;
+                }
                 let command = match key {
                     "o" if event.keystroke.modifiers.control => Some(ViewerCommand::PickFolder),
                     "enter" if !viewing => Some(ViewerCommand::OpenItem(
                         this.service.list_selection().unwrap_or(0),
+                    )),
+                    "left" | "right" if viewing => Some(image_pane::horizontal_command(
+                        key,
+                        this.service.display_mode() == DisplayMode::ToLeft,
                     )),
                     "right" => Some(ViewerCommand::Next),
                     "left" => Some(ViewerCommand::Previous),
@@ -296,7 +310,8 @@ impl Render for Viewer {
                         Some(ViewerCommand::MoveSelection(this.browser.columns as isize))
                     }
                     "1" if viewing => Some(ViewerCommand::SetDisplayMode(DisplayMode::Single)),
-                    "2" if viewing => Some(ViewerCommand::SetDisplayMode(DisplayMode::Spread)),
+                    "2" if viewing => Some(ViewerCommand::SetDisplayMode(DisplayMode::ToLeft)),
+                    "3" if viewing => Some(ViewerCommand::SetDisplayMode(DisplayMode::ToRight)),
                     _ => None,
                 };
                 if !viewing && matches!(key, "left" | "right" | "up" | "down") {
@@ -308,23 +323,17 @@ impl Render for Viewer {
             }))
             .on_mouse_down(
                 MouseButton::Left,
-                cx.listener(move |this, event: &MouseDownEvent, window, cx| {
+                cx.listener(move |this, event: &MouseDownEvent, window, _cx| {
                     let in_image = this.menu.is_none()
                         && this.service.state().viewing
                         && !this.service.is_picking()
                         && inside(event.position);
-                    if in_image
-                        && let Some(command) = image_pane::edge_command(
+                    let in_band = in_image
+                        && image_pane::in_maximize_band(
                             f32::from(event.position.x) - left,
                             width - left,
-                        )
-                    {
-                        if event.click_count == 1 {
-                            this.command(command, cx);
-                        }
-                        return;
-                    }
-                    if !fullscreen && this.image_clicks.should_toggle(in_image, event.click_count) {
+                        );
+                    if !fullscreen && this.image_clicks.should_toggle(in_band, event.click_count) {
                         window::toggle_maximized(window);
                     }
                 }),

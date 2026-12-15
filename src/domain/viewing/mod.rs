@@ -5,7 +5,15 @@ pub(crate) use display_unit::{DisplayUnit, display_units, navigate, unit_index};
 pub(crate) enum DisplayMode {
     #[default]
     Single,
-    Spread,
+    /// 見開き（右→左）。先の画像を右に置く。
+    ToLeft,
+    /// 見開き（左→右）。先の画像を左に置く。
+    ToRight,
+}
+impl DisplayMode {
+    pub(crate) fn is_spread(self) -> bool {
+        matches!(self, Self::ToLeft | Self::ToRight)
+    }
 }
 
 #[derive(Clone, Copy, Debug)]

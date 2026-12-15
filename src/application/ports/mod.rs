@@ -25,6 +25,11 @@ pub(crate) enum BackgroundEvent {
         generation: u64,
         images: Vec<ImageMetadata>,
     },
+    Frames {
+        generation: u64,
+        path: PathBuf,
+        result: Result<Vec<ImageMetadata>, String>,
+    },
     Image(ImageResult),
 }
 /// Asynchronous IO boundary. Implementations schedule work and publish completions.
@@ -35,6 +40,7 @@ pub(crate) trait BackgroundPort {
     fn pick_folder(&mut self);
     fn scan_folder(&mut self, epoch: u64, path: PathBuf);
     fn read_metadata(&mut self, generation: u64, images: ImageList);
+    fn read_frames(&mut self, generation: u64, path: PathBuf);
     fn set_generation(&mut self, generation: u64);
     /// Replaces queued decodes. `display` never waits behind `prefetch`; each list is in priority order.
     fn replace_images(&mut self, display: Vec<ImageRequest>, prefetch: Vec<ImageRequest>);

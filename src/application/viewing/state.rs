@@ -12,10 +12,10 @@ pub(crate) struct ViewerState {
 impl ViewerState {
     pub fn current_unit(&self, mode: DisplayMode, count: usize) -> Option<DisplayUnit> {
         let selected = self.selected.filter(|i| *i < count)?;
-        if mode == DisplayMode::Spread {
-            if let Some(units) = &self.units {
-                return unit_index(units, selected).map(|i| units[i].clone());
-            }
+        if mode.is_spread()
+            && let Some(units) = &self.units
+        {
+            return unit_index(units, selected).map(|i| units[i].clone());
         }
         Some(DisplayUnit {
             images: selected..selected + 1,
@@ -26,7 +26,7 @@ impl ViewerState {
             return;
         }
         let selected = self.selected.unwrap_or(0);
-        if self.viewing && mode == DisplayMode::Spread {
+        if self.viewing && mode.is_spread() {
             if let Some(units) = &self.units {
                 self.selected = navigate(units, selected, direction);
             }
@@ -53,12 +53,13 @@ impl ViewerState {
         let Some(selected) = self.selected.filter(|&i| self.viewing && i < count) else {
             return vec![];
         };
-        let units = match mode {
-            DisplayMode::Single => None,
-            DisplayMode::Spread => match &self.units {
+        let units = if mode.is_spread() {
+            match &self.units {
                 Some(u) => Some(u),
                 None => return vec![],
-            },
+            }
+        } else {
+            None
         };
         let (center, len) = if let Some(u) = units {
             let Some(i) = unit_index(u, selected) else {
@@ -123,23 +124,23 @@ mod neighbor_tests {
         );
         assert!(
             state
-                .neighbors(DisplayMode::Spread, 5, Direction::Next, 5)
+                .neighbors(DisplayMode::ToLeft, 5, Direction::Next, 5)
                 .is_empty()
         );
         state.units = Some(crate::domain::viewing::display_units(
-            DisplayMode::Spread,
+            DisplayMode::ToLeft,
             &[ImageMetadata {
                 width: 2,
                 height: 3,
             }; 5],
         ));
         assert_eq!(
-            state.neighbors(DisplayMode::Spread, 5, Direction::Previous, 5),
+            state.neighbors(DisplayMode::ToLeft, 5, Direction::Previous, 5),
             [3..5, 1..3]
         );
         state.selected = Some(4);
         assert_eq!(
-            state.neighbors(DisplayMode::Spread, 5, Direction::Next, 5),
+            state.neighbors(DisplayMode::ToLeft, 5, Direction::Next, 5),
             [0..1, 1..3]
         );
     }

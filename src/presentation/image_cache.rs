@@ -50,7 +50,7 @@ impl ImageCache {
                         continue;
                     }
                     // GPUI RenderImage consumes BGRA, while the shared decoder returns RGBA.
-                    for pixel in image.rgba.chunks_exact_mut(4) {
+                    for pixel in image.rgba.as_chunks_mut::<4>().0 {
                         pixel.swap(0, 2);
                     }
                     if let Some(buffer) = image::RgbaImage::from_raw(
@@ -87,7 +87,10 @@ impl ImageCache {
         let mut native = None;
         let mut cover = None;
         for (cached, image) in &self.ready {
-            if cached.path != request.path || cached.generation != request.generation {
+            if cached.path != request.path
+                || cached.generation != request.generation
+                || cached.frame != request.frame
+            {
                 continue;
             }
             let size = image.size(0);
@@ -154,10 +157,11 @@ impl ImageCache {
         let next = self.fit_groups(current, groups, CACHE_BYTES);
         // Keep CPU buffers on backtracking, but release the old GPU atlas entries.
         for r in &self.previous_frame {
-            if !self.displayed.contains(r) && next.contains(r) {
-                if let Some(image) = self.get(r) {
-                    retire(image);
-                }
+            if !self.displayed.contains(r)
+                && next.contains(r)
+                && let Some(image) = self.get(r)
+            {
+                retire(image);
             }
         }
         self.previous_frame.clone_from(&self.displayed);
@@ -208,6 +212,7 @@ mod tests {
             path: name.into(),
             edge: 256,
             generation: 0,
+            frame: None,
         }
     }
     fn result(r: &ImageRequest) -> ImageResult {

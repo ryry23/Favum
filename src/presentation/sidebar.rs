@@ -1,7 +1,16 @@
 use super::*;
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
+
+#[derive(Clone, Copy)]
+struct NavSpec {
+    star: bool,
+    open: bool,
+    open_with: fn(PathBuf) -> ViewerCommand,
+    menu: fn(PathBuf) -> menus::MenuTarget,
+}
 pub(super) const SAND: u32 = 0xc9b8a8;
 pub(super) const LINE: u32 = 0x303030;
+pub(super) const RULE: u32 = 0x48494c;
 
 pub(super) fn glyph(icon: &'static str, size: f32) -> Div {
     div()
@@ -24,7 +33,7 @@ fn heading(label: &'static str) -> Div {
 }
 
 impl Viewer {
-    pub(super) fn sidebar_sections(&self, rows: &mut Vec<Div>, cx: &mut Context<Self>) {
+    pub(super) fn sidebar_sections(&self, rows: &mut Vec<AnyElement>, cx: &mut Context<Self>) {
         let mut header = heading("お気に入り");
         if let Some(current) = self.service.folder().cloned() {
             let marked = self.service.favorites().any(|p| p == &current);
@@ -37,72 +46,175 @@ impl Viewer {
                     .hover(|s| s.text_color(rgb(0xffffff)))
                     .child(glyph(if marked { "\u{e735}" } else { "\u{e734}" }, 15.))
                     .on_click(cx.listener(move |v, _, _, cx| {
-                        v.command(ViewerCommand::ToggleFavorite(current.clone()), cx)
+                        v.command(ViewerCommand::AddFavorite(current.clone()), cx)
                     })),
             );
         }
-        rows.push(header);
-        for (i, path) in self.service.favorites().enumerate() {
-            rows.push(self.favorite_row(i, path.clone(), cx));
-        }
-        rows.push(div().flex_none().mx_3().my_1().h(px(1.)).bg(rgb(LINE)));
-        rows.push(heading("フォルダ"));
+        rows.push(header.into_any_element());
     }
-    fn favorite_row(&self, i: usize, path: PathBuf, cx: &mut Context<Self>) -> Div {
-        let label = path
+    fn entry_label(&self, peers: &[PathBuf], path: &Path, hovered: bool) -> String {
+        let name = path
             .file_name()
             .unwrap_or(path.as_os_str())
             .to_string_lossy()
             .into_owned();
-        let remove = path.clone();
-        div()
+        let duplicate = peers
+            .iter()
+            .filter(|peer| peer.file_name() == path.file_name())
+            .count()
+            > 1;
+        if duplicate && hovered {
+            dunce::simplified(path).to_string_lossy().into_owned()
+        } else if duplicate {
+            path.parent()
+                .and_then(|parent| parent.file_name())
+                .map(|parent| format!("{name} — {}", parent.to_string_lossy()))
+                .unwrap_or(name)
+        } else {
+            name
+        }
+    }
+    pub(super) fn favorite_row(
+        &self,
+        i: usize,
+        path: PathBuf,
+        cx: &mut Context<Self>,
+    ) -> Stateful<Div> {
+        let peers: Vec<_> = self.service.favorites().cloned().collect();
+        let hovered = self.hover_favorite.as_ref() == Some(&path);
+        let label = self.entry_label(&peers, &path, hovered);
+        self.nav_row(
+            ("favorite", i),
+            path,
+            label,
+            NavSpec {
+                star: true,
+                open: false,
+                open_with: ViewerCommand::OpenFavorite,
+                menu: menus::MenuTarget::Favorite,
+            },
+            cx,
+        )
+    }
+    pub(super) fn opened_row(
+        &self,
+        i: usize,
+        path: PathBuf,
+        cx: &mut Context<Self>,
+    ) -> Stateful<Div> {
+        let peers: Vec<_> = self.service.opened().cloned().collect();
+        let hovered = self.hover_favorite.as_ref() == Some(&path);
+        let label = self.entry_label(&peers, &path, hovered);
+        let open = self.service.tree_open() == Some(&path);
+        self.nav_row(
+            ("opened", i),
+            path,
+            label,
+            NavSpec {
+                star: false,
+                open,
+                open_with: ViewerCommand::OpenRoot,
+                menu: menus::MenuTarget::Registered,
+            },
+            cx,
+        )
+    }
+    fn nav_row(
+        &self,
+        id: impl Into<ElementId>,
+        path: PathBuf,
+        label: String,
+        spec: NavSpec,
+        cx: &mut Context<Self>,
+    ) -> Stateful<Div> {
+        let mut row = div()
+            .id(id)
             .flex_none()
             .h(px(28.))
+            .w_full()
             .flex()
             .items_center()
             .px_3()
             .gap_2()
-            .child(glyph("\u{e735}", 12.).text_color(rgb(SAND)))
-            .child(
-                div()
-                    .id(("favorite", i))
-                    .on_mouse_down(
-                        MouseButton::Middle,
-                        cx.listener({
-                            let target = path.clone();
-                            move |v, _, _, cx| {
-                                cx.stop_propagation();
-                                v.command(ViewerCommand::BackgroundFolder(target.clone()), cx);
-                            }
-                        }),
-                    )
-                    .flex_1()
-                    .truncate()
-                    .cursor_pointer()
-                    .text_color(rgb(if self.service.folder() == Some(&path) {
-                        SAND
-                    } else {
-                        0xd6d6d6
-                    }))
-                    .hover(|s| s.text_color(rgb(0xffffff)))
-                    .child(label)
-                    .on_click(cx.listener(move |v, _, _, cx| {
-                        v.command(ViewerCommand::OpenFolder(path.clone()), cx)
-                    })),
+            .bg(rgb(if spec.open { 0x36312d } else { 0x171717 }))
+            .cursor_pointer()
+            .on_hover(cx.listener({
+                let target = path.clone();
+                move |v, over: &bool, _, cx| {
+                    if *over {
+                        v.hover_favorite = Some(target.clone());
+                    } else if v.hover_favorite.as_ref() == Some(&target) {
+                        v.hover_favorite = None;
+                    }
+                    cx.notify();
+                }
+            }))
+            .on_mouse_down(
+                MouseButton::Right,
+                cx.listener({
+                    let folder = path.clone();
+                    move |v, event: &MouseDownEvent, _, cx| {
+                        cx.stop_propagation();
+                        if !v.service.is_picking() {
+                            v.menu = Some(menus::Popup {
+                                main_menu: false,
+                                position: event.position,
+                                target: Some((spec.menu)(folder.clone())),
+                            });
+                            v.submenu_open = false;
+                            cx.notify();
+                        }
+                    }
+                }),
             )
-            .child(
-                div()
-                    .id(("unpin", i))
-                    .cursor_pointer()
-                    .p_1()
-                    .text_color(rgb(0x989898))
-                    .hover(|s| s.text_color(rgb(0xffffff)))
-                    .child(glyph("\u{e711}", 10.))
-                    .on_click(cx.listener(move |v, _, _, cx| {
-                        v.command(ViewerCommand::ToggleFavorite(remove.clone()), cx)
-                    })),
+            .on_mouse_down(
+                MouseButton::Middle,
+                cx.listener({
+                    let target = path.clone();
+                    move |v, _, _, cx| {
+                        cx.stop_propagation();
+                        v.command(ViewerCommand::BackgroundFolder(target.clone()), cx);
+                    }
+                }),
             )
+            .on_click(cx.listener(move |v, _, _, cx| {
+                v.command((spec.open_with)(path.clone()), cx);
+            }));
+        if spec.star {
+            row = row.child(glyph("\u{e735}", 12.).text_color(rgb(SAND)));
+        }
+        row.text_color(rgb(if spec.open { 0xffffff } else { 0xd6d6d6 }))
+            .child(div().flex_1().min_w_0().truncate().child(label))
     }
+}
+pub(super) fn document_icon() -> Div {
+    let ink = rgb(0xa7a7a7);
+    div()
+        .relative()
+        .flex_none()
+        .w(px(42.))
+        .h(px(52.))
+        .child(
+            div()
+                .absolute()
+                .top(px(4.))
+                .left_0()
+                .w(px(36.))
+                .h(px(48.))
+                .border_1()
+                .border_color(ink),
+        )
+        .child(
+            div()
+                .absolute()
+                .top_0()
+                .left(px(6.))
+                .w(px(36.))
+                .h(px(48.))
+                .border_1()
+                .bg(rgb(0x171717))
+                .border_color(ink),
+        )
 }
 pub(super) fn folder_icon(large: bool, selected: bool) -> Div {
     let ink = rgb(if selected || large { SAND } else { 0xa7a7a7 });

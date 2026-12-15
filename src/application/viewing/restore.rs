@@ -14,7 +14,7 @@ pub(super) struct Restore {
     tabs: Vec<SavedTab>,
     active: usize,
     root: Option<PathBuf>,
-    pending: Vec<PathBuf>,
+    pending: Vec<(PathBuf, PathBuf)>,
     contents: std::collections::HashMap<PathBuf, Arc<FolderContents>>,
 }
 impl Restore {
@@ -34,13 +34,10 @@ impl ViewerService {
             .filter_map(|i| {
                 let tab = self.tab_at(i)?;
                 let folder = tab.folder()?.clone();
-                let selection = tab.browser.selection.and_then(|j| {
-                    let c = tab.current()?;
-                    c.folders
-                        .get(j)
-                        .cloned()
-                        .or_else(|| c.image_index(j).map(|k| c.images[k].path.clone()))
-                });
+                let selection = tab
+                    .browser
+                    .selection
+                    .and_then(|j| tab.current()?.path_at(j).map(std::path::Path::to_path_buf));
                 Some(SavedTab {
                     from_list: tab.viewer.viewing
                         && tab.nav.history.target(Step::Back) == Some(folder.as_path()),
@@ -48,6 +45,7 @@ impl ViewerService {
                     image: tab.image().cloned(),
                     selection,
                     offset: tab.nav.offset.round() as u32,
+                    root: tab.root.clone(),
                 })
             })
             .collect()
@@ -67,10 +65,15 @@ impl ViewerService {
                 }
             };
             let mut seen = std::collections::HashSet::new();
-            seen.insert(first.folder.clone());
+            seen.insert((first.root.clone(), first.folder.clone()));
             for t in &state.tabs {
-                if contains(&first.root, &t.folder) && seen.insert(t.folder.clone()) {
-                    state.pending.push(t.folder.clone());
+                let root = t
+                    .root
+                    .clone()
+                    .filter(|root| contains(root, &t.folder))
+                    .unwrap_or_else(|| first.root.clone());
+                if contains(&root, &t.folder) && seen.insert((root.clone(), t.folder.clone())) {
+                    state.pending.push((root, t.folder.clone()));
                 }
             }
             state.root = Some(first.root);
@@ -78,22 +81,29 @@ impl ViewerService {
                 .contents
                 .insert(first.folder, Arc::new(first.contents));
         } else if let Ok(v) = result
-            && state.root.as_ref() == Some(&v.root)
             && contains(&v.root, &v.folder)
         {
             state.contents.insert(v.folder, Arc::new(v.contents));
         }
         let root = state.root.as_ref().unwrap().clone();
-        if let Some(path) = state.pending.pop() {
+        if let Some((scan_root, path)) = state.pending.pop() {
             self.restoring = Some(state);
             self.backend
-                .visit(self.visit_id, Destination::Folder(root, path));
+                .visit(self.visit_id, Destination::Folder(scan_root, path));
             return;
         }
         let external = self.tab.nav.after_restore.take();
         let mut tabs = Vec::new();
         let mut active = 0;
         for (i, saved) in state.tabs.into_iter().enumerate() {
+            let root = saved
+                .root
+                .clone()
+                .filter(|root| contains(root, &saved.folder))
+                .unwrap_or_else(|| state.root.clone().unwrap());
+            if !contains(&root, &saved.folder) {
+                continue;
+            }
             let Some(c) = state.contents.get(&saved.folder) else {
                 continue;
             };
@@ -101,28 +111,25 @@ impl ViewerService {
                 active = tabs.len();
             }
             let mut tab = TabState::default();
-            tab.reset_root(root.clone());
+            tab.reset_root(root);
             tab.nav.history.commit(saved.folder.clone(), None);
             tab.nav.offset = saved.offset as f32;
             tab.browser.contents.insert(saved.folder.clone(), c.clone());
-            tab.browser.selection = saved.selection.as_ref().and_then(|p| {
-                c.folders
-                    .iter()
-                    .chain(c.images.iter().map(|img| &img.path))
-                    .position(|item| item == p)
-            });
-            if let Some(path) = saved.image
-                && let Some(index) = c.images.iter().position(|img| img.path == path)
-            {
-                if saved.from_list {
-                    tab.view(index);
-                } else {
-                    tab.viewer = ViewerState {
-                        viewing: true,
-                        selected: Some(index),
-                        ..Default::default()
-                    };
-                    tab.record_image();
+            tab.browser.selection = saved.selection.as_ref().and_then(|p| c.index_of(p));
+            if let Some(path) = saved.image.clone() {
+                if let Some(index) = c.images.iter().position(|img| img.path == path) {
+                    if saved.from_list {
+                        tab.view(index);
+                    } else {
+                        tab.viewer = ViewerState {
+                            viewing: true,
+                            selected: Some(index),
+                            ..Default::default()
+                        };
+                        tab.record_image();
+                    }
+                } else if c.documents.iter().any(|item| item == &path) {
+                    tab.show_document(path, saved.from_list);
                 }
             }
             tabs.push(tab);
@@ -136,10 +143,11 @@ impl ViewerService {
         };
         self.tab.browser.contents = state.contents;
         let folder = self.folder().cloned().unwrap_or_else(|| root.clone());
+        let bound = self.tab.root.clone().unwrap_or_else(|| root.clone());
         self.tab.expanded.extend(
             folder
                 .ancestors()
-                .take_while(|p| p.starts_with(&root))
+                .take_while(|p| p.starts_with(&bound))
                 .map(|p| p.to_owned()),
         );
         self.background_tabs.tabs = tabs;

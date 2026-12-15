@@ -11,7 +11,7 @@ pub(crate) fn display_units(mode: DisplayMode, metadata: &[ImageMetadata]) -> Ve
     let mut units = Vec::new();
     let mut i = 0;
     while i < metadata.len() {
-        let pair = mode == DisplayMode::Spread
+        let pair = mode.is_spread()
             && i > 0
             && metadata[i].is_portrait()
             && metadata.get(i + 1).is_some_and(|m| m.is_portrait());
@@ -49,7 +49,7 @@ mod tests {
     }
     #[test]
     fn cover_pairs_last_image_and_reverse_navigation() {
-        let units = display_units(DisplayMode::Spread, &[portrait(); 6]);
+        let units = display_units(DisplayMode::ToLeft, &[portrait(); 6]);
         assert_eq!(
             units.iter().map(|u| u.images.clone()).collect::<Vec<_>>(),
             vec![0..1, 1..3, 3..5, 5..6]
@@ -57,7 +57,11 @@ mod tests {
         assert_eq!(navigate(&units, 4, Direction::Previous), Some(1));
         assert_eq!(navigate(&units, 5, Direction::Next), Some(0));
         assert_eq!(navigate(&units, 0, Direction::Previous), Some(5));
-        let paired = display_units(DisplayMode::Spread, &[portrait(); 5]);
+        let paired = display_units(DisplayMode::ToLeft, &[portrait(); 5]);
+        assert_eq!(
+            paired,
+            display_units(DisplayMode::ToRight, &[portrait(); 5])
+        );
         assert_eq!(navigate(&paired, 0, Direction::Previous), Some(3));
         assert_eq!(navigate(&paired, 4, Direction::Next), Some(0));
         assert_eq!(navigate(&[], 0, Direction::Next), None);
@@ -71,7 +75,7 @@ mod tests {
             portrait(),
             portrait(),
         ];
-        let units = display_units(DisplayMode::Spread, &metadata);
+        let units = display_units(DisplayMode::ToLeft, &metadata);
         assert_eq!(
             units.iter().map(|u| u.images.clone()).collect::<Vec<_>>(),
             vec![0..1, 1..2, 2..3, 3..5]

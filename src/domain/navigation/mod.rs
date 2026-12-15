@@ -37,6 +37,11 @@ impl NavigationHistory {
             entry.offset = offset;
         }
     }
+    pub fn clear_image(&mut self) {
+        if let Some(entry) = self.entries.get_mut(self.cursor) {
+            entry.image = None;
+        }
+    }
     pub fn record_image(&mut self, path: PathBuf) {
         if let Some(entry) = self.entries.get_mut(self.cursor) {
             entry.image = Some(path);

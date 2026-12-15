@@ -78,36 +78,36 @@ impl ViewerService {
             return;
         }
         if let Destination::Folder(expected, _) | Destination::External(expected, _) = &destination
+            && (expected != &root
+                || matches!(&destination, Destination::Folder(_, path) if path != &folder)
+                || (self.tab.nav.step.is_none() && self.folder() == Some(&folder)))
         {
-            if expected != &root
-                || matches!(&destination,Destination::Folder(_,path) if path!=&folder)
-                || (self.tab.nav.step.is_none() && self.folder() == Some(&folder))
-            {
-                return;
-            }
+            return;
         }
-        if self.root() != Some(&root) {
-            {
-                self.background_tabs.clear();
-                self.active = 0;
-            }
+        let record = match &destination {
+            Destination::Root(_) | Destination::External(..) => true,
+            Destination::Folder(..) => self.tab.nav.step.is_none(),
+            Destination::Restore(..) => false,
+        };
+        if matches!(destination, Destination::External(..)) && self.root() != Some(&root) {
+            self.tab.reset_root(root.clone());
         }
-
         if matches!(
             destination,
             Destination::Folder(..) | Destination::External(..)
         ) {
             let selected = self.tab.browser.selection.and_then(|i| {
-                let c = self.current_contents()?;
-                c.folders
-                    .get(i)
-                    .cloned()
-                    .or_else(|| c.image_index(i).map(|index| c.images[index].path.clone()))
+                self.current_contents()?
+                    .path_at(i)
+                    .map(std::path::Path::to_path_buf)
             });
             let nav = &mut self.tab.nav;
             nav.history.remember(selected, nav.offset);
         } else {
             self.tab.reset_root(root);
+        }
+        if record {
+            self.remember_recent(folder.clone());
         }
         self.tab.arrive(folder, contents);
         self.restore_image();
@@ -139,6 +139,9 @@ impl ViewerService {
         self.backend.replace_images(Vec::new(), Vec::new());
         self.backend
             .set_scope(self.tab.root.clone().unwrap_or_default());
+        if self.tab.document.is_some() && self.tab.frames == 0 {
+            self.state_mut().metadata_pending = false;
+        }
     }
     pub fn ensure_folder(&mut self, folder: PathBuf) {
         if !self.tab.root.as_ref().is_some_and(|r| contains(r, &folder)) {
@@ -164,15 +167,80 @@ impl ViewerService {
                 epoch,
                 path,
                 contents,
-            } => self.tab.browser.accept(epoch, path, contents),
+            } => {
+                let current = self.folder() == Some(&path);
+                let selected = current
+                    .then(|| {
+                        self.tab.browser.selection.and_then(|i| {
+                            self.current_contents()?.path_at(i).map(|p| p.to_path_buf())
+                        })
+                    })
+                    .flatten();
+                let viewing = current && self.state().viewing;
+                let image = viewing.then(|| self.tab.image().cloned()).flatten();
+                self.tab.browser.accept(epoch, path, contents);
+                if current {
+                    self.retarget(selected, image, viewing);
+                }
+            }
+            BackgroundEvent::Frames {
+                generation,
+                path,
+                result,
+            } if self.state().viewing
+                && generation == self.loading.generation()
+                && self.tab.document.as_ref() == Some(&path) =>
+            {
+                self.state_mut().metadata_pending = false;
+                match result {
+                    Ok(metadata) => {
+                        self.tab.frames = metadata.len();
+                        if self.display_mode.is_spread() {
+                            self.state_mut().units =
+                                Some(display_units(DisplayMode::ToLeft, &metadata));
+                        }
+                        self.state_mut().metadata = metadata;
+                        if self.tab.frames == 0 {
+                            self.error = Some("このファイルには画像がありません".into());
+                        }
+                    }
+                    Err(error) => self.error = Some(error),
+                }
+            }
             BackgroundEvent::Metadata { generation, images }
                 if self.state().viewing && generation == self.loading.generation() =>
             {
-                self.state_mut().units = Some(display_units(DisplayMode::Spread, &images));
+                self.state_mut().units = Some(display_units(DisplayMode::ToLeft, &images));
                 self.state_mut().metadata = images;
                 self.state_mut().metadata_pending = false;
             }
             _ => {}
+        }
+    }
+    fn retarget(&mut self, selected: Option<PathBuf>, image: Option<PathBuf>, viewing: bool) {
+        let Some(contents) = self.current_contents() else {
+            return;
+        };
+        if viewing {
+            let Some(path) = image else {
+                return;
+            };
+            if let Some(index) = contents.images.iter().position(|img| img.path == path) {
+                self.tab.viewer.selected = Some(index);
+                self.tab.browser.selection = contents.image_item(index);
+            } else if let Some(index) = contents.index_of(&path) {
+                self.tab.browser.selection = Some(index);
+            } else {
+                self.tab.document = None;
+                self.tab.frames = 0;
+                self.tab.viewer = Default::default();
+                self.tab.browser.selection = None;
+                self.tab.nav.history.clear_image();
+            }
+            return;
+        }
+        if let Some(path) = selected {
+            self.tab.browser.selection = contents.index_of(&path);
         }
     }
     pub(super) fn settle(&mut self) {
@@ -180,15 +248,32 @@ impl ViewerService {
             self.ensure_folder(folder);
         }
         if self.state().viewing
-            && self.display_mode == DisplayMode::Spread
+            && self.tab.document.is_some()
+            && self.tab.frames == 0
+            && !self.state().metadata_pending
+            && let Some(path) = self.tab.document.clone()
+        {
+            self.state_mut().metadata_pending = true;
+            self.backend.read_frames(self.loading.generation(), path);
+        } else if self.state().viewing
+            && self.tab.document.is_some()
+            && self.display_mode.is_spread()
+            && self.state().units.is_none()
+            && !self.state().metadata.is_empty()
+        {
+            let metadata = self.state().metadata.clone();
+            self.state_mut().units = Some(display_units(DisplayMode::ToLeft, &metadata));
+        }
+        if self.state().viewing
+            && self.tab.document.is_none()
+            && self.display_mode.is_spread()
             && self.state_mut().units.is_none()
             && !self.state_mut().metadata_pending
+            && let Some(contents) = self.current_contents().filter(|c| !c.images.is_empty())
         {
-            if let Some(contents) = self.current_contents().filter(|c| !c.images.is_empty()) {
-                self.state_mut().metadata_pending = true;
-                self.backend
-                    .read_metadata(self.loading.generation(), contents.images.clone());
-            }
+            self.state_mut().metadata_pending = true;
+            self.backend
+                .read_metadata(self.loading.generation(), contents.images.clone());
         }
     }
 }
@@ -197,7 +282,7 @@ impl ViewerService {
 mod tests {
     use super::super::super::harness::{folder, setup};
     use crate::{
-        application::{ports::BackgroundEvent, viewing::ViewerCommand},
+        application::{browsing::FolderContents, ports::BackgroundEvent, viewing::ViewerCommand},
         domain::{image::ImageMetadata, navigation::Step},
     };
     use std::path::PathBuf;
@@ -225,6 +310,58 @@ mod tests {
         s.poll();
         assert!(!s.is_picking());
         assert_eq!(s.folder().cloned(), Some(PathBuf::from("new")));
+    }
+
+    #[test]
+    fn refresh_keeps_history_offset_and_existing_selection() {
+        use crate::domain::image::Image;
+        let (mut s, io, _) = setup();
+        s.execute(ViewerCommand::OpenRoot("r".into()));
+        s.poll();
+        folder(&io, s.generation(), "r", 3);
+        s.poll();
+        s.remember_offset(80.);
+        s.execute(ViewerCommand::Next);
+        assert_eq!(s.list_selection(), Some(1));
+        let before = io.borrow().scans.len();
+        s.execute(ViewerCommand::RefreshFolder);
+        s.execute(ViewerCommand::RefreshFolder);
+        assert_eq!(io.borrow().scans.len(), before + 1);
+        let epoch = io.borrow().scans.last().unwrap().0;
+        io.borrow_mut().events.push(BackgroundEvent::Folder {
+            epoch,
+            path: "r".into(),
+            contents: FolderContents {
+                images: vec![
+                    Image {
+                        path: "r/9.png".into(),
+                    },
+                    Image {
+                        path: "r/1.png".into(),
+                    },
+                ],
+                ..Default::default()
+            },
+        });
+        s.poll();
+        assert_eq!(s.restore_position().0, 80.);
+        assert_eq!(s.list_selection(), Some(1));
+        assert_eq!(s.folder().cloned(), Some(PathBuf::from("r")));
+        assert!(!s.state().viewing);
+    }
+
+    #[test]
+    fn cover_scan_waits_until_the_current_scan_finishes() {
+        let (mut s, io, _) = setup();
+        s.execute(ViewerCommand::OpenRoot("r".into()));
+        s.poll();
+        folder(&io, s.generation(), "r", 1);
+        s.poll();
+        let before = io.borrow().scans.len();
+        s.request_cover("r/a".into());
+        s.request_cover("r/b".into());
+        assert_eq!(io.borrow().scans.len(), before + 1);
+        assert_eq!(io.borrow().scans.last().unwrap().1, PathBuf::from("r/a"));
     }
 
     #[test]

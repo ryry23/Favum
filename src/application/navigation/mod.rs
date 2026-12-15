@@ -43,6 +43,7 @@ impl Navigation {
         contents
             .folders
             .iter()
+            .chain(contents.documents.iter())
             .chain(contents.images.iter().map(|i| &i.path))
             .position(|p| p == selected)
     }

@@ -8,6 +8,7 @@ fn request(name: &str) -> ImageRequest {
         path: name.into(),
         edge: 3840,
         generation: 0,
+        frame: None,
     }
 }
 #[track_caller]

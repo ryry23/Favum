@@ -27,20 +27,37 @@ pub(super) fn valid(root: &Path, path: &Path) -> bool {
 }
 
 pub(super) fn open_in_explorer(root: &Path, path: &Path) -> Result<(), String> {
-    if !valid(root, path) || !clean(path) || !path.is_dir() {
-        return Err("フォルダを開けません".into());
+    if !valid(root, path) || !clean(path) {
+        return Err("エクスプローラを開けません".into());
     }
     #[cfg(windows)]
     {
         let windows = std::env::var_os("SystemRoot").ok_or("Windowsの場所を取得できません")?;
-        std::process::Command::new(Path::new(&windows).join("explorer.exe"))
-            .arg(dunce::simplified(path))
+        let mut command = std::process::Command::new(Path::new(&windows).join("explorer.exe"));
+        for arg in explorer_args(path)? {
+            command.arg(arg);
+        }
+        command
             .spawn()
             .map(|_| ())
             .map_err(|e| format!("エクスプローラを開けません ({e})"))
     }
     #[cfg(not(windows))]
     Err("この環境ではエクスプローラを利用できません".into())
+}
+
+#[cfg(windows)]
+fn explorer_args(path: &Path) -> Result<Vec<std::ffi::OsString>, String> {
+    let path = dunce::simplified(path);
+    if path.is_dir() {
+        Ok(vec![path.as_os_str().to_os_string()])
+    } else if path.is_file() {
+        let mut select = std::ffi::OsString::from("/select,");
+        select.push(path);
+        Ok(vec![select])
+    } else {
+        Err("エクスプローラを開けません".into())
+    }
 }
 
 pub(super) fn visit(destination: Destination) -> Result<Visit, String> {
@@ -105,6 +122,8 @@ pub(super) fn scan(root: &Path, path: &Path) -> FolderContents {
                         contents.folders.push(entry.path());
                     } else if kind.is_file() && super::imaging::supported(&entry.path()) {
                         contents.images.push(Image { path: entry.path() });
+                    } else if kind.is_file() && super::document::is_document(&entry.path()) {
+                        contents.documents.push(entry.path());
                     }
                 }
             }
@@ -151,6 +170,7 @@ fn sort_by_name(contents: &mut FolderContents) {
         )
     };
     contents.folders.sort_by_cached_key(|p| key(p));
+    contents.documents.sort_by_cached_key(|p| key(p));
     contents.images.sort_by_cached_key(|i| key(&i.path));
 }
 #[cfg(test)]
@@ -216,5 +236,21 @@ mod tests {
         fs::remove_dir(&child).unwrap();
         fs::remove_dir(&root).unwrap();
         fs::remove_dir(&base).unwrap();
+    }
+    #[cfg(windows)]
+    #[test]
+    fn explorer_opens_a_folder_and_selects_a_file() {
+        let dir = std::env::temp_dir().join(format!("pixhive-explorer-{}", std::process::id()));
+        fs::create_dir_all(&dir).unwrap();
+        let file = dir.join("a.png");
+        fs::write(&file, b"x").unwrap();
+        let folder = explorer_args(&dir).unwrap();
+        assert_eq!(folder.len(), 1);
+        assert!(!folder[0].to_string_lossy().starts_with("/select,"));
+        let selected = explorer_args(&file).unwrap();
+        assert!(selected[0].to_string_lossy().starts_with("/select,"));
+        assert!(selected[0].to_string_lossy().ends_with("a.png"));
+        fs::remove_file(&file).unwrap();
+        fs::remove_dir(&dir).unwrap();
     }
 }

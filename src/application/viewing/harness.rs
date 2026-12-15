@@ -17,6 +17,8 @@ pub(super) struct FakeIo {
     pub(super) events: Vec<BackgroundEvent>,
     pub(super) metadata_requests: Vec<u64>,
     pub(super) image_requests: (Vec<ImageRequest>, Vec<ImageRequest>),
+    pub(super) scans: Vec<(u64, PathBuf)>,
+    pub(super) outlines: Vec<(u64, PathBuf)>,
 }
 pub(super) struct FakeBackend(pub(super) Rc<RefCell<FakeIo>>);
 impl BackgroundPort for FakeBackend {
@@ -40,7 +42,12 @@ impl BackgroundPort for FakeBackend {
     }
     fn set_scope(&mut self, _: PathBuf) {}
     fn pick_folder(&mut self) {}
-    fn scan_folder(&mut self, _: u64, _: PathBuf) {}
+    fn scan_folder(&mut self, epoch: u64, path: PathBuf) {
+        self.0.borrow_mut().scans.push((epoch, path));
+    }
+    fn read_frames(&mut self, generation: u64, path: PathBuf) {
+        self.0.borrow_mut().outlines.push((generation, path));
+    }
     fn read_metadata(&mut self, generation: u64, _: ImageList) {
         self.0.borrow_mut().metadata_requests.push(generation);
     }

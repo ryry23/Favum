@@ -20,12 +20,43 @@ struct SettingsDto {
     active: usize,
     #[serde(default)]
     favorites: Vec<PathBuf>,
+    /// Absent in files written before specified folders were split from favorites.
+    #[serde(default)]
+    opened: Option<Vec<PathBuf>>,
+    #[serde(default)]
+    recent: Vec<PathBuf>,
     root: Option<PathBuf>,
     folder: Option<PathBuf>,
     #[serde(default)]
     spread: Option<bool>,
+    #[serde(default)]
+    mode: Option<ModeDto>,
     #[serde(default, skip_serializing)]
     spread_folders: HashSet<PathBuf>,
+}
+#[derive(Clone, Copy, Serialize, Deserialize)]
+enum ModeDto {
+    Single,
+    ToLeft,
+    ToRight,
+}
+impl From<ModeDto> for DisplayMode {
+    fn from(mode: ModeDto) -> Self {
+        match mode {
+            ModeDto::Single => Self::Single,
+            ModeDto::ToLeft => Self::ToLeft,
+            ModeDto::ToRight => Self::ToRight,
+        }
+    }
+}
+impl From<DisplayMode> for ModeDto {
+    fn from(mode: DisplayMode) -> Self {
+        match mode {
+            DisplayMode::Single => Self::Single,
+            DisplayMode::ToLeft => Self::ToLeft,
+            DisplayMode::ToRight => Self::ToRight,
+        }
+    }
 }
 #[derive(Serialize, Deserialize)]
 struct TabDto {
@@ -34,9 +65,15 @@ struct TabDto {
     selection: Option<PathBuf>,
     offset: u32,
     from_list: bool,
+    #[serde(default)]
+    root: Option<PathBuf>,
 }
 impl From<SettingsDto> for AppSettings {
     fn from(dto: SettingsDto) -> Self {
+        let (opened, favorites) = match dto.opened {
+            Some(opened) => (opened, dto.favorites),
+            None => (dto.favorites, Vec::new()),
+        };
         Self {
             active: dto.active,
             tabs: dto.tabs.map(|tabs| {
@@ -47,20 +84,25 @@ impl From<SettingsDto> for AppSettings {
                         selection: t.selection,
                         offset: t.offset,
                         from_list: t.from_list,
+                        root: t.root,
                     })
                     .collect()
             }),
-            favorites: dto.favorites,
+            favorites,
+            opened,
+            recent: dto.recent,
             root: dto.root,
-            display_mode: if dto.spread.unwrap_or_else(|| {
-                dto.folder
-                    .as_ref()
-                    .is_some_and(|p| dto.spread_folders.contains(p))
-            }) {
-                DisplayMode::Spread
-            } else {
-                DisplayMode::Single
-            },
+            display_mode: dto.mode.map(DisplayMode::from).unwrap_or_else(|| {
+                if dto.spread.unwrap_or_else(|| {
+                    dto.folder
+                        .as_ref()
+                        .is_some_and(|p| dto.spread_folders.contains(p))
+                }) {
+                    DisplayMode::ToLeft
+                } else {
+                    DisplayMode::Single
+                }
+            }),
             folder: dto.folder,
         }
     }
@@ -77,13 +119,17 @@ impl From<&AppSettings> for SettingsDto {
                         selection: t.selection.clone(),
                         offset: t.offset,
                         from_list: t.from_list,
+                        root: t.root.clone(),
                     })
                     .collect()
             }),
             favorites: s.favorites.clone(),
+            opened: Some(s.opened.clone()),
+            recent: s.recent.clone(),
             root: s.root.clone(),
             folder: s.folder.clone(),
-            spread: Some(s.display_mode == DisplayMode::Spread),
+            spread: Some(s.display_mode.is_spread()),
+            mode: Some(s.display_mode.into()),
             spread_folders: HashSet::new(),
         }
     }
@@ -156,6 +202,9 @@ mod tests {
         let mut settings = AppSettings::from(old);
         assert_eq!(settings.display_mode, DisplayMode::Single);
         assert!(settings.tabs.is_none());
+        assert!(settings.recent.is_empty());
+        assert!(settings.opened.is_empty());
+        assert!(settings.favorites.is_empty());
         settings.tabs = Some(vec![SavedTab {
             folder: "photos".into(),
             image: Some("photos/1.png".into()),
@@ -164,11 +213,20 @@ mod tests {
             ..Default::default()
         }]);
         settings.favorites.push("photos".into());
-        settings.display_mode = DisplayMode::Spread;
+        settings.display_mode = DisplayMode::ToLeft;
         let text = ron::to_string(&SettingsDto::from(&settings)).unwrap();
         let loaded = AppSettings::from(ron::from_str::<SettingsDto>(&text).unwrap());
         assert_eq!(loaded, settings);
         assert!(!text.contains("spread_folders"));
+        assert!(text.contains("mode:Some(ToLeft)"));
+        settings.display_mode = DisplayMode::ToRight;
+        let text = ron::to_string(&SettingsDto::from(&settings)).unwrap();
+        let loaded = AppSettings::from(ron::from_str::<SettingsDto>(&text).unwrap());
+        assert_eq!(loaded.display_mode, DisplayMode::ToRight);
+        assert!(text.contains("spread:Some(true)"));
+        let legacy =
+            ron::from_str::<SettingsDto>("(spread:Some(true),mode:Some(ToRight))").unwrap();
+        assert_eq!(AppSettings::from(legacy).display_mode, DisplayMode::ToRight);
     }
     #[test]
     fn previous_data_directory_is_renamed_once() {
@@ -187,10 +245,25 @@ mod tests {
         std::fs::remove_dir_all(&root).unwrap();
     }
     #[test]
+    fn old_favorites_become_specified_folders() {
+        let old = ron::from_str::<SettingsDto>(r#"(favorites:["root","root/a"])"#).unwrap();
+        let settings = AppSettings::from(old);
+        assert_eq!(
+            settings.opened,
+            vec![PathBuf::from("root"), PathBuf::from("root/a")]
+        );
+        assert!(settings.favorites.is_empty());
+        let text = ron::to_string(&SettingsDto::from(&settings)).unwrap();
+        let loaded = AppSettings::from(ron::from_str::<SettingsDto>(&text).unwrap());
+        assert_eq!(loaded.opened, settings.opened);
+        assert!(loaded.favorites.is_empty());
+    }
+    #[test]
     fn migrate_last_folder_and_respect_explicit_single() {
         for (folder, extra, expected) in [
-            ("books", "", DisplayMode::Spread),
+            ("books", "", DisplayMode::ToLeft),
             ("photos", "", DisplayMode::Single),
+            ("photos", ",spread:Some(true)", DisplayMode::ToLeft),
             ("books", ",spread:Some(false)", DisplayMode::Single),
         ] {
             let text =

@@ -15,7 +15,7 @@ fn mode_survives_folder_changes_and_restart() {
     folder(&io, 1, "root", 6);
     s.poll();
     s.execute(ViewerCommand::OpenItem(2));
-    s.execute(ViewerCommand::SetDisplayMode(DisplayMode::Spread));
+    s.execute(ViewerCommand::SetDisplayMode(DisplayMode::ToLeft));
     s.poll();
     assert_eq!(io.borrow().metadata_requests, vec![s.generation()]);
     io.borrow_mut().events.push(BackgroundEvent::Metadata {
@@ -44,22 +44,22 @@ fn mode_survives_folder_changes_and_restart() {
         s.state().current_unit(s.display_mode(), 6).unwrap().images,
         1..2
     );
-    s.execute(ViewerCommand::SetDisplayMode(DisplayMode::Spread));
+    s.execute(ViewerCommand::SetDisplayMode(DisplayMode::ToLeft));
     s.execute(ViewerCommand::ShowList);
     s.execute(ViewerCommand::OpenFolder("root/photos".into()));
     s.poll();
     assert!(s.state().metadata.is_empty());
-    assert_eq!(s.display_mode(), DisplayMode::Spread);
+    assert_eq!(s.display_mode(), DisplayMode::ToLeft);
     assert!(!s.state().viewing);
     s.execute(ViewerCommand::OpenFolder("root".into()));
     s.poll();
-    assert_eq!(s.display_mode(), DisplayMode::Spread);
+    assert_eq!(s.display_mode(), DisplayMode::ToLeft);
     assert!(saved.borrow().writes >= 4);
     let restored = ViewerService::new(Box::new(FakeBackend(io)), Box::new(FakeStore(saved)));
-    assert_eq!(restored.display_mode(), DisplayMode::Spread);
+    assert_eq!(restored.display_mode(), DisplayMode::ToLeft);
     let mut restored = restored;
     restored.execute(ViewerCommand::OpenFolder("new".into()));
-    assert_eq!(restored.display_mode(), DisplayMode::Spread);
+    assert_eq!(restored.display_mode(), DisplayMode::ToLeft);
     restored.execute(ViewerCommand::SetDisplayMode(DisplayMode::Single));
     restored.execute(ViewerCommand::OpenFolder("root".into()));
     assert_eq!(restored.display_mode(), DisplayMode::Single);
@@ -168,25 +168,96 @@ fn explorer_opens_only_the_target_without_navigating() {
 }
 
 #[test]
-fn favorites_survive_restart_and_only_show_within_root() {
+fn favorites_stay_separate_from_opened_folders() {
     let (mut s, io, saved) = setup();
     s.execute(ViewerCommand::OpenRoot("root".into()));
     s.poll();
     for path in ["root/a", "other", "root/../outside"] {
         s.execute(ViewerCommand::ToggleFavorite(path.into()));
     }
+    assert_eq!(saved.borrow().settings.opened, vec![PathBuf::from("root")]);
     assert_eq!(
         saved.borrow().settings.favorites,
         vec![PathBuf::from("root/a")]
     );
+    s.execute(ViewerCommand::OpenFavorite("root/a".into()));
+    s.poll();
+    assert_eq!(s.folder().cloned(), Some("root/a".into()));
+    assert_eq!(
+        s.opened().cloned().collect::<Vec<_>>(),
+        vec![PathBuf::from("root")]
+    );
+    assert_eq!(s.favorites().count(), 1);
+    s.execute(ViewerCommand::BackgroundFolder("root/a".into()));
+    s.poll();
+    s.execute(ViewerCommand::OpenRoot("other".into()));
+    s.poll();
+    assert_eq!(s.tab_count(), 2);
+    assert_eq!(s.folder().cloned(), Some("other".into()));
+    assert_eq!(s.tree_open().map(PathBuf::from), Some("other".into()));
+    s.execute(ViewerCommand::CollapseTree);
+    assert!(s.tree_open().is_none());
+    assert_eq!(s.folder().cloned(), Some("other".into()));
+    s.execute(ViewerCommand::SelectTab(1));
+    assert_eq!(s.tree_open().map(PathBuf::from), Some("root".into()));
+    s.execute(ViewerCommand::RemoveFavorite("root/a".into()));
+    assert_eq!(s.tab_count(), 2);
+    assert_eq!(s.favorites().count(), 0);
+    s.execute(ViewerCommand::RemoveOpened("other".into()));
+    assert_eq!(s.tab_count(), 1);
+    assert_eq!(
+        s.opened().cloned().collect::<Vec<_>>(),
+        vec![PathBuf::from("root")]
+    );
+    s.execute(ViewerCommand::AddFavorite("root/a".into()));
+    assert_eq!(s.favorites().count(), 1);
     let mut restored = ViewerService::new(Box::new(FakeBackend(io)), Box::new(FakeStore(saved)));
     restored.poll();
+    assert_eq!(restored.opened().count(), 1);
     assert_eq!(restored.favorites().count(), 1);
-    restored.execute(ViewerCommand::OpenRoot("other".into()));
+}
+#[test]
+fn recent_folders_keep_ten_opened_paths_and_skip_history() {
+    let (mut s, io, saved) = setup();
+    s.execute(ViewerCommand::OpenRoot("root".into()));
+    s.poll();
+    folder(&io, s.generation(), "root", 1);
+    s.poll();
+    s.execute(ViewerCommand::OpenItem(0));
+    assert_eq!(
+        s.recent().cloned().collect::<Vec<_>>(),
+        vec![PathBuf::from("root")]
+    );
+    s.execute(ViewerCommand::OpenFolder("root/a".into()));
+    s.poll();
+    s.execute(ViewerCommand::Navigate(Step::Back));
+    s.poll();
+    s.execute(ViewerCommand::Navigate(Step::Up));
+    s.poll();
+    assert_eq!(
+        s.recent().cloned().collect::<Vec<_>>(),
+        vec![PathBuf::from("root/a"), PathBuf::from("root")]
+    );
+    s.execute(ViewerCommand::ExternalFolder("root/dropped".into()));
+    s.poll();
+    s.execute(ViewerCommand::BackgroundFolder("root/a".into()));
+    s.poll();
+    assert_eq!(s.recent().next().map(PathBuf::from), Some("root/a".into()));
+    for n in 0..12 {
+        s.execute(ViewerCommand::OpenFolder(format!("root/{n}").into()));
+        s.poll();
+    }
+    let recent: Vec<_> = s.recent().cloned().collect();
+    assert_eq!(recent.len(), 10);
+    assert_eq!(recent[0], PathBuf::from("root/11"));
+    assert!(!recent.iter().any(|path| path == &PathBuf::from("root")));
+    s.execute(ViewerCommand::OpenFolder("root/5".into()));
+    s.poll();
+    assert_eq!(s.recent().next().map(PathBuf::from), Some("root/5".into()));
+    assert_eq!(s.recent().count(), 10);
+    let kept: Vec<_> = s.recent().cloned().collect();
+    let mut restored = ViewerService::new(Box::new(FakeBackend(io)), Box::new(FakeStore(saved)));
+    assert_eq!(restored.recent().cloned().collect::<Vec<_>>(), kept);
     restored.poll();
-    assert_eq!(restored.favorites().count(), 0);
-    restored.execute(ViewerCommand::OpenRoot("root".into()));
-    restored.poll();
-    restored.execute(ViewerCommand::ToggleFavorite("root/a".into()));
-    assert_eq!(restored.favorites().count(), 0);
+    assert_eq!(restored.recent().cloned().collect::<Vec<_>>(), kept);
 }

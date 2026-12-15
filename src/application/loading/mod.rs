@@ -8,6 +8,8 @@ pub(crate) struct ImageRequest {
     pub path: PathBuf,
     pub edge: u32,
     pub generation: u64,
+    /// Set while decoding one frame of an EPUB or PDF. Ordinary files leave this empty.
+    pub frame: Option<u32>,
 }
 pub(crate) struct DecodedImage {
     pub size: [usize; 2],
@@ -36,6 +38,7 @@ impl LoadingCoordinator {
             path,
             edge,
             generation: self.generation,
+            frame: None,
         }
     }
     pub fn replace(&mut self, wanted: &[ImageRequest]) {

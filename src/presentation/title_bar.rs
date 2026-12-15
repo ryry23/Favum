@@ -1,4 +1,11 @@
 use super::*;
+use std::time::Duration;
+
+const TAB_TIP_DELAY: Duration = Duration::from_millis(400);
+
+pub(super) fn tab_tip_ready(since: Option<Instant>, now: Instant) -> bool {
+    since.is_some_and(|start| now.saturating_duration_since(start) >= TAB_TIP_DELAY)
+}
 
 pub(super) const HEIGHT: f32 = 36.;
 const BUTTONS: [(&str, &str, Option<Step>); 4] = [
@@ -107,9 +114,25 @@ impl Viewer {
             .text_color(rgb(if active { 0xffffff } else { 0xbfc3c9 }))
             .on_hover(cx.listener(move |v, over: &bool, _, cx| {
                 if *over {
-                    v.hover_tab = Some(index);
+                    if v.hover_tab != Some(index) {
+                        v.hover_tab = Some(index);
+                        v.tab_tip_at = Some(Instant::now());
+                        cx.spawn(async move |view, cx| {
+                            cx.background_executor().timer(TAB_TIP_DELAY).await;
+                            view.update(cx, |v, cx| {
+                                if tab_tip_ready(v.tab_tip_at, Instant::now())
+                                    && v.hover_tab == Some(index)
+                                {
+                                    cx.notify();
+                                }
+                            })
+                            .ok();
+                        })
+                        .detach();
+                    }
                 } else if v.hover_tab == Some(index) {
                     v.hover_tab = None;
+                    v.tab_tip_at = None;
                 }
                 cx.notify();
             }))
@@ -178,6 +201,7 @@ impl Viewer {
                                 slot: None,
                             });
                             v.hover_tab = None;
+                            v.tab_tip_at = None;
                             cx.notify();
                         }
                     }),
@@ -251,6 +275,7 @@ impl Viewer {
                         if let Some(step) = step {
                             v.command(ViewerCommand::Navigate(step), cx);
                         } else if !v.service.is_picking() {
+                            v.submenu_open = false;
                             v.menu = Some(menus::Popup::main(point(px(0.), px(HEIGHT))));
                             cx.notify();
                         }
@@ -281,6 +306,7 @@ impl Viewer {
             for index in 0..count {
                 if self.tab_drag.is_none()
                     && self.hover_tab == Some(index)
+                    && tab_tip_ready(self.tab_tip_at, Instant::now())
                     && self.menu.is_none()
                     && let Some(path) = self
                         .service
@@ -377,7 +403,18 @@ impl Viewer {
 }
 #[cfg(test)]
 mod tests {
-    use super::{CONTROLS, DRAG, split_width, tab_width};
+    use super::{CONTROLS, DRAG, split_width, tab_tip_ready, tab_width};
+    use std::time::{Duration, Instant};
+    #[test]
+    fn tab_path_waits_before_it_appears() {
+        let start = Instant::now();
+        assert!(!tab_tip_ready(None, start));
+        assert!(!tab_tip_ready(Some(start), start));
+        assert!(tab_tip_ready(
+            Some(start),
+            start + Duration::from_millis(400)
+        ));
+    }
     #[test]
     fn drag_snaps_to_boundaries_and_cancels_outside() {
         let mut d = super::TabDrag {
