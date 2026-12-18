@@ -9,6 +9,13 @@ fn sidebar_rule() -> Div {
         .h(px(1.))
         .bg(rgb(sidebar::RULE))
 }
+fn section_break() -> Div {
+    div()
+        .flex_none()
+        .w_full()
+        .py(px(8.))
+        .child(div().h(px(2.)).w_full().bg(rgb(0x8a7d72)))
+}
 pub(super) struct Browser {
     pub columns: usize,
     pub reveal: bool,
@@ -181,8 +188,8 @@ impl Viewer {
             for (i, path) in favorites.iter().enumerate() {
                 rows.push(self.favorite_row(i, path.clone(), cx).into_any_element());
             }
-            if !opened.is_empty() {
-                rows.push(sidebar_rule().into_any_element());
+            if !favorites.is_empty() && !opened.is_empty() {
+                rows.push(section_break().into_any_element());
             }
             let several = opened.len() > 1;
             for (i, path) in opened.iter().enumerate() {

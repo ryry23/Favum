@@ -92,7 +92,6 @@ impl ViewerService {
                 .visit(self.visit_id, Destination::Folder(scan_root, path));
             return;
         }
-        let external = self.tab.nav.after_restore.take();
         let mut tabs = Vec::new();
         let mut active = 0;
         for (i, saved) in state.tabs.into_iter().enumerate() {
@@ -153,9 +152,6 @@ impl ViewerService {
         self.background_tabs.tabs = tabs;
         self.active = active;
         self.activate();
-        if let Some(path) = external {
-            self.start(Destination::External(root, path), None);
-        }
     }
 }
 
@@ -199,16 +195,17 @@ mod tests {
         }
         again.poll();
         again.poll();
-        assert_eq!(again.tab_count(), 3);
-        assert_eq!(again.active_index(), 1);
-        assert_eq!(again.tab_folder(0), Some(&PathBuf::from("r/b")));
-        assert_eq!(again.tab_progress(1), Some((4, 5)));
-        assert_eq!(again.tab_progress(2), Some((2, 5)));
-        again.execute(ShowList);
-        assert_eq!(again.restore_position().0, 120.);
-        again.execute(SelectTab(2));
+        assert_eq!(again.tab_count(), 4);
+        assert_eq!(again.active_index(), 2);
+        assert_eq!(again.tab_folder(3), Some(&PathBuf::from("r/b")));
+        assert_eq!(again.tab_progress(0), Some((2, 5)));
+        assert_eq!(again.tab_progress(2), Some((4, 5)));
         assert!(!again.can_navigate(Step::Back));
-        for i in (0..3).rev() {
+        again.execute(SelectTab(1));
+        assert_eq!(again.restore_position().0, 120.);
+        again.execute(SelectTab(0));
+        assert!(!again.can_navigate(Step::Back));
+        for i in (0..4).rev() {
             again.execute(CloseTab(i));
         }
         drop(again);

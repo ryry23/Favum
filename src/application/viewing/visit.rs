@@ -77,25 +77,19 @@ impl ViewerService {
         if !contains(&root, &folder) {
             return;
         }
-        if let Destination::Folder(expected, _) | Destination::External(expected, _) = &destination
+        if let Destination::Folder(expected, path) = &destination
             && (expected != &root
-                || matches!(&destination, Destination::Folder(_, path) if path != &folder)
+                || path != &folder
                 || (self.tab.nav.step.is_none() && self.folder() == Some(&folder)))
         {
             return;
         }
         let record = match &destination {
-            Destination::Root(_) | Destination::External(..) => true,
+            Destination::Root(_) => true,
             Destination::Folder(..) => self.tab.nav.step.is_none(),
             Destination::Restore(..) => false,
         };
-        if matches!(destination, Destination::External(..)) && self.root() != Some(&root) {
-            self.tab.reset_root(root.clone());
-        }
-        if matches!(
-            destination,
-            Destination::Folder(..) | Destination::External(..)
-        ) {
+        if matches!(destination, Destination::Folder(..)) {
             let selected = self.tab.browser.selection.and_then(|i| {
                 self.current_contents()?
                     .path_at(i)
@@ -103,6 +97,9 @@ impl ViewerService {
             });
             let nav = &mut self.tab.nav;
             nav.history.remember(selected, nav.offset);
+        } else if let Destination::Root(requested) = &destination {
+            self.align_opened(requested, &root);
+            self.tab.reset_root(root);
         } else {
             self.tab.reset_root(root);
         }
@@ -113,17 +110,11 @@ impl ViewerService {
         self.restore_image();
         self.activate();
         self.save();
-        if matches!(destination, Destination::Restore(..))
-            && let Some(path) = self.tab.nav.after_restore.take()
-        {
-            self.execute(ViewerCommand::ExternalFolder(path));
-        }
     }
     pub(super) fn suspend(&mut self) {
         let tab = &mut self.tab;
         tab.nav.pending = None;
         tab.nav.step = None;
-        tab.nav.after_restore = None;
         tab.nav.reveal = false;
         tab.browser.pending.clear();
         self.state_mut().metadata_pending = false;

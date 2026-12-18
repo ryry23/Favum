@@ -1,12 +1,13 @@
 use super::ViewerService;
 use crate::{
     application::{
+        browsing::FolderContents,
         navigation::{Destination, Visit},
         viewing::{ViewerState, tab::TabState},
     },
     domain::navigation::{Step, contains},
 };
-use std::path::PathBuf;
+use std::{path::PathBuf, sync::Arc};
 
 impl ViewerService {
     pub fn tab_count(&self) -> usize {
@@ -218,7 +219,7 @@ impl ViewerService {
                 tab.nav.history.commit(folder.clone(), None);
                 tab.browser.contents.insert(folder, c);
                 tab.show_document(path, false);
-                self.background_tabs.tabs.push(tab);
+                self.insert_beside(tab, false);
             } else {
                 self.suspend();
                 self.tab.show_document(path, true);
@@ -226,78 +227,127 @@ impl ViewerService {
             }
             self.save();
         } else if let Some(index) = c.image_index(i) {
-            if background {
-                let Some(folder) = self.folder().cloned() else {
-                    return;
-                };
-                let mut tab = TabState {
-                    root: self.root().cloned(),
-                    ..Default::default()
-                };
-                tab.nav.history.commit(folder.clone(), None);
-                // A middle-click starts at the image, with no synthetic gallery entry.
-                tab.browser.contents.insert(folder, c);
-                tab.viewer = ViewerState {
-                    viewing: true,
-                    selected: Some(index),
-                    ..Default::default()
-                };
-                tab.record_image();
-                self.background_tabs.tabs.push(tab);
-            } else {
-                self.suspend();
-                self.tab.view(index);
-                self.activate();
-            }
-            self.save();
+            self.open_image_tab(c, index, background);
         }
+    }
+    fn open_image_tab(&mut self, contents: Arc<FolderContents>, index: usize, background: bool) {
+        let Some(folder) = self.folder().cloned() else {
+            return;
+        };
+        let mut tab = TabState {
+            root: self.root().cloned(),
+            ..Default::default()
+        };
+        tab.nav.history.commit(folder.clone(), None);
+        // An image tab starts at the image, with no gallery entry to return to.
+        tab.browser.contents.insert(folder, contents);
+        tab.viewer = ViewerState {
+            viewing: true,
+            selected: Some(index),
+            ..Default::default()
+        };
+        tab.record_image();
+        self.insert_beside(tab, !background);
+    }
+    pub(super) fn show_image_folder(&mut self) {
+        if self.tab.document.is_some() || !self.tab.viewer.viewing {
+            return;
+        }
+        let image = self.tab.image().cloned();
+        let contents = self.current_contents();
+        self.tab.viewer = Default::default();
+        self.tab.frames = 0;
+        if let (Some(contents), Some(image)) = (contents, image) {
+            self.tab.browser.selection = contents.index_of(&image);
+        }
+        self.activate();
+        self.save();
     }
     pub(super) fn queue_folder(&mut self, path: PathBuf) {
         let Some(root) = self.root_for(&path) else {
             return;
         };
+        self.enqueue(path.clone(), Destination::Folder(root, path), false, false);
+    }
+    pub(super) fn queue_own_root(&mut self, path: PathBuf, foreground: bool) {
+        let requested = path.clone();
+        self.enqueue(requested, Destination::Root(path), foreground, true);
+    }
+    fn enqueue(
+        &mut self,
+        requested: PathBuf,
+        destination: Destination,
+        foreground: bool,
+        own_root: bool,
+    ) {
         self.background_tabs.sequence += 1;
         let id = u64::MAX - self.background_tabs.sequence;
         self.background_tabs
             .queue
-            .push_back((id, path.clone(), None));
-        self.backend.visit(id, Destination::Folder(root, path));
+            .push_back(super::background_tabs::PendingOpen {
+                id,
+                requested,
+                result: None,
+                foreground,
+                own_root,
+            });
+        self.backend.visit(id, destination);
     }
     pub(super) fn background_visit(&mut self, id: u64, result: Result<Visit, String>) {
-        let Some(entry) = self.background_tabs.queue.iter_mut().find(|e| e.0 == id) else {
+        let Some(entry) = self.background_tabs.queue.iter_mut().find(|e| e.id == id) else {
             return;
         };
-        entry.2 = Some(result);
+        entry.result = Some(result);
         while self
             .background_tabs
             .queue
             .front()
-            .is_some_and(|e| e.2.is_some())
+            .is_some_and(|e| e.result.is_some())
         {
-            let (_, requested, result) = self.background_tabs.queue.pop_front().unwrap();
-            let visit = match result.unwrap() {
+            let pending = self.background_tabs.queue.pop_front().unwrap();
+            let visit = match pending.result.unwrap() {
                 Ok(v) => v,
                 Err(e) => {
                     self.error = Some(e);
                     continue;
                 }
             };
-            if self.root() != Some(&visit.root)
-                || requested != visit.folder
-                || !contains(&visit.root, &visit.folder)
-            {
+            if !contains(&visit.root, &visit.folder) {
                 continue;
+            }
+            let accepted = if pending.own_root {
+                visit.root == visit.folder
+            } else {
+                self.root() == Some(&visit.root) && pending.requested == visit.folder
+            };
+            if !accepted {
+                continue;
+            }
+            if pending.own_root {
+                self.align_opened(&pending.requested, &visit.root);
             }
             let opened = visit.folder.clone();
             let mut tab = TabState::default();
             tab.reset_root(visit.root);
             tab.arrive(visit.folder, visit.contents);
             self.remember_recent(opened);
-            if self.tab_count() == 0 {
-                self.swap_tab(tab);
-            } else {
-                self.background_tabs.tabs.push(tab);
-            }
+            self.insert_beside(tab, pending.foreground);
+            self.save();
+        }
+    }
+    fn insert_beside(&mut self, tab: TabState, foreground: bool) {
+        if foreground {
+            self.tree_collapsed = false;
+        }
+        if self.tab_count() == 0 {
+            self.swap_tab(tab);
+            return;
+        }
+        let index = self.active + 1;
+        self.background_tabs.tabs.insert(self.active, tab);
+        if foreground {
+            self.select_tab(index);
+        } else {
             self.save();
         }
     }
@@ -322,25 +372,20 @@ mod tests {
         s.execute(OpenItem(1));
         s.execute(Next);
         s.execute(Next);
-        assert_eq!(s.tab_count(), 1);
+        assert_eq!(s.tab_count(), 2);
+        assert!(s.state().viewing);
         s.execute(Navigate(Step::Back));
+        assert!(s.state().viewing);
+        s.execute(Navigate(Step::Up));
         assert!(!s.state().viewing);
-        assert_eq!(s.restore_position().0, 150.);
+        assert_eq!(s.folder().cloned(), Some("root/b".into()));
         assert_eq!(s.list_selection(), Some(3));
+        s.execute(SelectTab(0));
+        assert_eq!(s.restore_position().0, 150.);
+        assert!(!s.state().viewing);
         s.execute(Navigate(Step::Back));
         s.poll();
         assert_eq!(s.folder().cloned(), Some("root".into()));
-        s.execute(Navigate(Step::Forward));
-        s.poll();
-        folder(&io, s.generation(), "root/b", 5);
-        s.poll();
-        s.execute(Navigate(Step::Forward));
-        s.poll();
-        assert_eq!(s.state().selected, Some(3));
-        s.execute(ShowList);
-        assert!(s.can_navigate(Step::Forward));
-        s.execute(OpenItem(2));
-        assert!(!s.can_navigate(Step::Forward));
     }
     #[test]
     fn background_sessions_and_empty_sidebar() {
@@ -356,13 +401,13 @@ mod tests {
         assert_eq!(s.tab_count(), 3);
         assert_eq!(s.active_index(), 0);
         assert!(!s.state().viewing);
-        s.execute(SelectTab(1));
+        s.execute(SelectTab(2));
         assert_eq!(s.state().selected, Some(2));
         s.execute(Next);
-        s.execute(SelectTab(2));
+        s.execute(SelectTab(1));
         assert_eq!(s.folder().cloned(), Some("r/sub".into()));
         s.execute(CloseTab(0));
-        s.execute(CloseTab(1));
+        s.execute(CloseTab(0));
         assert_eq!(s.state().selected, Some(3));
         assert!(!s.can_navigate(Step::Back));
         s.execute(Navigate(Step::Back));
@@ -370,11 +415,16 @@ mod tests {
         assert!(s.state().viewing);
         assert_eq!(s.state().selected, Some(3));
         s.execute(OpenFolder("r".into()));
+        s.poll();
+        assert_eq!(s.tab_count(), 2);
+        assert_eq!(s.active_index(), 1);
         assert!(!s.state().viewing);
-        s.execute(Navigate(Step::Back));
+        assert_eq!(s.folder().cloned(), Some("r".into()));
+        s.execute(SelectTab(0));
+        assert!(s.state().viewing);
         assert_eq!(s.state().selected, Some(3));
-        assert!(!s.can_navigate(Step::Back));
         let expanded = s.is_expanded(&PathBuf::from("r"));
+        s.execute(CloseTab(1));
         s.execute(CloseTab(0));
         assert_eq!(s.tab_count(), 0);
         assert!(s.folder().is_none());
@@ -417,10 +467,10 @@ mod tests {
         for index in [3, 0, 2, 1, 3, 2, 0, 1] {
             s.execute(SelectTab(index));
             assert_eq!(s.active_index(), index);
-            for (i, name) in ["r", "r", "r/a", "r/b"].iter().enumerate() {
+            for (i, name) in ["r", "r/b", "r/a", "r"].iter().enumerate() {
                 assert_eq!(s.tab_folder(i), Some(&PathBuf::from(name)));
             }
-            assert_eq!(s.tab_progress(1), Some((3, 4)));
+            assert_eq!(s.tab_progress(3), Some((3, 4)));
         }
     }
     #[test]
@@ -437,9 +487,9 @@ mod tests {
         s.poll();
         s.execute(OpenItem(1));
         let generation = s.generation();
-        let mut order = ["r", "r/a", "r/b", "r/c"].to_vec();
-        for from in 0..4 {
-            for to in 0..4 {
+        let mut order = ["r", "r", "r/c", "r/b", "r/a"].to_vec();
+        for from in 0..5 {
+            for to in 0..5 {
                 s.execute(MoveTab(from, to));
                 let moved = order.remove(from);
                 order.insert(to, moved);
@@ -451,12 +501,10 @@ mod tests {
                 assert_eq!(s.generation(), generation);
             }
         }
-        s.execute(MoveTab(4, 0));
-        s.execute(MoveTab(0, 4));
-        s.execute(ShowList);
-        assert!(s.can_navigate(Step::Forward));
-        s.execute(Navigate(Step::Forward));
-        assert_eq!(s.state().selected, Some(1));
+        s.execute(Navigate(Step::Up));
+        assert!(!s.state().viewing);
+        assert_eq!(s.folder().cloned(), Some(PathBuf::from("r")));
+        assert_eq!(s.list_selection(), Some(1));
     }
     #[test]
     fn document_stays_out_of_the_image_list() {

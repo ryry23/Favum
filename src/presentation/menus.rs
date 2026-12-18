@@ -344,7 +344,7 @@ impl Viewer {
                     let open = path.clone();
                     sub = sub.child(recent_row(("recent", index), wrapped_path(&path)).on_click(
                         cx.listener(move |v, _, _, cx| {
-                            v.command(ViewerCommand::OpenRoot(open.clone()), cx)
+                            v.command(ViewerCommand::OpenRecent(open.clone()), cx)
                         }),
                     ));
                 }

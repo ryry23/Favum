@@ -11,6 +11,16 @@ use std::{
     path::{Path, PathBuf},
 };
 
+fn canonical_opened(paths: Vec<PathBuf>) -> Vec<PathBuf> {
+    let mut opened = Vec::with_capacity(paths.len());
+    for path in paths {
+        let path = super::filesystem::canonical_folder(&path).unwrap_or(path);
+        if !opened.iter().any(|kept| kept == &path) {
+            opened.push(path);
+        }
+    }
+    opened
+}
 /// Read the old per-folder list only when the global choice is absent.
 #[derive(Default, Serialize, Deserialize)]
 struct SettingsDto {
@@ -70,10 +80,20 @@ struct TabDto {
 }
 impl From<SettingsDto> for AppSettings {
     fn from(dto: SettingsDto) -> Self {
-        let (opened, favorites) = match dto.opened {
+        let legacy = dto.opened.is_none();
+        let (mut opened, favorites) = match dto.opened {
             Some(opened) => (opened, dto.favorites),
             None => (dto.favorites, Vec::new()),
         };
+        // A file from before designated folders kept one root beside the list.
+        // Once `opened` is saved, a tab root outside that list stays out of it.
+        if legacy
+            && let Some(root) = dto.root.clone()
+            && !opened.iter().any(|path| path == &root)
+        {
+            opened.push(root);
+        }
+        opened = canonical_opened(opened);
         Self {
             active: dto.active,
             tabs: dto.tabs.map(|tabs| {
@@ -203,7 +223,7 @@ mod tests {
         assert_eq!(settings.display_mode, DisplayMode::Single);
         assert!(settings.tabs.is_none());
         assert!(settings.recent.is_empty());
-        assert!(settings.opened.is_empty());
+        assert_eq!(settings.opened, vec![PathBuf::from("photos")]);
         assert!(settings.favorites.is_empty());
         settings.tabs = Some(vec![SavedTab {
             folder: "photos".into(),
@@ -257,6 +277,22 @@ mod tests {
         let loaded = AppSettings::from(ron::from_str::<SettingsDto>(&text).unwrap());
         assert_eq!(loaded.opened, settings.opened);
         assert!(loaded.favorites.is_empty());
+    }
+    #[test]
+    fn dialog_and_visited_paths_load_as_one_folder() {
+        let dir = std::env::temp_dir().join(format!("pixhive-opened-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).unwrap();
+        let visited = super::super::filesystem::canonical_folder(&dir).unwrap();
+        let plain = dunce::simplified(&visited).to_path_buf();
+        assert_ne!(plain, visited);
+        let missing = PathBuf::from(format!("pixhive-missing-{}", std::process::id()));
+        let settings = AppSettings::from(SettingsDto {
+            opened: Some(vec![plain, visited.clone(), missing.clone()]),
+            ..Default::default()
+        });
+        assert_eq!(settings.opened, vec![visited, missing]);
+        std::fs::remove_dir_all(&dir).unwrap();
     }
     #[test]
     fn migrate_last_folder_and_respect_explicit_single() {

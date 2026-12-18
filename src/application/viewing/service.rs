@@ -19,7 +19,10 @@ use std::{
 pub(crate) enum ViewerCommand {
     OpenRoot(PathBuf),
     OpenFavorite(PathBuf),
-    ExternalFolder(PathBuf),
+    OpenOpened(PathBuf),
+    OpenRecent(PathBuf),
+    BackgroundFavorite(PathBuf),
+    BackgroundOpened(PathBuf),
     Navigate(Step),
     ToggleFavorite(PathBuf),
     AddFavorite(PathBuf),
@@ -67,6 +70,18 @@ pub(crate) struct ViewerService {
     loading: LoadingCoordinator,
     backend: Box<dyn BackgroundPort>,
     store: Box<dyn SettingsStore>,
+}
+/// `true` when the list tab should move to `path`. An image tab never matches.
+fn list_nav(tab: &TabState, path: &Path) -> Option<bool> {
+    if tab.viewer.viewing {
+        return None;
+    }
+    let folder = tab.folder()?;
+    if folder == path {
+        return Some(false);
+    }
+    let root = tab.root.as_deref()?;
+    ((contains(folder, path) || contains(path, folder)) && contains(root, path)).then_some(true)
 }
 impl ViewerService {
     pub fn state(&self) -> &ViewerState {
@@ -137,9 +152,6 @@ impl ViewerService {
             store,
         };
         if let Some(root) = restored {
-            if !service.opened.iter().any(|path| path == &root) {
-                service.opened.push(root.clone());
-            }
             service.start(Destination::Restore(root, folder), None);
         }
         service
@@ -289,20 +301,47 @@ impl ViewerService {
         }
         self.save();
     }
-    fn open_favorite(&mut self, path: PathBuf) {
-        let Some(root) = self.root_for(&path) else {
-            self.open_registered(path);
-            return;
-        };
+    fn nearest_list_tab(&self, path: &Path) -> Option<(usize, bool)> {
+        let mut best: Option<(usize, usize, bool)> = None;
+        for index in 0..self.tab_count() {
+            let Some(enter) = self.tab_at(index).and_then(|tab| list_nav(tab, path)) else {
+                continue;
+            };
+            let distance = index.abs_diff(self.active);
+            if best.is_none_or(|(best_distance, _, _)| distance < best_distance) {
+                best = Some((distance, index, enter));
+            }
+        }
+        best.map(|(_, index, enter)| (index, enter))
+    }
+    fn open_nav(&mut self, path: PathBuf) {
         self.tree_collapsed = false;
-        if self.root() == Some(&root) {
-            if self.folder() != Some(&path) {
+        if let Some((index, enter)) = self.nearest_list_tab(&path) {
+            if index != self.active {
+                self.select_tab(index);
+            }
+            if enter {
                 self.go_to(path, None);
             }
-        } else if root == path {
-            self.open_registered(path);
+            return;
+        }
+        if !self.state().viewing && self.folder().is_some() {
+            self.start(Destination::Root(path), None);
         } else {
-            self.start(Destination::External(root, path), None);
+            self.queue_own_root(path, true);
+        }
+    }
+    fn align_opened(&mut self, requested: &Path, canonical: &Path) {
+        if requested == canonical {
+            return;
+        }
+        let Some(index) = self.opened.iter().position(|path| path == requested) else {
+            return;
+        };
+        if self.opened.iter().any(|path| path == canonical) {
+            self.opened.remove(index);
+        } else {
+            self.opened[index] = canonical.to_path_buf();
         }
     }
     fn open_registered(&mut self, path: PathBuf) {
@@ -321,14 +360,21 @@ impl ViewerService {
             self.start(Destination::Root(path), None);
         }
     }
+    fn showing_image(&self) -> bool {
+        self.state().viewing && self.tab.document.is_none()
+    }
     pub fn can_navigate(&self, step: Step) -> bool {
-        !self.picking
-            && self
-                .tab
-                .root
-                .as_ref()
-                .and_then(|r| self.tab.nav.target(r, step))
-                .is_some()
+        if self.picking {
+            return false;
+        }
+        if step == Step::Up && self.showing_image() && self.folder().is_some() {
+            return true;
+        }
+        self.tab
+            .root
+            .as_ref()
+            .and_then(|r| self.tab.nav.target(r, step))
+            .is_some()
     }
     pub fn active_index(&self) -> usize {
         self.active
@@ -353,20 +399,25 @@ impl ViewerService {
         let count = self.view_count();
         let items = contents.as_ref().map_or(0, |c| c.item_count());
         match command {
-            ViewerCommand::ExternalFolder(path) if !self.picking && !self.state().viewing => {
-                if let Some(root) = self.root_for(&path) {
-                    self.tree_collapsed = false;
-                    self.start(Destination::External(root, path), None);
-                } else if matches!(self.tab.nav.pending, Some(Destination::Restore(..))) {
-                    self.tab.nav.after_restore = Some(path);
-                } else if self.tab.nav.pending.is_none() {
-                    self.open_registered(path);
-                }
-            }
             ViewerCommand::OpenRoot(path) => self.open_registered(path),
-            ViewerCommand::OpenFavorite(path) if !self.picking => self.open_favorite(path),
+            ViewerCommand::OpenRecent(path) if !self.picking => {
+                self.tree_collapsed = false;
+                self.queue_own_root(path, true);
+            }
+            ViewerCommand::OpenFavorite(path) | ViewerCommand::OpenOpened(path)
+                if !self.picking =>
+            {
+                self.open_nav(path)
+            }
+            ViewerCommand::BackgroundFavorite(path) | ViewerCommand::BackgroundOpened(path)
+                if !self.picking =>
+            {
+                self.queue_own_root(path, false)
+            }
             ViewerCommand::Navigate(step) if self.can_navigate(step) => {
-                if let Some(path) = self
+                if step == Step::Up && self.showing_image() {
+                    self.show_image_folder();
+                } else if let Some(path) = self
                     .tab
                     .root
                     .as_ref()
@@ -400,9 +451,13 @@ impl ViewerService {
             }
             ViewerCommand::ToggleBranch(path) => self.tab.toggle_branch(path),
             ViewerCommand::OpenFolder(path) => {
-                let collapse = self.tab.is_expanded_ancestor(&path);
-                self.go_to(path, None);
-                self.tab.collapse_on_arrival = collapse;
+                if self.state().viewing {
+                    self.open_nav(path);
+                } else {
+                    let collapse = self.tab.is_expanded_ancestor(&path);
+                    self.go_to(path, None);
+                    self.tab.collapse_on_arrival = collapse;
+                }
             }
             ViewerCommand::MoveTab(from, to) if !self.picking => self.move_tab(from, to),
             ViewerCommand::SelectTab(i) if !self.picking => self.select_tab(i),

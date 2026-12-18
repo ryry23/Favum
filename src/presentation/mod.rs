@@ -171,11 +171,6 @@ impl Render for Viewer {
                     }
                 }),
             )
-            .on_drop(cx.listener(|this, paths: &ExternalPaths, _, cx| {
-                if let Some(path) = paths.paths().first() {
-                    this.command(ViewerCommand::ExternalFolder(path.clone()), cx);
-                }
-            }))
             .capture_any_mouse_down(
                 cx.listener(move |this, event: &MouseDownEvent, window, cx| {
                     if event.button == MouseButton::Middle

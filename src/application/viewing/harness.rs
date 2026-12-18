@@ -26,7 +26,7 @@ impl BackgroundPort for FakeBackend {
         let (root, folder) = match d {
             Destination::Root(p) => (p.clone(), p),
             Destination::Restore(r, p) => (r.clone(), p.unwrap_or(r)),
-            Destination::External(r, p) | Destination::Folder(r, p) => (r, p),
+            Destination::Folder(r, p) => (r, p),
         };
         self.0.borrow_mut().events.push(BackgroundEvent::Visited {
             id,

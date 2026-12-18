@@ -6,6 +6,7 @@ struct NavSpec {
     star: bool,
     open: bool,
     open_with: fn(PathBuf) -> ViewerCommand,
+    middle: fn(PathBuf) -> ViewerCommand,
     menu: fn(PathBuf) -> menus::MenuTarget,
 }
 pub(super) const SAND: u32 = 0xc9b8a8;
@@ -91,6 +92,7 @@ impl Viewer {
                 star: true,
                 open: false,
                 open_with: ViewerCommand::OpenFavorite,
+                middle: ViewerCommand::BackgroundFavorite,
                 menu: menus::MenuTarget::Favorite,
             },
             cx,
@@ -113,7 +115,8 @@ impl Viewer {
             NavSpec {
                 star: false,
                 open,
-                open_with: ViewerCommand::OpenRoot,
+                open_with: ViewerCommand::OpenOpened,
+                middle: ViewerCommand::BackgroundOpened,
                 menu: menus::MenuTarget::Registered,
             },
             cx,
@@ -136,7 +139,13 @@ impl Viewer {
             .items_center()
             .px_3()
             .gap_2()
-            .bg(rgb(if spec.open { 0x36312d } else { 0x171717 }))
+            .bg(rgb(if spec.open {
+                0x36312d
+            } else if spec.star {
+                0x241f1c
+            } else {
+                0x171717
+            }))
             .cursor_pointer()
             .on_hover(cx.listener({
                 let target = path.clone();
@@ -171,9 +180,10 @@ impl Viewer {
                 MouseButton::Middle,
                 cx.listener({
                     let target = path.clone();
+                    let middle = spec.middle;
                     move |v, _, _, cx| {
                         cx.stop_propagation();
-                        v.command(ViewerCommand::BackgroundFolder(target.clone()), cx);
+                        v.command(middle(target.clone()), cx);
                     }
                 }),
             )

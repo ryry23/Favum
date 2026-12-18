@@ -4,7 +4,7 @@ use crate::{
     domain::navigation::contains,
 };
 use std::fs;
-use std::path::Path;
+use std::path::{Path, PathBuf};
 
 fn linked(metadata: &fs::Metadata) -> bool {
     #[cfg(windows)]
@@ -60,14 +60,17 @@ fn explorer_args(path: &Path) -> Result<Vec<std::ffi::OsString>, String> {
     }
 }
 
+pub(super) fn canonical_folder(path: &Path) -> Result<PathBuf, String> {
+    let path = std::path::absolute(path).map_err(|e| e.to_string())?;
+    if !clean(&path) {
+        return Err("起点フォルダを開けません".into());
+    }
+    fs::canonicalize(path).map_err(|e| e.to_string())
+}
 pub(super) fn visit(destination: Destination) -> Result<Visit, String> {
     let (root, folder) = match destination {
         Destination::Root(path) => {
-            let path = std::path::absolute(path).map_err(|e| e.to_string())?;
-            if !clean(&path) {
-                return Err("起点フォルダを開けません".into());
-            }
-            let path = fs::canonicalize(path).map_err(|e| e.to_string())?;
+            let path = canonical_folder(&path)?;
             (path.clone(), path)
         }
         Destination::Restore(saved, child) => {
@@ -83,14 +86,6 @@ pub(super) fn visit(destination: Destination) -> Result<Visit, String> {
                 .filter(|p| valid(&root, p) && clean(p) && fs::read_dir(p).is_ok())
                 .unwrap_or_else(|| root.clone());
             (root, folder)
-        }
-        Destination::External(root, path) => {
-            let absolute = std::path::absolute(path).map_err(|e| e.to_string())?;
-            let path = fs::canonicalize(&absolute).map_err(|e| e.to_string())?;
-            if !contains(&root, &path) || !clean(&absolute) {
-                return Err("閲覧範囲外です".into());
-            }
-            (root, path)
         }
         Destination::Folder(root, path) => (root, path),
     };
@@ -217,7 +212,7 @@ mod tests {
         assert!(natural_key("99999999999999999999") < natural_key("100000000000000000000"));
     }
     #[test]
-    fn restore_and_external_paths_are_confined() {
+    fn restore_paths_stay_inside_the_saved_root() {
         let base = std::env::temp_dir().join(format!("pixhive-scope-{}", std::process::id()));
         fs::create_dir(&base).unwrap();
         let root = base.join("root");
@@ -226,8 +221,6 @@ mod tests {
         let visit_root = visit(Destination::Root(root.clone())).unwrap();
         assert_eq!(visit_root.contents.folders.len(), 1);
         let canonical = visit_root.root;
-        assert!(visit(Destination::External(canonical.clone(), base.clone())).is_err());
-        assert!(visit(Destination::External(canonical.clone(), child.clone())).is_ok());
         assert!(!valid(&canonical, &base));
         for invalid in [base.clone(), root.join("missing")] {
             let restored = visit(Destination::Restore(root.clone(), Some(invalid))).unwrap();
