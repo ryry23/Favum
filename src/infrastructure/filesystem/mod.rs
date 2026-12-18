@@ -68,7 +68,8 @@ pub(super) fn canonical_folder(path: &Path) -> Result<PathBuf, String> {
     fs::canonicalize(path).map_err(|e| e.to_string())
 }
 pub(super) fn visit(destination: Destination) -> Result<Visit, String> {
-    let (root, folder) = match destination {
+    let restore = matches!(destination, Destination::Restore(..));
+    let (root, mut folder) = match destination {
         Destination::Root(path) => {
             let path = canonical_folder(&path)?;
             (path.clone(), path)
@@ -83,13 +84,18 @@ pub(super) fn visit(destination: Destination) -> Result<Visit, String> {
                 .filter(|p| contains(&saved, p))
                 .and_then(|p| p.strip_prefix(&saved).ok())
                 .map(|p| root.join(p))
-                .filter(|p| valid(&root, p) && clean(p) && fs::read_dir(p).is_ok())
+                .filter(|p| valid(&root, p) && clean(p))
                 .unwrap_or_else(|| root.clone());
             (root, folder)
         }
         Destination::Folder(root, path) => (root, path),
     };
-    let contents = scan(&root, &folder);
+    // A saved child that cannot be listed falls back to the root. The probe is the scan itself.
+    let mut contents = scan(&root, &folder);
+    if restore && contents.error.is_some() && folder != root {
+        folder = root.clone();
+        contents = scan(&root, &folder);
+    }
     if let Some(error) = contents.error {
         return Err(error);
     }
@@ -109,23 +115,71 @@ pub(super) fn scan(root: &Path, path: &Path) -> FolderContents {
         Err(e) => contents.error = Some(e.to_string()),
         Ok(entries) => {
             for entry in entries.flatten() {
-                if let Ok(kind) = entry.metadata() {
-                    if linked(&kind) {
-                        continue;
-                    }
-                    if kind.is_dir() {
-                        contents.folders.push(entry.path());
-                    } else if kind.is_file() && super::imaging::supported(&entry.path()) {
-                        contents.images.push(Image { path: entry.path() });
-                    } else if kind.is_file() && super::document::is_document(&entry.path()) {
-                        contents.documents.push(entry.path());
-                    }
+                let Ok(kind) = entry.metadata() else {
+                    continue;
+                };
+                if linked(&kind) {
+                    continue;
+                }
+                let path = entry.path();
+                if kind.is_dir() {
+                    contents.folders.push(path);
+                } else if kind.is_file() && super::imaging::supported(&path) {
+                    contents.images.push(Image { path });
+                } else if kind.is_file() && super::document::is_document(&path) {
+                    contents.documents.push(path);
                 }
             }
         }
     }
     sort_by_name(&mut contents);
     contents
+}
+
+pub(super) fn first_image(root: &Path, path: &Path) -> Option<PathBuf> {
+    if !valid(root, path) || !clean(path) {
+        return None;
+    }
+    let entries = fs::read_dir(path).ok()?;
+    let mut best: Option<(PathBuf, NameOrder)> = None;
+    for entry in entries.flatten() {
+        let Ok(kind) = entry.metadata() else {
+            continue;
+        };
+        if linked(&kind) || !kind.is_file() {
+            continue;
+        }
+        let path = entry.path();
+        if !super::imaging::supported(&path) {
+            continue;
+        }
+        let key = name_order(&path);
+        if best.as_ref().is_none_or(|(_, best_key)| key < *best_key) {
+            best = Some((path, key));
+        }
+    }
+    best.map(|(path, _)| path)
+}
+
+pub(super) fn child_folders(root: &Path, path: &Path) -> Vec<PathBuf> {
+    let mut folders = Vec::new();
+    if !valid(root, path) || !clean(path) {
+        return folders;
+    }
+    let Ok(entries) = fs::read_dir(path) else {
+        return folders;
+    };
+    for entry in entries.flatten() {
+        let Ok(kind) = entry.metadata() else {
+            continue;
+        };
+        if linked(&kind) || !kind.is_dir() {
+            continue;
+        }
+        folders.push(entry.path());
+    }
+    folders.sort_by_cached_key(|path| name_order(path));
+    folders
 }
 
 // Preserve text order. Encode each decimal run by significant length, then
@@ -155,18 +209,25 @@ fn natural_key(name: &str) -> Vec<u8> {
     key
 }
 
+type NameOrder = (Vec<u8>, usize, std::ffi::OsString);
+
+fn name_order(path: &Path) -> NameOrder {
+    let name = path.file_name().unwrap_or_default();
+    (
+        natural_key(&name.to_string_lossy()),
+        name.len(),
+        name.to_os_string(),
+    )
+}
+
 fn sort_by_name(contents: &mut FolderContents) {
-    let key = |path: &Path| {
-        let name = path.file_name().unwrap_or_default();
-        (
-            natural_key(&name.to_string_lossy()),
-            name.len(),
-            name.to_owned(),
-        )
-    };
-    contents.folders.sort_by_cached_key(|p| key(p));
-    contents.documents.sort_by_cached_key(|p| key(p));
-    contents.images.sort_by_cached_key(|i| key(&i.path));
+    contents.folders.sort_by_cached_key(|path| name_order(path));
+    contents
+        .documents
+        .sort_by_cached_key(|path| name_order(path));
+    contents
+        .images
+        .sort_by_cached_key(|image| name_order(&image.path));
 }
 #[cfg(test)]
 mod tests {
@@ -245,5 +306,94 @@ mod tests {
         assert!(selected[0].to_string_lossy().ends_with("a.png"));
         fs::remove_file(&file).unwrap();
         fs::remove_dir(&dir).unwrap();
+    }
+    #[test]
+    fn first_image_matches_the_sorted_head() {
+        let names = [
+            "Z.png",
+            "10.png",
+            "2.jpg",
+            "a.PNG",
+            "001.webp",
+            "第10巻.png",
+            "第2巻.png",
+            "002.png",
+        ];
+        let mut listed = FolderContents {
+            images: names
+                .iter()
+                .map(|name| Image {
+                    path: (*name).into(),
+                })
+                .collect(),
+            ..Default::default()
+        };
+        sort_by_name(&mut listed);
+        let chosen = names
+            .iter()
+            .map(PathBuf::from)
+            .min_by_key(|path| name_order(path))
+            .unwrap();
+        assert_eq!(chosen, listed.images[0].path);
+
+        let base = std::env::temp_dir().join(format!("pixhive-cover-{}", std::process::id()));
+        let _ = fs::remove_dir_all(&base);
+        let child = base.join("root").join("child");
+        fs::create_dir_all(&child).unwrap();
+        let _cleanup = TempDir(base.clone());
+        for name in names {
+            fs::write(child.join(name), b"x").unwrap();
+        }
+        fs::write(child.join("notes.txt"), b"x").unwrap();
+        fs::write(child.join("book.epub"), b"x").unwrap();
+        let nested = child.join("nested");
+        fs::create_dir(&nested).unwrap();
+        fs::write(nested.join("0.png"), b"x").unwrap();
+        let opened = visit(Destination::Root(base.join("root"))).unwrap();
+        let folder = opened.root.join("child");
+        let contents = scan(&opened.root, &folder);
+        let cover = first_image(&opened.root, &folder).expect("cover");
+        assert!(contents.error.is_none());
+        assert_eq!(cover.file_name(), listed.images[0].path.file_name());
+        assert_eq!(
+            Some(cover.as_path()),
+            contents.images.first().map(|image| image.path.as_path())
+        );
+        assert_ne!(cover.file_name().unwrap(), "0.png");
+    }
+    #[test]
+    fn child_folders_match_the_sorted_scan() {
+        let base = std::env::temp_dir().join(format!("pixhive-tree-{}", std::process::id()));
+        let _ = fs::remove_dir_all(&base);
+        let mixed = base.join("root").join("mixed");
+        fs::create_dir_all(mixed.join("第10巻")).unwrap();
+        fs::create_dir_all(mixed.join("第2巻")).unwrap();
+        fs::create_dir_all(mixed.join("b")).unwrap();
+        let _cleanup = TempDir(base.clone());
+        fs::write(mixed.join("z.png"), b"x").unwrap();
+        fs::write(mixed.join("a.EPUB"), b"x").unwrap();
+        let opened = visit(Destination::Root(base.join("root"))).unwrap();
+        let folder = opened.root.join("mixed");
+        let contents = scan(&opened.root, &folder);
+        assert_eq!(child_folders(&opened.root, &folder), contents.folders);
+        assert_eq!(contents.folders.len(), 3);
+        assert!(
+            contents
+                .images
+                .iter()
+                .any(|image| image.path.ends_with("z.png"))
+        );
+        assert!(
+            contents
+                .documents
+                .iter()
+                .any(|path| path.ends_with("a.EPUB"))
+        );
+    }
+    struct TempDir(PathBuf);
+    impl Drop for TempDir {
+        fn drop(&mut self) {
+            let _ = fs::remove_dir_all(&self.0);
+        }
     }
 }

@@ -167,11 +167,17 @@ impl ViewerService {
     pub fn current_contents(&self) -> Option<Arc<FolderContents>> {
         self.folder().and_then(|p| self.contents(p))
     }
-    pub fn request(&self, path: PathBuf, edge: u32) -> ImageRequest {
-        self.loading.request(path, edge)
+    pub fn request(&self, path: PathBuf, width: u32, height: u32) -> ImageRequest {
+        self.loading.request(path, width, height)
     }
-    pub fn request_frame(&self, path: PathBuf, frame: u32, edge: u32) -> ImageRequest {
-        let mut request = self.loading.request(path, edge);
+    pub fn request_frame(
+        &self,
+        path: PathBuf,
+        frame: u32,
+        width: u32,
+        height: u32,
+    ) -> ImageRequest {
+        let mut request = self.loading.request(path, width, height);
         request.frame = Some(frame);
         request
     }
@@ -189,16 +195,40 @@ impl ViewerService {
         self.state().viewing.then(|| self.tab.image()).flatten()
     }
     pub fn cover_image(&self, folder: &PathBuf) -> Option<PathBuf> {
-        self.contents(folder)?
-            .images
-            .first()
-            .map(|image| image.path.clone())
+        if let Some(contents) = self.contents(folder) {
+            return contents.images.first().map(|image| image.path.clone());
+        }
+        self.tab.browser.covers.get(folder).cloned().flatten()
+    }
+    pub fn tree_folders(&self, folder: &PathBuf) -> Vec<PathBuf> {
+        if let Some(contents) = self.contents(folder) {
+            return contents.folders.clone();
+        }
+        self.tab
+            .browser
+            .branches
+            .get(folder)
+            .cloned()
+            .unwrap_or_default()
     }
     pub fn request_cover(&mut self, folder: PathBuf) {
-        if self.contents(&folder).is_some() || !self.tab.browser.pending.is_empty() {
+        if self.contents(&folder).is_some()
+            || self.tab.browser.covers.contains_key(&folder)
+            || !self.tab.browser.pending.is_empty()
+        {
             return;
         }
-        self.ensure_folder(folder);
+        if !self
+            .tab
+            .root
+            .as_ref()
+            .is_some_and(|root| contains(root, &folder))
+        {
+            return;
+        }
+        if self.tab.browser.pending.insert(folder.clone()) {
+            self.backend.scan_cover(self.tab.browser.epoch, folder);
+        }
     }
     fn refresh_folder(&mut self) {
         let Some(folder) = self.folder().cloned() else {

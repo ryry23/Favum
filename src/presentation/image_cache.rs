@@ -1,4 +1,4 @@
-use crate::application::loading::{ImageRequest, ImageResult, max_rgba_bytes};
+use crate::application::loading::{ImageRequest, ImageResult, frame_long_side, max_rgba_bytes};
 use gpui::RenderImage;
 use std::{
     collections::{HashMap, HashSet},
@@ -46,7 +46,9 @@ impl ImageCache {
                 Ok(image) => {
                     // Each pending request reserves its maximum possible decoded size.
                     // Channel order is already the one the composition root requested.
-                    if image.rgba.len() as u64 > max_rgba_bytes(result.request.edge) {
+                    if image.rgba.len() as u64
+                        > max_rgba_bytes(result.request.width, result.request.height)
+                    {
                         self.errors.insert(result.request);
                         continue;
                     }
@@ -76,13 +78,13 @@ impl ImageCache {
         self.errors.contains(r)
     }
     /// Keeps a decoded image across a window-size change when it already has
-    /// the file's own pixels, or when shrinking by at most 1.5×.
+    /// the file's own pixels, or when the new frame needs at most 1.5× fewer pixels.
     pub fn resolve(&self, request: &ImageRequest) -> ImageRequest {
         if self.ready.contains_key(request) || self.errors.contains(request) {
             return request.clone();
         }
         let mut native = None;
-        let mut cover = None;
+        let mut scaled: Option<(&ImageRequest, u32)> = None;
         for (cached, image) in &self.ready {
             if cached.path != request.path
                 || cached.generation != request.generation
@@ -91,17 +93,26 @@ impl ImageCache {
                 continue;
             }
             let size = image.size(0);
-            let long = (size.width.0 as u32).max(size.height.0 as u32);
-            if u64::from(long) + 1 < u64::from(cached.edge) {
-                native = Some(cached);
-            } else if u64::from(cached.edge) >= u64::from(request.edge)
-                && u64::from(cached.edge) * 2 <= u64::from(request.edge) * 3
-                && cover.is_none_or(|c: &ImageRequest| cached.edge < c.edge)
+            let (width, height) = (size.width.0 as u32, size.height.0 as u32);
+            if u64::from(width) + 1 < u64::from(cached.width)
+                && u64::from(height) + 1 < u64::from(cached.height)
             {
-                cover = Some(cached);
+                native = Some(cached);
+                continue;
+            }
+            let have = width.max(height);
+            let need = frame_long_side(width, height, request.width, request.height);
+            if have >= need
+                && u64::from(have) * 2 <= u64::from(need) * 3
+                && scaled.is_none_or(|(_, long)| have < long)
+            {
+                scaled = Some((cached, have));
             }
         }
-        native.or(cover).cloned().unwrap_or_else(|| request.clone())
+        native
+            .or(scaled.map(|(cached, _)| cached))
+            .cloned()
+            .unwrap_or_else(|| request.clone())
     }
     pub fn ratio(&self, r: &ImageRequest) -> Option<f32> {
         self.ready.get(r).map(|i| {
@@ -109,14 +120,14 @@ impl ImageCache {
             s.width.0 as f32 / s.height.0 as f32
         })
     }
-    // Ready buffers cost their actual BGRA size. Pending images reserve a square
-    // until they arrive, so even stale metadata cannot overcommit the cache.
+    // Ready buffers cost their actual BGRA size. Pending images reserve the
+    // requested frame until they arrive, so even stale metadata cannot overcommit the cache.
     fn cost(&self, r: &ImageRequest) -> u64 {
         if self.failed(r) {
             return 0;
         }
         self.ready.get(r).map_or_else(
-            || max_rgba_bytes(r.edge),
+            || max_rgba_bytes(r.width, r.height),
             |image| image.as_bytes(0).unwrap().len() as u64,
         )
     }
@@ -207,7 +218,8 @@ mod tests {
     fn request(name: &str) -> ImageRequest {
         ImageRequest {
             path: name.into(),
-            edge: 256,
+            width: 256,
+            height: 256,
             generation: 0,
             frame: None,
         }
@@ -263,7 +275,8 @@ mod tests {
         );
         let large: Vec<_> = (0..22)
             .map(|i| ImageRequest {
-                edge: 4096,
+                width: 4096,
+                height: 4096,
                 ..request(&format!("large{i}"))
             })
             .collect();
@@ -318,7 +331,8 @@ mod tests {
         let resized: Vec<_> = a
             .iter()
             .map(|r| ImageRequest {
-                edge: 512,
+                width: 512,
+                height: 512,
                 ..r.clone()
             })
             .collect();
@@ -389,7 +403,8 @@ mod tests {
     }
     fn at(name: &str, edge: u32) -> ImageRequest {
         ImageRequest {
-            edge,
+            width: edge,
+            height: edge,
             ..request(name)
         }
     }
@@ -418,7 +433,7 @@ mod tests {
         assert_eq!(cache.resolve(&other), other);
         assert_eq!(cache.resolve(&at("other", 2560)), at("other", 2560));
         cache.errors.insert(at("photo", 2048));
-        assert_eq!(cache.resolve(&at("photo", 2048)).edge, 2048);
+        assert_eq!(cache.resolve(&at("photo", 2048)).width, 2048);
         let reused = cache.resolve(&at("photo", 2560));
         assert!(
             cache
@@ -426,5 +441,39 @@ mod tests {
                 .1
                 .is_empty()
         );
+    }
+    #[test]
+    fn portrait_frame_reuses_a_modest_downscale_and_native_pixels() {
+        let mut cache = ImageCache::default();
+        let tall = ImageRequest {
+            width: 2048,
+            height: 1280,
+            ..request("page")
+        };
+        cache.accept(vec![sized(&tall, 640, 1280)]);
+        let shorter = ImageRequest {
+            width: 2048,
+            height: 1024,
+            ..tall.clone()
+        };
+        let taller = ImageRequest {
+            width: 2048,
+            height: 4096,
+            ..tall.clone()
+        };
+        assert_eq!(cache.resolve(&shorter), tall);
+        assert_eq!(cache.resolve(&taller), taller);
+        let small = ImageRequest {
+            width: 2048,
+            height: 1280,
+            ..request("tiny")
+        };
+        cache.accept(vec![sized(&small, 100, 50)]);
+        let grown = ImageRequest {
+            width: 2048,
+            height: 4096,
+            ..small.clone()
+        };
+        assert_eq!(cache.resolve(&grown), small);
     }
 }

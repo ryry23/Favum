@@ -26,7 +26,9 @@ fn cache() -> &'static Mutex<HashMap<std::path::PathBuf, EpubIndex>> {
 }
 
 pub(super) fn is_document(path: &Path) -> bool {
-    matches!(extension(path).as_deref(), Some("epub" | "pdf"))
+    path.extension()
+        .and_then(|ext| ext.to_str())
+        .is_some_and(|ext| ext.eq_ignore_ascii_case("epub") || ext.eq_ignore_ascii_case("pdf"))
 }
 
 pub(super) fn outline(path: &Path) -> Result<Vec<ImageMetadata>, String> {
@@ -37,10 +39,15 @@ pub(super) fn outline(path: &Path) -> Result<Vec<ImageMetadata>, String> {
     }
 }
 
-pub(super) fn decode_frame(path: &Path, frame: u32, edge: u32) -> Result<DecodedImage, String> {
+pub(super) fn decode_frame(
+    path: &Path,
+    frame: u32,
+    frame_w: u32,
+    frame_h: u32,
+) -> Result<DecodedImage, String> {
     match extension(path).as_deref() {
-        Some("epub") => epub_frame(path, frame, edge),
-        Some("pdf") => pdf::decode_frame(path, frame, edge),
+        Some("epub") => epub_frame(path, frame, frame_w, frame_h),
+        Some("pdf") => pdf::decode_frame(path, frame, frame_w, frame_h),
         _ => Err("書籍を開けません".into()),
     }
 }
@@ -91,14 +98,14 @@ fn epub_outline(path: &Path) -> Result<Vec<ImageMetadata>, String> {
     Ok(sizes)
 }
 
-fn epub_frame(path: &Path, frame: u32, edge: u32) -> Result<DecodedImage, String> {
+fn epub_frame(path: &Path, frame: u32, frame_w: u32, frame_h: u32) -> Result<DecodedImage, String> {
     let frames = epub_frames(path)?;
     let name = frames
         .get(frame as usize)
         .ok_or("このファイルには画像がありません")?;
     let mut archive = open_zip(path)?;
     let bytes = read_zip(&mut archive, name)?;
-    imaging::decode_bytes(&bytes, edge)
+    imaging::decode_bytes(&bytes, frame_w, frame_h)
 }
 
 fn open_zip(path: &Path) -> Result<zip::ZipArchive<File>, String> {
@@ -336,7 +343,7 @@ mod tests {
         assert_eq!(sizes.len(), 2);
         assert!(sizes[0].is_portrait());
         assert!(!sizes[1].is_portrait());
-        let frame = decode_frame(&path, 0, 256).unwrap();
+        let frame = decode_frame(&path, 0, 256, 256).unwrap();
         assert_eq!(frame.size, [4, 8]);
         std::fs::remove_file(path).unwrap();
     }

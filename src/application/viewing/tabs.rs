@@ -60,6 +60,18 @@ impl ViewerService {
             }
             self.tab.browser.contents.entry(path).or_insert(contents);
         }
+        for (path, image) in std::mem::take(&mut old.browser.covers) {
+            if Some(&path) == keep.as_ref() {
+                old.browser.covers.insert(path.clone(), image.clone());
+            }
+            self.tab.browser.covers.entry(path).or_insert(image);
+        }
+        for (path, folders) in std::mem::take(&mut old.browser.branches) {
+            if Some(&path) == keep.as_ref() {
+                old.browser.branches.insert(path.clone(), folders.clone());
+            }
+            self.tab.browser.branches.entry(path).or_insert(folders);
+        }
         self.activate();
         old
     }

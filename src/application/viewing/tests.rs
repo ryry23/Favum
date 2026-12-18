@@ -67,7 +67,8 @@ fn mode_survives_folder_changes_and_restart() {
 #[test]
 fn missing_images_are_split_into_display_and_prefetch_in_order() {
     let (mut s, io, _) = setup();
-    let [a, b, c, d] = ["a", "b", "c", "d"].map(|n| s.request(format!("{n}.png").into(), 1024));
+    let [a, b, c, d] =
+        ["a", "b", "c", "d"].map(|n| s.request(format!("{n}.png").into(), 1024, 1024));
     let wanted = [a.clone(), b.clone(), c.clone(), d.clone()];
     s.request_images(
         &wanted,
@@ -84,8 +85,8 @@ fn missing_images_are_split_into_display_and_prefetch_in_order() {
 fn prefetch_results_are_accepted_only_while_retained() {
     use crate::application::loading::{DecodedImage, ImageResult};
     let (mut s, io, _) = setup();
-    let current = s.request("current.png".into(), 1024);
-    let next = s.request("next.png".into(), 1024);
+    let current = s.request("current.png".into(), 1024, 1024);
+    let next = s.request("next.png".into(), 1024, 1024);
     let event = || {
         BackgroundEvent::Image(ImageResult {
             request: next.clone(),

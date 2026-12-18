@@ -19,6 +19,8 @@ pub(super) struct FakeIo {
     pub(super) image_requests: (Vec<ImageRequest>, Vec<ImageRequest>),
     pub(super) replacements: usize,
     pub(super) scans: Vec<(u64, PathBuf)>,
+    pub(super) cover_scans: Vec<(u64, PathBuf)>,
+    pub(super) tree_scans: Vec<(u64, PathBuf)>,
     pub(super) outlines: Vec<(u64, PathBuf)>,
 }
 pub(super) struct FakeBackend(pub(super) Rc<RefCell<FakeIo>>);
@@ -45,6 +47,12 @@ impl BackgroundPort for FakeBackend {
     fn pick_folder(&mut self) {}
     fn scan_folder(&mut self, epoch: u64, path: PathBuf) {
         self.0.borrow_mut().scans.push((epoch, path));
+    }
+    fn scan_cover(&mut self, epoch: u64, path: PathBuf) {
+        self.0.borrow_mut().cover_scans.push((epoch, path));
+    }
+    fn scan_tree(&mut self, epoch: u64, path: PathBuf) {
+        self.0.borrow_mut().tree_scans.push((epoch, path));
     }
     fn read_frames(&mut self, generation: u64, path: PathBuf) {
         self.0.borrow_mut().outlines.push((generation, path));

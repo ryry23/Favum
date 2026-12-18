@@ -144,6 +144,25 @@ impl ViewerService {
             self.backend.scan_folder(self.tab.browser.epoch, folder);
         }
     }
+    /// Child names for an expanded tree node. A folder that already has contents is reused.
+    pub fn ensure_tree(&mut self, folder: PathBuf) {
+        if !self
+            .tab
+            .root
+            .as_ref()
+            .is_some_and(|root| contains(root, &folder))
+        {
+            return;
+        }
+        if self.tab.browser.contents.contains_key(&folder)
+            || self.tab.browser.branches.contains_key(&folder)
+        {
+            return;
+        }
+        if self.tab.browser.pending.insert(folder.clone()) {
+            self.backend.scan_tree(self.tab.browser.epoch, folder);
+        }
+    }
     pub(super) fn adopt(&mut self, event: BackgroundEvent) {
         match event {
             BackgroundEvent::Visited { id, result } if id == self.visit_id => {
@@ -154,6 +173,16 @@ impl ViewerService {
                 }
             }
             BackgroundEvent::Visited { id, result } => self.background_visit(id, result),
+            BackgroundEvent::Cover { epoch, path, image } => {
+                self.tab.browser.accept_cover(epoch, path, image);
+            }
+            BackgroundEvent::Tree {
+                epoch,
+                path,
+                folders,
+            } => {
+                self.tab.browser.accept_branch(epoch, path, folders);
+            }
             BackgroundEvent::Folder {
                 epoch,
                 path,
@@ -348,11 +377,105 @@ mod tests {
         s.poll();
         folder(&io, s.generation(), "r", 1);
         s.poll();
-        let before = io.borrow().scans.len();
+        let scans = io.borrow().scans.len();
         s.request_cover("r/a".into());
         s.request_cover("r/b".into());
-        assert_eq!(io.borrow().scans.len(), before + 1);
-        assert_eq!(io.borrow().scans.last().unwrap().1, PathBuf::from("r/a"));
+        assert_eq!(io.borrow().scans.len(), scans);
+        assert_eq!(io.borrow().cover_scans.len(), 1);
+        assert_eq!(io.borrow().cover_scans[0].1, PathBuf::from("r/a"));
+        let epoch = io.borrow().cover_scans[0].0;
+        io.borrow_mut().events.push(BackgroundEvent::Cover {
+            epoch,
+            path: "r/a".into(),
+            image: Some("r/a/2.png".into()),
+        });
+        s.poll();
+        assert!(s.contents(&PathBuf::from("r/a")).is_none());
+        assert_eq!(
+            s.cover_image(&PathBuf::from("r/a")),
+            Some(PathBuf::from("r/a/2.png"))
+        );
+        s.request_cover("r/a".into());
+        s.request_cover("r/b".into());
+        assert_eq!(io.borrow().cover_scans.len(), 2);
+        assert_eq!(io.borrow().cover_scans[1].1, PathBuf::from("r/b"));
+        let epoch = io.borrow().cover_scans[1].0;
+        io.borrow_mut().events.push(BackgroundEvent::Cover {
+            epoch,
+            path: "r/b".into(),
+            image: None,
+        });
+        s.poll();
+        assert_eq!(s.cover_image(&PathBuf::from("r/b")), None);
+        let covers = io.borrow().cover_scans.len();
+        s.request_cover("r/b".into());
+        assert_eq!(io.borrow().cover_scans.len(), covers);
+    }
+
+    #[test]
+    fn full_folder_contents_still_supply_the_cover_and_tree() {
+        use crate::domain::image::Image;
+        let (mut s, io, _) = setup();
+        s.execute(ViewerCommand::OpenRoot("r".into()));
+        s.poll();
+        let epoch = s.generation();
+        io.borrow_mut().events.push(BackgroundEvent::Folder {
+            epoch,
+            path: "r/a".into(),
+            contents: FolderContents {
+                folders: vec!["r/a/child".into()],
+                images: vec![Image {
+                    path: "r/a/z.png".into(),
+                }],
+                ..Default::default()
+            },
+        });
+        s.poll();
+        s.ensure_tree("r/a".into());
+        s.request_cover("r/a".into());
+        assert!(io.borrow().tree_scans.is_empty());
+        assert!(io.borrow().cover_scans.is_empty());
+        assert_eq!(
+            s.tree_folders(&PathBuf::from("r/a")),
+            vec![PathBuf::from("r/a/child")]
+        );
+        assert_eq!(
+            s.cover_image(&PathBuf::from("r/a")),
+            Some(PathBuf::from("r/a/z.png"))
+        );
+    }
+
+    #[test]
+    fn tree_expansion_keeps_folder_names_without_a_full_scan() {
+        let (mut s, io, _) = setup();
+        s.execute(ViewerCommand::OpenRoot("r".into()));
+        s.poll();
+        folder(&io, s.generation(), "r", 1);
+        s.poll();
+        let scans = io.borrow().scans.len();
+        s.ensure_tree("r/a".into());
+        s.request_cover("r/b".into());
+        s.ensure_tree("r/c".into());
+        assert_eq!(io.borrow().scans.len(), scans);
+        assert!(io.borrow().cover_scans.is_empty());
+        assert_eq!(io.borrow().tree_scans.len(), 2);
+        assert_eq!(io.borrow().tree_scans[0].1, PathBuf::from("r/a"));
+        assert_eq!(io.borrow().tree_scans[1].1, PathBuf::from("r/c"));
+        let epoch = io.borrow().tree_scans[0].0;
+        io.borrow_mut().events.push(BackgroundEvent::Tree {
+            epoch,
+            path: "r/a".into(),
+            folders: vec!["r/a/m".into(), "r/a/n".into()],
+        });
+        s.poll();
+        assert!(s.contents(&PathBuf::from("r/a")).is_none());
+        assert_eq!(
+            s.tree_folders(&PathBuf::from("r/a")),
+            vec![PathBuf::from("r/a/m"), PathBuf::from("r/a/n")]
+        );
+        let trees = io.borrow().tree_scans.len();
+        s.ensure_tree("r/a".into());
+        assert_eq!(io.borrow().tree_scans.len(), trees);
     }
 
     #[test]

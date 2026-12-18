@@ -7,7 +7,8 @@ const WAIT: Duration = Duration::from_secs(5);
 fn request(name: &str) -> ImageRequest {
     ImageRequest {
         path: name.into(),
-        edge: 3840,
+        width: 3840,
+        height: 3840,
         generation: 0,
         frame: None,
     }
@@ -42,6 +43,7 @@ impl Harness {
                 let _ = done_tx.send(());
             }),
             PixelOrder::Rgba,
+            2,
             move |r| {
                 started_tx.send(r.clone()).unwrap();
                 let (lock, released) = &*open;
@@ -209,7 +211,8 @@ fn replacing_pending_work_preserves_latest_priority_and_allows_retry() {
     h.release(&a);
     h.worker.poll();
     let resized = ImageRequest {
-        edge: 2048,
+        width: 2048,
+        height: 2048,
         generation: 1,
         ..a
     };
@@ -223,4 +226,55 @@ fn replacing_pending_work_preserves_latest_priority_and_allows_retry() {
     h.release(&resized);
     h.worker.poll();
     wait_until(|| h.worker.queue.0.lock().unwrap().in_flight.is_empty());
+}
+
+#[test]
+fn spread_headers_keep_source_order() {
+    use crate::domain::image::Image;
+    use std::sync::{
+        Arc,
+        atomic::{AtomicBool, AtomicU64, Ordering},
+    };
+    let base = std::env::temp_dir().join(format!("pixhive-headers-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&base);
+    std::fs::create_dir_all(&base).unwrap();
+    struct Temp(std::path::PathBuf);
+    impl Drop for Temp {
+        fn drop(&mut self) {
+            let _ = std::fs::remove_dir_all(&self.0);
+        }
+    }
+    let _cleanup = Temp(base.clone());
+    let sizes = [(3u32, 1u32), (1, 4), (2, 2)];
+    let images: Vec<_> = sizes
+        .into_iter()
+        .enumerate()
+        .map(|(index, (width, height))| {
+            let path = base.join(format!("{index}.png"));
+            image::RgbImage::from_pixel(width, height, image::Rgb([0, 0, 0]))
+                .save(&path)
+                .unwrap();
+            Image { path }
+        })
+        .collect();
+    let token = Arc::new(AtomicU64::new(7));
+    let stopped = Arc::new(AtomicBool::new(false));
+    assert!(
+        super::header_list(Vec::new(), 7, &token, &stopped)
+            .unwrap()
+            .is_empty()
+    );
+    let metadata = super::header_list(images.clone(), 7, &token, &stopped).unwrap();
+    assert_eq!(
+        metadata
+            .iter()
+            .map(|item| (item.width, item.height))
+            .collect::<Vec<_>>(),
+        sizes
+    );
+    stopped.store(true, Ordering::Relaxed);
+    assert!(super::header_list(images.clone(), 7, &token, &stopped).is_none());
+    stopped.store(false, Ordering::Relaxed);
+    token.store(8, Ordering::Relaxed);
+    assert!(super::header_list(images, 7, &token, &stopped).is_none());
 }

@@ -4,7 +4,7 @@ use crate::{
         loading::{DecodedImage, ImageRequest, ImageResult, PixelOrder},
         ports::{BackgroundEvent, BackgroundPort},
     },
-    domain::image::ImageList,
+    domain::image::{ImageList, ImageMetadata},
 };
 use std::{
     collections::{HashSet, VecDeque},
@@ -17,7 +17,12 @@ use std::{
     thread,
 };
 type Wake = Arc<dyn Fn() + Send + Sync>;
-const DECODERS: usize = 2;
+fn decoder_count() -> usize {
+    thread::available_parallelism()
+        .map(|count| count.get())
+        .unwrap_or(2)
+        .clamp(2, 4)
+}
 struct Queue {
     display: VecDeque<ImageRequest>,
     prefetch: VecDeque<ImageRequest>,
@@ -62,23 +67,30 @@ impl WorkerBackend {
     pub fn new(wake: Wake) -> Self {
         let scope = Arc::new(Mutex::new(PathBuf::new()));
         let current = scope.clone();
-        let mut backend = Self::with_loader(wake, PixelOrder::Bgra, move |request| {
-            let root = current.lock().unwrap().clone();
-            if !super::filesystem::valid(&root, &request.path) {
-                return Err("画像を開けません".into());
-            }
-            if let Some(frame) = request.frame {
-                super::document::decode_frame(&request.path, frame, request.edge)
-            } else {
-                super::imaging::decode(&request.path, request.edge)
-            }
-        });
+        let mut backend =
+            Self::with_loader(wake, PixelOrder::Bgra, decoder_count(), move |request| {
+                let root = current.lock().unwrap().clone();
+                if !super::filesystem::valid(&root, &request.path) {
+                    return Err("画像を開けません".into());
+                }
+                if let Some(frame) = request.frame {
+                    super::document::decode_frame(
+                        &request.path,
+                        frame,
+                        request.width,
+                        request.height,
+                    )
+                } else {
+                    super::imaging::decode(&request.path, request.width, request.height)
+                }
+            });
         backend.scope = scope;
         backend
     }
     fn with_loader(
         wake: Wake,
         order: PixelOrder,
+        workers: usize,
         load: impl Fn(&ImageRequest) -> Result<DecodedImage, String> + Send + Sync + 'static,
     ) -> Self {
         let queue = Arc::new((
@@ -98,7 +110,7 @@ impl WorkerBackend {
         let (display_tx, display_rx) = mpsc::sync_channel(2);
         let (prefetch_tx, prefetch_rx) = mpsc::sync_channel(2);
         let load = Arc::new(load);
-        for _ in 0..DECODERS {
+        for _ in 0..workers.max(1) {
             let queue = queue.clone();
             let wake = wake.clone();
             let token = generation.clone();
@@ -196,6 +208,24 @@ impl BackgroundPort for WorkerBackend {
             }
         });
     }
+    fn scan_cover(&mut self, epoch: u64, path: PathBuf) {
+        let root = self.scope.lock().unwrap().clone();
+        self.spawn(move || {
+            let image = super::filesystem::first_image(&root, &path);
+            BackgroundEvent::Cover { epoch, path, image }
+        });
+    }
+    fn scan_tree(&mut self, epoch: u64, path: PathBuf) {
+        let root = self.scope.lock().unwrap().clone();
+        self.spawn(move || {
+            let folders = super::filesystem::child_folders(&root, &path);
+            BackgroundEvent::Tree {
+                epoch,
+                path,
+                folders,
+            }
+        });
+    }
     fn read_frames(&mut self, generation: u64, path: PathBuf) {
         let root = self.scope.lock().unwrap().clone();
         let token = self.generation.clone();
@@ -223,23 +253,14 @@ impl BackgroundPort for WorkerBackend {
         });
     }
     fn read_metadata(&mut self, generation: u64, images: ImageList) {
-        let root = self.scope.lock().unwrap().clone();
         let token = self.generation.clone();
         let stopped = self.stopped.clone();
         let tx = self.tx.clone();
         let wake = self.wake.clone();
         thread::spawn(move || {
-            let mut metadata = Vec::with_capacity(images.len());
-            for image in images {
-                if stopped.load(Ordering::Relaxed) || token.load(Ordering::Relaxed) != generation {
-                    return;
-                }
-                metadata.push(if super::filesystem::valid(&root, &image.path) {
-                    super::imaging::metadata(&image.path)
-                } else {
-                    Default::default()
-                });
-            }
+            let Some(metadata) = header_list(images, generation, &token, &stopped) else {
+                return;
+            };
             let _ = tx.send(BackgroundEvent::Metadata {
                 generation,
                 images: metadata,
@@ -289,4 +310,39 @@ impl Drop for WorkerBackend {
         lock.lock().unwrap().closed = true;
         wake.notify_all();
     }
+}
+
+/// Folder scan already rejected links and checked the root, so each image skips canonicalize.
+/// The list stays in its original order. Two threads split it; either half aborting drops the result.
+fn header_list(
+    mut images: ImageList,
+    generation: u64,
+    token: &Arc<AtomicU64>,
+    stopped: &Arc<AtomicBool>,
+) -> Option<Vec<ImageMetadata>> {
+    let rest = images.split_off(images.len() / 2);
+    let token_rest = Arc::clone(token);
+    let stopped_rest = Arc::clone(stopped);
+    let rest = thread::spawn(move || read_headers(rest, generation, &token_rest, &stopped_rest));
+    let first = read_headers(images, generation, token, stopped);
+    let second = rest.join().ok().flatten();
+    let mut metadata = first?;
+    metadata.extend(second?);
+    Some(metadata)
+}
+
+fn read_headers(
+    images: ImageList,
+    generation: u64,
+    token: &AtomicU64,
+    stopped: &AtomicBool,
+) -> Option<Vec<ImageMetadata>> {
+    let mut metadata = Vec::with_capacity(images.len());
+    for image in images {
+        if stopped.load(Ordering::Relaxed) || token.load(Ordering::Relaxed) != generation {
+            return None;
+        }
+        metadata.push(super::imaging::metadata(&image.path));
+    }
+    Some(metadata)
 }

@@ -1,6 +1,9 @@
 mod raster;
 
-use crate::{application::loading::DecodedImage, domain::image::ImageMetadata};
+use crate::{
+    application::loading::{DecodedImage, fit_long_side},
+    domain::image::ImageMetadata,
+};
 use image::{DynamicImage, ImageDecoder, ImageFormat, ImageReader, metadata::Orientation};
 use std::{
     io::{BufRead, Cursor, Seek},
@@ -11,12 +14,16 @@ const MAX_ALLOC: u64 = 256 * 1024 * 1024;
 const MAX_SIDE: u32 = 32768;
 
 pub(super) fn supported(path: &Path) -> bool {
-    path.extension().and_then(|s| s.to_str()).is_some_and(|s| {
-        matches!(
-            s.to_ascii_lowercase().as_str(),
-            "jpg" | "jpeg" | "png" | "webp" | "bmp"
-        )
-    })
+    extension_is(path, &["jpg", "jpeg", "png", "webp", "bmp"])
+}
+fn extension_is(path: &Path, candidates: &[&str]) -> bool {
+    path.extension()
+        .and_then(|ext| ext.to_str())
+        .is_some_and(|ext| {
+            candidates
+                .iter()
+                .any(|candidate| candidate.eq_ignore_ascii_case(ext))
+        })
 }
 pub(super) fn metadata(path: &Path) -> ImageMetadata {
     let result = (|| -> Result<ImageMetadata, Box<dyn std::error::Error>> {
@@ -33,7 +40,9 @@ pub(super) fn metadata(path: &Path) -> ImageMetadata {
     })();
     result.unwrap_or_default()
 }
-pub(super) fn decode(path: &Path, edge: u32) -> Result<DecodedImage, String> {
+pub(super) fn decode(path: &Path, frame_w: u32, frame_h: u32) -> Result<DecodedImage, String> {
+    let size = metadata(path);
+    let edge = fit_long_side(size.width, size.height, frame_w, frame_h);
     let result = (|| -> Result<DecodedImage, Box<dyn std::error::Error>> {
         let reader = ImageReader::open(path)?;
         let format = reader.format();
@@ -61,7 +70,32 @@ pub(super) fn decode(path: &Path, edge: u32) -> Result<DecodedImage, String> {
     })();
     result.map_err(|e| e.to_string())
 }
-pub(super) fn decode_bytes(bytes: &[u8], edge: u32) -> Result<DecodedImage, String> {
+fn bytes_edge(bytes: &[u8], frame_w: u32, frame_h: u32) -> u32 {
+    let size = (|| -> Result<(u32, u32), Box<dyn std::error::Error>> {
+        let mut decoder = ImageReader::new(Cursor::new(bytes))
+            .with_guessed_format()?
+            .into_decoder()?;
+        let (mut width, mut height) = decoder.dimensions();
+        if matches!(
+            decoder.orientation()?,
+            Orientation::Rotate90
+                | Orientation::Rotate270
+                | Orientation::Rotate90FlipH
+                | Orientation::Rotate270FlipH
+        ) {
+            std::mem::swap(&mut width, &mut height);
+        }
+        Ok((width, height))
+    })()
+    .unwrap_or((0, 0));
+    fit_long_side(size.0, size.1, frame_w, frame_h)
+}
+pub(super) fn decode_bytes(
+    bytes: &[u8],
+    frame_w: u32,
+    frame_h: u32,
+) -> Result<DecodedImage, String> {
+    let edge = bytes_edge(bytes, frame_w, frame_h);
     let result = (|| -> Result<DecodedImage, Box<dyn std::error::Error>> {
         let format = image::guess_format(bytes).ok();
         if matches!(format, Some(ImageFormat::Png))
@@ -225,11 +259,12 @@ mod tests {
     fn dimensions_thumbnail_and_corruption() {
         let path = temp("decoder.png");
         image::RgbaImage::new(800, 400).save(&path).unwrap();
-        assert_eq!(decode(&path, 160).unwrap().size, [160, 80]);
-        assert_eq!(decode(&path, 2048).unwrap().size, [800, 400]);
+        assert_eq!(decode(&path, 160, 160).unwrap().size, [160, 80]);
+        assert_eq!(decode(&path, 2048, 2048).unwrap().size, [800, 400]);
+        assert_eq!(decode(&path, 4096, 1024).unwrap().size, [800, 400]);
         assert!(!metadata(&path).is_portrait());
         std::fs::write(&path, b"broken").unwrap();
-        assert!(decode(&path, 160).is_err());
+        assert!(decode(&path, 160, 160).is_err());
         std::fs::remove_file(path).unwrap();
     }
     #[test]
@@ -249,11 +284,11 @@ mod tests {
 
         let path = temp("decoder.jpg");
         std::fs::write(&path, &rotated).unwrap();
-        assert_eq!(decode(&path, 256).unwrap().size, [128, 256]);
+        assert_eq!(decode(&path, 256, 256).unwrap().size, [128, 256]);
         assert!(metadata(&path).is_portrait());
-        assert_eq!(decode(&path, 1024).unwrap().size, [512, 1024]);
+        assert_eq!(decode(&path, 1024, 1024).unwrap().size, [512, 1024]);
         std::fs::write(&path, b"\xFF\xD8broken").unwrap();
-        assert!(decode(&path, 256).is_err());
+        assert!(decode(&path, 256, 256).is_err());
         std::fs::remove_file(path).unwrap();
     }
     #[test]
@@ -261,7 +296,7 @@ mod tests {
         let bytes = jpeg(1600, 1200, false);
         let path = temp("compare.jpg");
         std::fs::write(&path, &bytes).unwrap();
-        let fast = decode(&path, 256).unwrap();
+        let fast = decode(&path, 256, 256).unwrap();
         let slow = full(
             ImageReader::with_format(Cursor::new(bytes), ImageFormat::Jpeg),
             256,
@@ -321,8 +356,8 @@ mod tests {
         assert!(raw > 256 * 1024 * 1024);
         let path = temp("huge.jpg");
         std::fs::write(&path, flat_gray_jpeg(16384, 16385)).unwrap();
-        let thumb = decode(&path, 256).unwrap();
-        let view = decode(&path, 4096).unwrap();
+        let thumb = decode(&path, 256, 256).unwrap();
+        let view = decode(&path, 4096, 4096).unwrap();
         std::fs::remove_file(path).unwrap();
         assert_eq!(thumb.size.into_iter().max(), Some(256));
         assert_eq!(view.size.into_iter().max(), Some(4096));
@@ -333,5 +368,16 @@ mod tests {
                 .chunks(4)
                 .all(|pixel| pixel == [128, 128, 128, 255])
         );
+    }
+    #[test]
+    fn frame_picks_the_long_side_that_fits() {
+        let wide = temp("wide.jpg");
+        std::fs::write(&wide, jpeg(2000, 1000, false)).unwrap();
+        assert_eq!(decode(&wide, 2048, 256).unwrap().size, [512, 256]);
+        let tall = temp("tall.jpg");
+        std::fs::write(&tall, jpeg(1000, 2000, false)).unwrap();
+        assert_eq!(decode(&tall, 2048, 256).unwrap().size, [128, 256]);
+        std::fs::remove_file(wide).unwrap();
+        std::fs::remove_file(tall).unwrap();
     }
 }

@@ -21,6 +21,18 @@ pub(crate) enum BackgroundEvent {
         path: PathBuf,
         contents: FolderContents,
     },
+    /// Natural-order first image of a child folder. Absent when that folder has no image.
+    Cover {
+        epoch: u64,
+        path: PathBuf,
+        image: Option<PathBuf>,
+    },
+    /// Child folder names for the tree. Image and document lists stay out of this result.
+    Tree {
+        epoch: u64,
+        path: PathBuf,
+        folders: Vec<PathBuf>,
+    },
     Metadata {
         generation: u64,
         images: Vec<ImageMetadata>,
@@ -39,6 +51,8 @@ pub(crate) trait BackgroundPort {
     fn open_in_explorer(&mut self, path: PathBuf);
     fn pick_folder(&mut self);
     fn scan_folder(&mut self, epoch: u64, path: PathBuf);
+    fn scan_cover(&mut self, epoch: u64, path: PathBuf);
+    fn scan_tree(&mut self, epoch: u64, path: PathBuf);
     fn read_metadata(&mut self, generation: u64, images: ImageList);
     fn read_frames(&mut self, generation: u64, path: PathBuf);
     fn set_generation(&mut self, generation: u64);

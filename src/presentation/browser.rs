@@ -154,11 +154,9 @@ impl Viewer {
             .into_any_element(),
         );
         if open {
-            self.service.ensure_folder(path.clone());
-            if let Some(c) = self.service.contents(&path) {
-                for child in &c.folders {
-                    self.tree(child.clone(), depth + 1, rows, cx);
-                }
+            self.service.ensure_tree(path.clone());
+            for child in self.service.tree_folders(&path) {
+                self.tree(child, depth + 1, rows, cx);
             }
         }
     }
@@ -195,11 +193,8 @@ impl Viewer {
             for (i, path) in opened.iter().enumerate() {
                 rows.push(self.opened_row(i, path.clone(), cx).into_any_element());
                 let children = if self.service.tree_open() == Some(path) {
-                    self.service.ensure_folder(path.clone());
-                    self.service
-                        .contents(path)
-                        .map(|contents| contents.folders.clone())
-                        .unwrap_or_default()
+                    self.service.ensure_tree(path.clone());
+                    self.service.tree_folders(path)
                 } else {
                     Vec::new()
                 };
@@ -327,10 +322,10 @@ impl Viewer {
                         .unwrap_or(folder.as_os_str())
                         .to_string_lossy()
                         .into_owned();
-                    let cover = self
-                        .service
-                        .cover_image(&folder)
-                        .map(|path| self.image_cache.resolve(&self.service.request(path, 256)));
+                    let cover = self.service.cover_image(&folder).map(|path| {
+                        self.image_cache
+                            .resolve(&self.service.request(path, 256, 256))
+                    });
                     if cover.is_none() {
                         self.service.request_cover(folder);
                     }
@@ -450,9 +445,11 @@ impl Viewer {
                 let Some(index) = c.image_index(i) else {
                     continue;
                 };
-                let r = self
-                    .image_cache
-                    .resolve(&self.service.request(c.images[index].path.clone(), 256));
+                let r = self.image_cache.resolve(&self.service.request(
+                    c.images[index].path.clone(),
+                    256,
+                    256,
+                ));
                 if let Some(image) = self.image_cache.get(&r) {
                     let edge = (width - 14.).clamp(1., 158.);
                     let rect =

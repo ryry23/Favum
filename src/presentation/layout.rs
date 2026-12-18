@@ -25,6 +25,11 @@ pub(super) fn placed(width: f32, height: f32, ratios: &[f32], to_right: bool) ->
     out.reverse();
     out
 }
+/// Display size in pixels, rounded up to a 256px step and clamped to 256..=4096.
+pub(super) fn view_bound(logical_px: f32, scale: f32) -> u32 {
+    let px = (logical_px.max(0.0) * scale.max(0.0)).ceil() as u32;
+    px.max(1).div_ceil(256).saturating_mul(256).clamp(256, 4096)
+}
 
 #[cfg(test)]
 mod tests {
@@ -50,5 +55,14 @@ mod tests {
         assert!((ltr[0][2] - rtl[0][2]).abs() < 0.001);
         assert!((ltr[1][2] - rtl[1][2]).abs() < 0.001);
         assert!((ltr[0][0] - (1100. - (ltr[1][0] + ltr[1][2]))).abs() < 0.001);
+    }
+    #[test]
+    fn view_bound_rounds_each_side_up_to_256() {
+        assert_eq!(view_bound(100.0, 1.0), 256);
+        assert_eq!(view_bound(1080.0, 1.0), 1280);
+        assert_eq!(view_bound(1920.0, 1.0), 2048);
+        assert_eq!(view_bound(3840.0, 1.0), 3840);
+        assert_eq!(view_bound(4000.0, 1.0), 4096);
+        assert_eq!(view_bound(100.0, 2.0), 256);
     }
 }

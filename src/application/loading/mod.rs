@@ -1,12 +1,38 @@
 use std::{collections::HashSet, path::PathBuf};
 
-pub(crate) fn max_rgba_bytes(edge: u32) -> u64 {
-    u64::from(edge).pow(2).saturating_mul(4)
+pub(crate) fn max_rgba_bytes(width: u32, height: u32) -> u64 {
+    u64::from(width)
+        .saturating_mul(u64::from(height))
+        .saturating_mul(4)
+}
+/// Long side after fitting `width`×`height` inside the frame. A file that already fits is not enlarged.
+pub(crate) fn fit_long_side(width: u32, height: u32, frame_w: u32, frame_h: u32) -> u32 {
+    if width == 0 || height == 0 {
+        return frame_w.max(frame_h).max(1);
+    }
+    if width <= frame_w && height <= frame_h {
+        return width.max(height).max(1);
+    }
+    frame_long_side(width, height, frame_w, frame_h)
+}
+/// Long side a large image of this aspect would occupy in the frame.
+pub(crate) fn frame_long_side(width: u32, height: u32, frame_w: u32, frame_h: u32) -> u32 {
+    if width == 0 || height == 0 {
+        return 1;
+    }
+    if u64::from(width) * u64::from(frame_h) >= u64::from(height) * u64::from(frame_w) {
+        let fitted_h = (u64::from(height) * u64::from(frame_w) / u64::from(width)).max(1) as u32;
+        frame_w.max(fitted_h)
+    } else {
+        let fitted_w = (u64::from(width) * u64::from(frame_h) / u64::from(height)).max(1) as u32;
+        fitted_w.max(frame_h)
+    }
 }
 #[derive(Clone, Debug, PartialEq, Eq, Hash)]
 pub(crate) struct ImageRequest {
     pub path: PathBuf,
-    pub edge: u32,
+    pub width: u32,
+    pub height: u32,
     pub generation: u64,
     /// Set while decoding one frame of an EPUB or PDF. Ordinary files leave this empty.
     pub frame: Option<u32>,
@@ -58,10 +84,11 @@ impl LoadingCoordinator {
         self.generation += 1;
         self.wanted.clear();
     }
-    pub fn request(&self, path: PathBuf, edge: u32) -> ImageRequest {
+    pub fn request(&self, path: PathBuf, width: u32, height: u32) -> ImageRequest {
         ImageRequest {
             path,
-            edge,
+            width,
+            height,
             generation: self.generation,
             frame: None,
         }
@@ -79,7 +106,7 @@ mod tests {
     #[test]
     fn stale_folder_and_offscreen_results_are_rejected() {
         let mut c = LoadingCoordinator::default();
-        let first = c.request("a.png".into(), 256);
+        let first = c.request("a.png".into(), 256, 256);
         c.replace(std::slice::from_ref(&first));
         assert!(c.accepts(&first));
         c.replace(&[]);
@@ -95,5 +122,13 @@ mod tests {
         assert_eq!(image.rgba, vec![20, 0, 255, 128]);
         let again = image.in_order(PixelOrder::Bgra);
         assert_eq!(again.rgba, vec![20, 0, 255, 128]);
+    }
+    #[test]
+    fn fit_long_side_follows_the_shorter_frame_axis() {
+        assert_eq!(fit_long_side(3000, 4000, 2048, 1280), 1280);
+        assert_eq!(fit_long_side(4000, 2000, 2048, 1280), 2048);
+        assert_eq!(fit_long_side(100, 50, 2048, 1280), 100);
+        assert_eq!(fit_long_side(800, 400, 256, 256), 256);
+        assert_eq!(fit_long_side(0, 0, 2048, 1280), 2048);
     }
 }

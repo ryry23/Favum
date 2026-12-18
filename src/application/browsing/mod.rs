@@ -60,18 +60,37 @@ pub(crate) struct BrowserState {
     pub selection: Option<usize>,
     pub epoch: u64,
     pub contents: HashMap<PathBuf, Arc<FolderContents>>,
+    /// First image path found for a child folder that has not been fully scanned.
+    pub covers: HashMap<PathBuf, Option<PathBuf>>,
+    /// Child folder names for a tree node that has not been fully scanned.
+    pub branches: HashMap<PathBuf, Vec<PathBuf>>,
     pub pending: HashSet<PathBuf>,
 }
 impl BrowserState {
     pub fn reset(&mut self) {
         self.epoch += 1;
         self.contents.clear();
+        self.covers.clear();
+        self.branches.clear();
         self.pending.clear();
     }
     pub fn accept(&mut self, epoch: u64, folder: PathBuf, contents: FolderContents) {
         if epoch == self.epoch {
             self.pending.remove(&folder);
+            self.branches.remove(&folder);
             self.contents.insert(folder, Arc::new(contents));
+        }
+    }
+    pub fn accept_cover(&mut self, epoch: u64, folder: PathBuf, image: Option<PathBuf>) {
+        if epoch == self.epoch {
+            self.pending.remove(&folder);
+            self.covers.insert(folder, image);
+        }
+    }
+    pub fn accept_branch(&mut self, epoch: u64, folder: PathBuf, folders: Vec<PathBuf>) {
+        if epoch == self.epoch {
+            self.pending.remove(&folder);
+            self.branches.insert(folder, folders);
         }
     }
 }

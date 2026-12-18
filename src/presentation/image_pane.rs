@@ -15,9 +15,8 @@ impl Viewer {
         width: f32,
         height: f32,
     ) -> Stateful<Div> {
-        let edge = (((width.max(height) * window.scale_factor()).ceil() as u32).div_ceil(256)
-            * 256)
-            .clamp(256, 4096);
+        let frame_w = layout::view_bound(width, window.scale_factor());
+        let frame_h = layout::view_bound(height, window.scale_factor());
         let state = self.service.state();
         let count = self.service.view_count();
         let request_at = |index: usize| {
@@ -27,12 +26,14 @@ impl Viewer {
                         contents
                             .images
                             .get(index)
-                            .map(|image| self.service.request(image.path.clone(), edge))
+                            .map(|image| self.service.request(image.path.clone(), frame_w, frame_h))
                     })
                 },
                 |path| {
-                    (index < count)
-                        .then(|| self.service.request_frame(path.clone(), index as u32, edge))
+                    (index < count).then(|| {
+                        self.service
+                            .request_frame(path.clone(), index as u32, frame_w, frame_h)
+                    })
                 },
             )
         };

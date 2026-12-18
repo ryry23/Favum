@@ -1,4 +1,7 @@
-use crate::{application::loading::DecodedImage, domain::image::ImageMetadata};
+use crate::{
+    application::loading::{DecodedImage, frame_long_side},
+    domain::image::ImageMetadata,
+};
 use hayro::{
     PixmapSettings, RenderCache, RenderSettings, hayro_interpret::InterpreterSettings,
     hayro_syntax::Pdf, render, vello_cpu::color::palette::css::WHITE,
@@ -21,13 +24,24 @@ pub(super) fn outline(path: &Path) -> Result<Vec<ImageMetadata>, String> {
     Ok(sizes)
 }
 
-pub(super) fn decode_frame(path: &Path, frame: u32, edge: u32) -> Result<DecodedImage, String> {
+pub(super) fn decode_frame(
+    path: &Path,
+    frame: u32,
+    frame_w: u32,
+    frame_h: u32,
+) -> Result<DecodedImage, String> {
     let pdf = open(path)?;
     let page = pdf
         .pages()
         .get(frame as usize)
         .ok_or("このファイルには画像がありません")?;
     let (width, height) = page.render_dimensions();
+    let edge = frame_long_side(
+        width.max(1.0).round() as u32,
+        height.max(1.0).round() as u32,
+        frame_w,
+        frame_h,
+    );
     let scale = page_scale(width, height, render_edge(edge));
     let cache = RenderCache::new();
     let pixmap = render(
@@ -170,10 +184,10 @@ mod tests {
         let sizes = outline(&path).unwrap();
         assert_eq!(sizes.len(), 1);
         assert!(sizes[0].is_portrait());
-        let small = decode_frame(&path, 0, 100).unwrap();
+        let small = decode_frame(&path, 0, 100, 100).unwrap();
         assert!(small.size[1] >= small.size[0]);
         assert!(small.size.into_iter().max().unwrap() <= 100);
-        let sharp = decode_frame(&path, 0, 400).unwrap();
+        let sharp = decode_frame(&path, 0, 400, 400).unwrap();
         let long = sharp.size.into_iter().max().unwrap();
         assert!(long > 200);
         assert!(long <= 400);
