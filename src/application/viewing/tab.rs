@@ -15,6 +15,8 @@ pub(super) struct TabState {
     pub nav: Navigation,
     pub browser: BrowserState,
     pub viewer: ViewerState,
+    pub document: Option<PathBuf>,
+    pub frames: usize,
     pub expanded: HashSet<PathBuf>,
     pub collapse_on_arrival: bool,
 }
@@ -62,6 +64,11 @@ impl TabState {
         self.browser.contents.get(self.folder()?)
     }
     pub(super) fn image(&self) -> Option<&PathBuf> {
+        if self.viewer.viewing
+            && let Some(path) = &self.document
+        {
+            return Some(path);
+        }
         Some(&self.current()?.images.get(self.viewer.selected?)?.path)
     }
     pub(super) fn record_image(&mut self) {
@@ -79,7 +86,7 @@ impl TabState {
         let Some(image) = c.images.get(index) else {
             return;
         };
-        self.browser.selection = Some(c.folders.len() + index);
+        self.browser.selection = c.image_item(index);
         self.nav
             .history
             .remember(Some(image.path.clone()), self.nav.offset);
@@ -87,6 +94,29 @@ impl TabState {
         self.viewer = ViewerState {
             viewing: true,
             selected: Some(index),
+            ..Default::default()
+        };
+        self.record_image();
+    }
+    pub(super) fn show_document(&mut self, path: PathBuf, from_list: bool) {
+        let Some(folder) = self.folder().cloned() else {
+            return;
+        };
+        let Some(contents) = self.current().cloned() else {
+            return;
+        };
+        if from_list {
+            self.browser.selection = contents.index_of(&path);
+            self.nav
+                .history
+                .remember(Some(path.clone()), self.nav.offset);
+            self.nav.history.commit(folder, None);
+        }
+        self.document = Some(path);
+        self.frames = 0;
+        self.viewer = ViewerState {
+            viewing: true,
+            selected: Some(0),
             ..Default::default()
         };
         self.record_image();

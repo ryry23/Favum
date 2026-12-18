@@ -1,3 +1,5 @@
+mod raster;
+
 use crate::{application::loading::DecodedImage, domain::image::ImageMetadata};
 use image::{DynamicImage, ImageDecoder, ImageFormat, ImageReader, metadata::Orientation};
 use std::{
@@ -34,17 +36,61 @@ pub(super) fn metadata(path: &Path) -> ImageMetadata {
 pub(super) fn decode(path: &Path, edge: u32) -> Result<DecodedImage, String> {
     let result = (|| -> Result<DecodedImage, Box<dyn std::error::Error>> {
         let reader = ImageReader::open(path)?;
-        if reader.format() != Some(ImageFormat::Jpeg) {
+        let format = reader.format();
+        if matches!(format, Some(ImageFormat::Png | ImageFormat::Bmp))
+            && let Some(scaled) = raster::downscale_file(path, format.unwrap(), edge)?
+        {
+            return Ok(scaled);
+        }
+        if format != Some(ImageFormat::Jpeg) {
             return full(reader, edge);
         }
         let bytes = std::fs::read(path)?;
         match scaled_jpeg(&bytes, edge) {
-            Some(img) => Ok(fit(img, edge)),
-            None => full(
+            ScaledJpeg::Ready(img) => Ok(fit(img, edge)),
+            ScaledJpeg::Full => full(
                 ImageReader::with_format(Cursor::new(bytes), ImageFormat::Jpeg),
                 edge,
             ),
+            // The original raster does not fit, and this request cannot scale it down.
+            ScaledJpeg::Limited => Err(std::io::Error::other(
+                "size of decoded image exceeds maximum allowed size",
+            )
+            .into()),
         }
+    })();
+    result.map_err(|e| e.to_string())
+}
+pub(super) fn decode_bytes(bytes: &[u8], edge: u32) -> Result<DecodedImage, String> {
+    let result = (|| -> Result<DecodedImage, Box<dyn std::error::Error>> {
+        let format = image::guess_format(bytes).ok();
+        if matches!(format, Some(ImageFormat::Png))
+            && let Some(scaled) = raster::downscale_png_read(Cursor::new(bytes), edge)?
+        {
+            return Ok(scaled);
+        }
+        if matches!(format, Some(ImageFormat::Bmp))
+            && let Some(scaled) = raster::downscale_bmp_read(Cursor::new(bytes), edge)?
+        {
+            return Ok(scaled);
+        }
+        if format == Some(ImageFormat::Jpeg) {
+            return match scaled_jpeg(bytes, edge) {
+                ScaledJpeg::Ready(img) => Ok(fit(img, edge)),
+                ScaledJpeg::Full => full(
+                    ImageReader::with_format(Cursor::new(bytes), ImageFormat::Jpeg),
+                    edge,
+                ),
+                ScaledJpeg::Limited => Err(std::io::Error::other(
+                    "size of decoded image exceeds maximum allowed size",
+                )
+                .into()),
+            };
+        }
+        full(
+            ImageReader::new(Cursor::new(bytes)).with_guessed_format()?,
+            edge,
+        )
     })();
     result.map_err(|e| e.to_string())
 }
@@ -65,54 +111,86 @@ fn full<R: BufRead + Seek>(
 }
 fn fit(img: DynamicImage, edge: u32) -> DecodedImage {
     // The view scales up at draw time, so a smaller file stays at its own size.
-    let (width, height) = (img.width(), img.height());
-    let fitted = if width.max(height) > edge {
-        img.thumbnail(edge, edge)
-    } else {
-        img
-    };
-    let rgba = fitted.to_rgba8();
-    DecodedImage {
-        size: [rgba.width() as usize, rgba.height() as usize],
-        rgba: rgba.into_raw(),
-    }
+    raster::shrink(img.into_rgba8(), edge)
+}
+enum ScaledJpeg {
+    Ready(DynamicImage),
+    /// The full decoder owns the limits and error text for this file.
+    Full,
+    /// The original or the scaled buffer exceeds the allocation cap.
+    Limited,
+}
+fn exceeds_alloc(width: u32, height: u32, channels: u64) -> bool {
+    u64::from(width)
+        .checked_mul(u64::from(height))
+        .and_then(|pixels| pixels.checked_mul(channels))
+        .is_none_or(|bytes| bytes > MAX_ALLOC)
 }
 /// Decodes a JPEG at the smallest DCT scale whose long side still covers
-/// `edge`. `None` leaves the file to the full decoder, which owns the limits
-/// and error messages for anything this path does not handle.
-fn scaled_jpeg(bytes: &[u8], edge: u32) -> Option<DynamicImage> {
+/// `edge`. The allocation cap is the scaled buffer, not the original raster.
+/// An 8-bit gray or RGB file whose original raster exceeds the cap does not
+/// fall back to the full decoder.
+fn scaled_jpeg(bytes: &[u8], edge: u32) -> ScaledJpeg {
     use jpeg_decoder::PixelFormat;
     let mut decoder = jpeg_decoder::Decoder::new(bytes);
-    decoder.read_info().ok()?;
-    let info = decoder.info()?;
+    if decoder.read_info().is_err() {
+        return ScaledJpeg::Full;
+    }
+    let Some(info) = decoder.info() else {
+        return ScaledJpeg::Full;
+    };
     let (width, height) = (u32::from(info.width), u32::from(info.height));
     let channels = match info.pixel_format {
         PixelFormat::L8 => 1,
         PixelFormat::RGB24 => 3,
-        _ => return None,
+        _ => return ScaledJpeg::Full,
     };
-    if width.max(height) < edge.saturating_mul(2)
-        || width > MAX_SIDE
-        || height > MAX_SIDE
-        || u64::from(width) * u64::from(height) * channels > MAX_ALLOC
-    {
-        return None;
+    if width > MAX_SIDE || height > MAX_SIDE {
+        return ScaledJpeg::Full;
     }
-    let request = u16::try_from(edge).ok()?;
-    let (width, height) = decoder.scale(request, request).ok()?;
+    let raw_over = exceeds_alloc(width, height, channels);
+    let fallback = |over| {
+        if over {
+            ScaledJpeg::Limited
+        } else {
+            ScaledJpeg::Full
+        }
+    };
+    if width.max(height) < edge.saturating_mul(2) {
+        return fallback(raw_over);
+    }
+    let Ok(request) = u16::try_from(edge) else {
+        return fallback(raw_over);
+    };
+    let Ok((scaled_w, scaled_h)) = decoder.scale(request, request) else {
+        return fallback(raw_over);
+    };
+    let (scaled_w, scaled_h) = (u32::from(scaled_w), u32::from(scaled_h));
+    if exceeds_alloc(scaled_w, scaled_h, channels) {
+        return ScaledJpeg::Limited;
+    }
     decoder.set_max_decoding_buffer_size(MAX_ALLOC as usize);
-    let pixels = decoder.decode().ok()?;
-    let (width, height) = (u32::from(width), u32::from(height));
+    let Ok(pixels) = decoder.decode() else {
+        return fallback(raw_over);
+    };
     let mut img = match info.pixel_format {
         PixelFormat::RGB24 => {
-            DynamicImage::ImageRgb8(image::RgbImage::from_raw(width, height, pixels)?)
+            let Some(image) = image::RgbImage::from_raw(scaled_w, scaled_h, pixels) else {
+                return fallback(raw_over);
+            };
+            DynamicImage::ImageRgb8(image)
         }
-        _ => DynamicImage::ImageLuma8(image::GrayImage::from_raw(width, height, pixels)?),
+        _ => {
+            let Some(image) = image::GrayImage::from_raw(scaled_w, scaled_h, pixels) else {
+                return fallback(raw_over);
+            };
+            DynamicImage::ImageLuma8(image)
+        }
     };
     if let Some(orientation) = decoder.exif_data().and_then(Orientation::from_exif_chunk) {
         img.apply_orientation(orientation);
     }
-    Some(img)
+    ScaledJpeg::Ready(img)
 }
 #[cfg(test)]
 mod tests {
@@ -157,12 +235,16 @@ mod tests {
     #[test]
     fn scaled_jpeg_covers_edge_and_keeps_orientation() {
         let bytes = jpeg(2000, 1000, false);
-        let scaled = scaled_jpeg(&bytes, 256).unwrap();
+        let ScaledJpeg::Ready(scaled) = scaled_jpeg(&bytes, 256) else {
+            panic!("expected a scaled jpeg");
+        };
         assert_eq!((scaled.width(), scaled.height()), (500, 250));
-        assert!(scaled_jpeg(&bytes, 1024).is_none());
+        assert!(matches!(scaled_jpeg(&bytes, 1024), ScaledJpeg::Full));
 
         let rotated = jpeg(2000, 1000, true);
-        let scaled = scaled_jpeg(&rotated, 256).unwrap();
+        let ScaledJpeg::Ready(scaled) = scaled_jpeg(&rotated, 256) else {
+            panic!("expected a scaled jpeg");
+        };
         assert_eq!((scaled.width(), scaled.height()), (250, 500));
 
         let path = temp("decoder.jpg");
@@ -195,5 +277,61 @@ mod tests {
             .sum::<u64>()
             / fast.rgba.len() as u64;
         assert!(diff <= 4, "mean channel difference {diff}");
+    }
+    /// Flat gray whose raw raster exceeds 256MiB. Every block is DC 0, so the
+    /// file stays a few megabytes and the scaled buffer is the only allocation.
+    fn flat_gray_jpeg(width: u16, height: u16) -> Vec<u8> {
+        let mut file = Vec::new();
+        image::GrayImage::from_pixel(8, 8, image::Luma([128]))
+            .write_to(&mut Cursor::new(&mut file), ImageFormat::Jpeg)
+            .unwrap();
+        let sof = file
+            .windows(2)
+            .position(|marker| marker == [0xFF, 0xC0])
+            .unwrap();
+        file[sof + 5..sof + 7].copy_from_slice(&height.to_be_bytes());
+        file[sof + 7..sof + 9].copy_from_slice(&width.to_be_bytes());
+        let sos = file
+            .windows(2)
+            .position(|marker| marker == [0xFF, 0xDA])
+            .unwrap();
+        let sos_len = u16::from_be_bytes([file[sos + 2], file[sos + 3]]) as usize;
+        file.truncate(sos + 2 + sos_len);
+        let blocks = width.div_ceil(8) as usize * height.div_ceil(8) as usize;
+        let mut acc = 0u32;
+        let mut bits = 0;
+        for _ in 0..blocks {
+            // Standard luminance tables: DC category 0 is `00`, EOB is `1010`.
+            acc = (acc << 6) | 0b001010;
+            bits += 6;
+            if bits >= 8 {
+                bits -= 8;
+                file.push(((acc >> bits) & 0xFF) as u8);
+            }
+        }
+        if bits > 0 {
+            file.push(((acc << (8 - bits)) | ((1u32 << (8 - bits)) - 1)) as u8);
+        }
+        file.extend_from_slice(&[0xFF, 0xD9]);
+        file
+    }
+    #[test]
+    fn oversized_jpeg_uses_the_scaled_buffer() {
+        let raw = 16384u64 * 16385;
+        assert!(raw > 256 * 1024 * 1024);
+        let path = temp("huge.jpg");
+        std::fs::write(&path, flat_gray_jpeg(16384, 16385)).unwrap();
+        let thumb = decode(&path, 256).unwrap();
+        let view = decode(&path, 4096).unwrap();
+        std::fs::remove_file(path).unwrap();
+        assert_eq!(thumb.size.into_iter().max(), Some(256));
+        assert_eq!(view.size.into_iter().max(), Some(4096));
+        assert!(thumb.rgba.len() as u64 * 8 < raw);
+        assert!(view.rgba.len() as u64 <= 256 * 1024 * 1024);
+        assert!(
+            view.rgba
+                .chunks(4)
+                .all(|pixel| pixel == [128, 128, 128, 255])
+        );
     }
 }

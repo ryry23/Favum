@@ -1,7 +1,7 @@
 use crate::application::navigation::Destination;
 use crate::{
     application::{
-        loading::{DecodedImage, ImageRequest, ImageResult},
+        loading::{DecodedImage, ImageRequest, ImageResult, PixelOrder},
         ports::{BackgroundEvent, BackgroundPort},
     },
     domain::image::ImageList,
@@ -62,18 +62,23 @@ impl WorkerBackend {
     pub fn new(wake: Wake) -> Self {
         let scope = Arc::new(Mutex::new(PathBuf::new()));
         let current = scope.clone();
-        let mut backend = Self::with_loader(wake, move |request| {
+        let mut backend = Self::with_loader(wake, PixelOrder::Bgra, move |request| {
             let root = current.lock().unwrap().clone();
             if !super::filesystem::valid(&root, &request.path) {
                 return Err("画像を開けません".into());
             }
-            super::imaging::decode(&request.path, request.edge)
+            if let Some(frame) = request.frame {
+                super::document::decode_frame(&request.path, frame, request.edge)
+            } else {
+                super::imaging::decode(&request.path, request.edge)
+            }
         });
         backend.scope = scope;
         backend
     }
     fn with_loader(
         wake: Wake,
+        order: PixelOrder,
         load: impl Fn(&ImageRequest) -> Result<DecodedImage, String> + Send + Sync + 'static,
     ) -> Self {
         let queue = Arc::new((
@@ -116,7 +121,7 @@ impl WorkerBackend {
                         }
                     };
                     let result = (request.generation == token.load(Ordering::Relaxed))
-                        .then(|| load(&request));
+                        .then(|| load(&request).map(|image| image.in_order(order)));
                     if ahead || result.is_none() {
                         let mut q = queue.0.lock().unwrap();
                         q.prefetching &= !ahead;
@@ -189,6 +194,32 @@ impl BackgroundPort for WorkerBackend {
                 path,
                 contents,
             }
+        });
+    }
+    fn read_frames(&mut self, generation: u64, path: PathBuf) {
+        let root = self.scope.lock().unwrap().clone();
+        let token = self.generation.clone();
+        let stopped = self.stopped.clone();
+        let tx = self.tx.clone();
+        let wake = self.wake.clone();
+        thread::spawn(move || {
+            if stopped.load(Ordering::Relaxed) || token.load(Ordering::Relaxed) != generation {
+                return;
+            }
+            let result = if super::filesystem::valid(&root, &path) {
+                super::document::outline(&path)
+            } else {
+                Err("書籍を開けません".into())
+            };
+            if token.load(Ordering::Relaxed) != generation {
+                return;
+            }
+            let _ = tx.send(BackgroundEvent::Frames {
+                generation,
+                path,
+                result,
+            });
+            wake();
         });
     }
     fn read_metadata(&mut self, generation: u64, images: ImageList) {

@@ -15,8 +15,12 @@ $passed = 0
 
 function Invoke-Check([string]$Name, [string]$Executable, [string[]]$Arguments, [switch]$Tests) {
     $log = Join-Path $logDir "$Name.log"
+    # Windows PowerShell 5 turns a native program's stderr into a terminating error.
+    $preference = $ErrorActionPreference
+    $ErrorActionPreference = 'Continue'
     & $Executable @Arguments *> $log
     $code = $LASTEXITCODE
+    $ErrorActionPreference = $preference
     $steps.Add(@{ name = $Name; exitCode = $code; log = $log })
     if ($code -ne 0) {
         Get-Content -LiteralPath $log -Tail 25 | Write-Output
@@ -49,15 +53,8 @@ try {
     $shell = (Get-Process -Id $PID).Path
     Invoke-Check 'selection' $shell @('-NoProfile', '-File', "$PSScriptRoot/scripts/test-verification-plan.ps1")
     if ($Scope -ne 'Docs') {
-        $portable = [IO.Path]::GetFullPath((Join-Path $PSScriptRoot '../../work/toolchain'))
-        if (-not (Get-Command cargo -ErrorAction SilentlyContinue) -and (Test-Path "$portable/cargo/bin/cargo.exe")) {
-            $env:RUSTUP_HOME = "$portable/rustup"
-            $env:CARGO_HOME = "$portable/cargo"
-            $env:PATH = "$portable/cargo/bin;$portable/gcc/mingw64/bin;$env:PATH"
-            $env:CARGO_TARGET_X86_64_PC_WINDOWS_GNU_LINKER = "$portable/gcc/mingw64/bin/gcc.exe"
-        }
-        $fxc = "$portable/windows-sdk-cpp/c/bin/10.0.28000.0/x64/fxc.exe"
-if (-not $env:GPUI_FXC_PATH -and (Test-Path $fxc)) { $env:GPUI_FXC_PATH = $fxc }
+        . "$PSScriptRoot/scripts/toolchain.ps1"
+        Use-PixHiveToolchain | Out-Null
         Invoke-Check 'format' 'cargo' @('fmt', '--', '--check')
         $testArgs = @('test', '--release', '--locked', '--bin', 'pixhive')
         $buildArgs = @('-NoProfile', '-File', "$PSScriptRoot/build.ps1")
@@ -67,6 +64,7 @@ if (-not $env:GPUI_FXC_PATH -and (Test-Path $fxc)) { $env:GPUI_FXC_PATH = $fxc }
         }
         Invoke-Check 'unit' 'cargo' $testArgs -Tests
         Invoke-Check 'architecture' 'cargo' @('test', '--release', '--locked', '--test', 'architecture') -Tests
+        Invoke-Check 'clippy' 'cargo' @('clippy', '--release', '--locked', '--all-targets', '--no-deps', '--', '-D', 'warnings')
         if (-not $SkipBuild) {
             Invoke-Check 'release' $shell $buildArgs
         }

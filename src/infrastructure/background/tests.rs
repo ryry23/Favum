@@ -1,4 +1,5 @@
 use super::*;
+use crate::application::loading::PixelOrder;
 use std::time::{Duration, Instant};
 
 const WAIT: Duration = Duration::from_secs(5);
@@ -8,6 +9,7 @@ fn request(name: &str) -> ImageRequest {
         path: name.into(),
         edge: 3840,
         generation: 0,
+        frame: None,
     }
 }
 #[track_caller]
@@ -39,6 +41,7 @@ impl Harness {
             Arc::new(move || {
                 let _ = done_tx.send(());
             }),
+            PixelOrder::Rgba,
             move |r| {
                 started_tx.send(r.clone()).unwrap();
                 let (lock, released) = &*open;
@@ -49,10 +52,7 @@ impl Harness {
                 if fail {
                     Err("test failure".into())
                 } else {
-                    Ok(DecodedImage {
-                        size: [1, 1],
-                        rgba: vec![255; 4],
-                    })
+                    Ok(DecodedImage::rgba([1, 1], vec![255; 4]))
                 }
             },
         );

@@ -1,4 +1,5 @@
 pub(crate) mod background;
+mod document;
 mod filesystem;
 mod imaging;
 pub(crate) mod persistence;

@@ -20,7 +20,7 @@ main.rs：具体的な実装を生成して接続するComposition Root
 ## GPUIと起動処理
 
 `src/main.rs` がViewerService、WorkerBackend、FileSettingsStoreを接続し、ウィンドウ状態を復元・保存する。
-`src/presentation/` は入力の優先順位と各部品の接続（mod.rs）、画像ペインの要求辺・表示単位・先読み要求・配置と描画（image_pane.rs）、RenderImageの寿命・BGRA変換・先読みの実バイト上限（image_cache.rs）、純粋な矩形計算（layout.rs）を担当する。Domain／Application／InfrastructureにGPUI型は導入しない。依存方向の回帰検査にも `gpui::` を追加する。
+`src/presentation/` は入力の優先順位と各部品の接続（mod.rs）、画像ペインの要求辺・表示単位・先読み要求・配置と描画（image_pane.rs）、RenderImageの寿命と先読みの実バイト上限（image_cache.rs）、純粋な矩形計算（layout.rs）を担当する。BGRAへの並べ替えはデコードしたスレッドで行う。同じ表示要求の再送はしない。Domain／Application／InfrastructureにGPUI型は導入しない。依存方向の回帰検査にも `gpui::` を追加する。
 
 ワーカーの完了通知は容量1のasync-channelでまとめ、GPUIの非同期タスクから再描画を通知する。アイドル時の定周期ポーリングはしない。画像の保持対象から外れた際はGPUIの画像アトラスも解放する。先読みはCPU上のRenderImage準備までで、初描画時のGPU転送費用は比較計測で別に扱う。
 

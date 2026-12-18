@@ -4,7 +4,7 @@ mod domain;
 mod infrastructure;
 mod presentation;
 
-use application::viewing::{ViewerCommand, ViewerService};
+use application::viewing::ViewerService;
 use gpui::{prelude::*, *};
 use infrastructure::{
     background::WorkerBackend,
@@ -47,11 +47,7 @@ fn main() {
         let backend = WorkerBackend::new(Arc::new(move || {
             let _ = sender.try_send(());
         }));
-        let mut service =
-            ViewerService::new(Box::new(backend), Box::new(FileSettingsStore::new(data)));
-        if let Some(path) = std::env::args_os().nth(1) {
-            service.execute(ViewerCommand::ExternalFolder(path.into()));
-        }
+        let service = ViewerService::new(Box::new(backend), Box::new(FileSettingsStore::new(data)));
         let options = WindowOptions {
             window_bounds: Some(initial),
             window_min_size: Some(size(px(360.), px(240.))),

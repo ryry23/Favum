@@ -1,0 +1,9 @@
+# cargo fmt の設定。値は rustfmt の既定で、既存ソースを再整形しない。
+max_width = 100
+hard_tabs = false
+tab_spaces = 4
+newline_style = "Auto"
+reorder_imports = true
+reorder_modules = true
+use_try_shorthand = true
+use_field_init_shorthand = true

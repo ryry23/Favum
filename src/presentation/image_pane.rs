@@ -18,49 +18,53 @@ impl Viewer {
         let edge = (((width.max(height) * window.scale_factor()).ceil() as u32).div_ceil(256)
             * 256)
             .clamp(256, 4096);
-        let contents = self.service.current_contents();
         let state = self.service.state();
+        let count = self.service.view_count();
+        let request_at = |index: usize| {
+            self.service.document_path().map_or_else(
+                || {
+                    self.service.current_contents().and_then(|contents| {
+                        contents
+                            .images
+                            .get(index)
+                            .map(|image| self.service.request(image.path.clone(), edge))
+                    })
+                },
+                |path| {
+                    (index < count)
+                        .then(|| self.service.request_frame(path.clone(), index as u32, edge))
+                },
+            )
+        };
         let indices: Vec<_> = if state.viewing {
-            contents
-                .as_ref()
-                .and_then(|c| state.current_unit(self.service.display_mode(), c.images.len()))
-                .map(|u| u.images.collect())
+            state
+                .current_unit(self.service.display_mode(), count)
+                .map(|unit| unit.images.collect())
                 .unwrap_or_default()
         } else {
             vec![]
         };
         let current: Vec<_> = indices
             .iter()
-            .map(|i| {
-                self.image_cache.resolve(
-                    &self
-                        .service
-                        .request(contents.as_ref().unwrap().images[*i].path.clone(), edge),
-                )
+            .filter_map(|index| {
+                request_at(*index).map(|request| self.image_cache.resolve(&request))
             })
             .collect();
-        let groups: Vec<Vec<_>> = contents
-            .as_ref()
-            .map(|c| {
-                state
-                    .neighbors(
-                        self.service.display_mode(),
-                        c.images.len(),
-                        self.direction,
-                        5,
-                    )
-                    .into_iter()
-                    .map(|range| {
-                        range
-                            .map(|i| {
-                                self.image_cache
-                                    .resolve(&self.service.request(c.images[i].path.clone(), edge))
-                            })
-                            .collect()
-                    })
-                    .collect()
-            })
-            .unwrap_or_default();
+        let groups: Vec<Vec<_>> = if state.viewing {
+            state
+                .neighbors(self.service.display_mode(), count, self.direction, 5)
+                .into_iter()
+                .map(|range| {
+                    range
+                        .filter_map(|index| {
+                            request_at(index).map(|request| self.image_cache.resolve(&request))
+                        })
+                        .collect()
+                })
+                .collect()
+        } else {
+            Vec::new()
+        };
         let ratios: Vec<_> = indices
             .iter()
             .zip(&current)
@@ -74,7 +78,11 @@ impl Viewer {
                     .unwrap_or(1.)
             })
             .collect();
-        if state.viewing {
+        let viewing = state.viewing;
+        let error_text = (viewing && indices.is_empty())
+            .then(|| self.service.error().map(str::to_string))
+            .flatten();
+        if viewing {
             self.image_cache.present(&current, &ratios);
             let (retained, missing) = self.image_cache.prepare_view(
                 &current,
@@ -87,7 +95,21 @@ impl Viewer {
             self.service.request_images(&retained, &current, missing);
         }
         let (displayed, displayed_ratios) = self.image_cache.displayed();
-        let rects = layout::rects(width - left, height - top, displayed_ratios);
+        let rects = layout::placed(
+            width - left,
+            height - top,
+            displayed_ratios,
+            self.service.display_mode() == DisplayMode::ToRight,
+        );
+        if let Some(error) = error_text.filter(|_| displayed.is_empty()) {
+            root = root.child(
+                div()
+                    .absolute()
+                    .left(px(left))
+                    .top(px(top))
+                    .child(error.to_string()),
+            );
+        }
         for (request, rect) in displayed.iter().zip(rects) {
             if let Some(image) = self.image_cache.get(request) {
                 root = root.child(
@@ -112,23 +134,31 @@ impl Viewer {
         root
     }
 }
-pub(super) fn edge_command(x: f32, width: f32) -> Option<ViewerCommand> {
-    if x < width * 0.15 {
-        Some(ViewerCommand::Previous)
-    } else if x >= width * 0.85 {
-        Some(ViewerCommand::Next)
-    } else {
-        None
+pub(super) fn in_maximize_band(x: f32, width: f32) -> bool {
+    width > 0. && (0.15..0.85).contains(&(x / width))
+}
+pub(super) fn horizontal_command(key: &str, to_left: bool) -> ViewerCommand {
+    match (to_left, key) {
+        (true, "left") | (false, "right") => ViewerCommand::Next,
+        _ => ViewerCommand::Previous,
     }
 }
 #[cfg(test)]
-mod edge_tests {
-    use super::{ViewerCommand, edge_command};
+mod input_tests {
+    use super::{ViewerCommand, horizontal_command, in_maximize_band};
     #[test]
-    fn edge_clicks_are_relative_to_image_pane() {
-        assert_eq!(edge_command(149., 1000.), Some(ViewerCommand::Previous));
-        assert_eq!(edge_command(150., 1000.), None);
-        assert_eq!(edge_command(849., 1000.), None);
-        assert_eq!(edge_command(850., 1000.), Some(ViewerCommand::Next));
+    fn maximize_stays_in_the_center_band() {
+        assert!(!in_maximize_band(149., 1000.));
+        assert!(in_maximize_band(150., 1000.));
+        assert!(in_maximize_band(849., 1000.));
+        assert!(!in_maximize_band(850., 1000.));
+        assert!(!in_maximize_band(10., 0.));
+    }
+    #[test]
+    fn right_to_left_viewing_reverses_horizontal_keys() {
+        assert_eq!(horizontal_command("left", true), ViewerCommand::Next);
+        assert_eq!(horizontal_command("right", true), ViewerCommand::Previous);
+        assert_eq!(horizontal_command("left", false), ViewerCommand::Previous);
+        assert_eq!(horizontal_command("right", false), ViewerCommand::Next);
     }
 }

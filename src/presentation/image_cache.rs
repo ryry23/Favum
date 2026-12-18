@@ -43,15 +43,12 @@ impl ImageCache {
     pub fn accept(&mut self, results: Vec<ImageResult>) {
         for result in results {
             match result.result {
-                Ok(mut image) => {
+                Ok(image) => {
                     // Each pending request reserves its maximum possible decoded size.
+                    // Channel order is already the one the composition root requested.
                     if image.rgba.len() as u64 > max_rgba_bytes(result.request.edge) {
                         self.errors.insert(result.request);
                         continue;
-                    }
-                    // GPUI RenderImage consumes BGRA, while the shared decoder returns RGBA.
-                    for pixel in image.rgba.chunks_exact_mut(4) {
-                        pixel.swap(0, 2);
                     }
                     if let Some(buffer) = image::RgbaImage::from_raw(
                         image.size[0] as u32,
@@ -87,7 +84,10 @@ impl ImageCache {
         let mut native = None;
         let mut cover = None;
         for (cached, image) in &self.ready {
-            if cached.path != request.path || cached.generation != request.generation {
+            if cached.path != request.path
+                || cached.generation != request.generation
+                || cached.frame != request.frame
+            {
                 continue;
             }
             let size = image.size(0);
@@ -154,10 +154,11 @@ impl ImageCache {
         let next = self.fit_groups(current, groups, CACHE_BYTES);
         // Keep CPU buffers on backtracking, but release the old GPU atlas entries.
         for r in &self.previous_frame {
-            if !self.displayed.contains(r) && next.contains(r) {
-                if let Some(image) = self.get(r) {
-                    retire(image);
-                }
+            if !self.displayed.contains(r)
+                && next.contains(r)
+                && let Some(image) = self.get(r)
+            {
+                retire(image);
             }
         }
         self.previous_frame.clone_from(&self.displayed);
@@ -208,15 +209,13 @@ mod tests {
             path: name.into(),
             edge: 256,
             generation: 0,
+            frame: None,
         }
     }
     fn result(r: &ImageRequest) -> ImageResult {
         ImageResult {
             request: r.clone(),
-            result: Ok(DecodedImage {
-                size: [1, 1],
-                rgba: vec![255, 0, 20, 128],
-            }),
+            result: Ok(DecodedImage::rgba([1, 1], vec![255, 0, 20, 128])),
         }
     }
     #[test]
@@ -355,7 +354,7 @@ mod tests {
         assert!(cache.ready.is_empty());
     }
     #[test]
-    fn converts_channels_preserves_alpha_and_reuses_prefetch() {
+    fn keeps_pixel_bytes_and_reuses_prefetch() {
         let mut cache = ImageCache::default();
         let a = vec![request("a")];
         let b = vec![request("b")];
@@ -363,7 +362,7 @@ mod tests {
         cache.accept(vec![result(&a[0])]);
         assert_eq!(
             cache.get(&a[0]).unwrap().as_bytes(0).unwrap(),
-            &[20, 0, 255, 128]
+            &[255, 0, 20, 128]
         );
         assert_eq!(cache.prepare(&a, &b, |_| {}).1, b);
         cache.accept(vec![result(&b[0])]);
@@ -382,10 +381,10 @@ mod tests {
     fn sized(r: &ImageRequest, width: u32, height: u32) -> ImageResult {
         ImageResult {
             request: r.clone(),
-            result: Ok(DecodedImage {
-                size: [width as usize, height as usize],
-                rgba: vec![255; (width * height * 4) as usize],
-            }),
+            result: Ok(DecodedImage::rgba(
+                [width as usize, height as usize],
+                vec![255; (width * height * 4) as usize],
+            )),
         }
     }
     fn at(name: &str, edge: u32) -> ImageRequest {

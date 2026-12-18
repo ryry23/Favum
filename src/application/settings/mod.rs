@@ -6,6 +6,8 @@ pub(crate) struct AppSettings {
     pub tabs: Option<Vec<SavedTab>>,
     pub active: usize,
     pub favorites: Vec<PathBuf>,
+    pub opened: Vec<PathBuf>,
+    pub recent: Vec<PathBuf>,
     pub root: Option<PathBuf>,
     pub folder: Option<PathBuf>,
     pub display_mode: DisplayMode,
@@ -17,4 +19,5 @@ pub(crate) struct SavedTab {
     pub selection: Option<PathBuf>,
     pub offset: u32,
     pub from_list: bool,
+    pub root: Option<PathBuf>,
 }

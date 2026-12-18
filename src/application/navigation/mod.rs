@@ -6,7 +6,6 @@ use std::path::{Path, PathBuf};
 pub(crate) enum Destination {
     Root(PathBuf),
     Restore(PathBuf, Option<PathBuf>),
-    External(PathBuf, PathBuf),
     Folder(PathBuf, PathBuf),
 }
 pub(crate) struct Visit {
@@ -17,7 +16,6 @@ pub(crate) struct Visit {
 #[derive(Default)]
 pub(crate) struct Navigation {
     pub history: NavigationHistory,
-    pub after_restore: Option<PathBuf>,
     pub pending: Option<Destination>,
     pub step: Option<Step>,
     pub offset: f32,
@@ -43,6 +41,7 @@ impl Navigation {
         contents
             .folders
             .iter()
+            .chain(contents.documents.iter())
             .chain(contents.images.iter().map(|i| &i.path))
             .position(|p| p == selected)
     }

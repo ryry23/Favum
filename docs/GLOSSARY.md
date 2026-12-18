@@ -49,7 +49,7 @@
 | 画像キャッシュ | `ImageCache` | Presentationが保持する展開結果。画像やデコード済み画像とは別 |
 | アプリ設定 | `AppSettings` | タブの並び、選択中のタブ、お気に入り、指定フォルダ、最近開いたフォルダ、起点、最後のフォルダ、表示モード。ウィンドウ状態は `window.ron` |
 | 画像読み込み要求 | `ImageRequest` | 画像または書籍のパス、必要な最大辺、閲覧世代。書籍ではフレーム番号を持つ |
-| デコード済み画像 | `DecodedImage` | 寸法と非乗算RGBAバイト列。GUI非依存 |
+| デコード済み画像 | `DecodedImage` | 寸法と非乗算の画素列。展開直後は RGBA。表示へ渡す前に、デコードしたスレッドで BGRA へ並べ替える。GUI非依存 |
 | 描画用画像 | `RenderImage` | GPUI用のBGRAデータ。Presentationだけが保持 |
 
 ## 命名規則
