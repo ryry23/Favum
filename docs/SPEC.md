@@ -1,6 +1,6 @@
 # PixHive 設計・仕様
 
-最終更新：2026-12-19。現行版の入口。今後の案は[実装状況と計画](plans/README.md)で管理する。作業では必要な文書だけを読む。
+最終更新：2026-12-19。現行版の入口。今後の案は[実装状況と計画](plans/README.md)で管理する。
 
 用語は [GLOSSARY.md](GLOSSARY.md)、責務・依存方向は [ARCHITECTURE.md](ARCHITECTURE.md) に定義する。日本語表記は「フォルダ」に統一する。
 

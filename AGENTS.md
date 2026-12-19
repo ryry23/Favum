@@ -4,7 +4,7 @@
 
 - 変更前に Git の差分を確認し、ユーザーの作業を上書きしない。
 - 相談は実装しない。案は `docs/plans/` に置き、明示的な実装依頼のあとでコードを変える。
-- 操作や保存が変わる実装では、`docs/SPEC.md` の該当文書を更新する。README は「Rustで作ったWindows用画像ビューアーです。起動するファイルは `dist/PixHive.exe` です。」だけを残す。用語を増やすときは先に `docs/GLOSSARY.md`。
+- 操作や保存が変わる実装では、`docs/SPEC.md` の該当文書を更新する。用語を増やすときは先に `docs/GLOSSARY.md`。
 - 新しい明示的なユーザー指示を優先する。このファイルを仕様変更の禁止理由にしない。
 - リモート公開・push は依頼されたときだけ行う。
 - 画面と操作の入口は `docs/SPEC.md`。計画は `docs/plans/README.md`。用語は `docs/GLOSSARY.md`。依存は `docs/ARCHITECTURE.md`。検証は `docs/TESTING.md`。
