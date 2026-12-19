@@ -37,6 +37,11 @@ impl NavigationHistory {
             entry.offset = offset;
         }
     }
+    pub fn scale_offsets(&mut self, factor: f32) {
+        for entry in &mut self.entries {
+            entry.offset *= factor;
+        }
+    }
     pub fn clear_image(&mut self) {
         if let Some(entry) = self.entries.get_mut(self.cursor) {
             entry.image = None;
@@ -88,6 +93,18 @@ impl NavigationHistory {
             }
         }
     }
+}
+#[test]
+fn scaled_offsets_stay_on_their_entries() {
+    let mut history = NavigationHistory::default();
+    history.commit("a".into(), None);
+    history.remember(None, 172.);
+    history.commit("b".into(), None);
+    let factor = 332. / 172.;
+    history.scale_offsets(factor);
+    assert_eq!(history.current().unwrap().offset, 0.);
+    history.commit("a".into(), Some(Step::Back));
+    assert_eq!(history.current().unwrap().offset, 172. * factor);
 }
 #[test]
 fn scope_uses_components() {

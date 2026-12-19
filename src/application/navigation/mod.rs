@@ -31,6 +31,10 @@ impl Navigation {
             .target(step)
             .filter(|path| contains(root, path))
     }
+    pub fn scale_offsets(&mut self, factor: f32) {
+        self.offset *= factor;
+        self.history.scale_offsets(factor);
+    }
     pub fn arrived(&mut self, folder: PathBuf, contents: &FolderContents) -> Option<usize> {
         self.up_failed = false;
         self.reveal = self.step == Some(Step::Up);

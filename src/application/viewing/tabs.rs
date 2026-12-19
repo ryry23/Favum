@@ -11,7 +11,11 @@ use std::{path::PathBuf, sync::Arc};
 
 impl ViewerService {
     pub fn tab_count(&self) -> usize {
-        self.background_tabs.tabs.len() + usize::from(self.folder().is_some())
+        self.background_tabs.tabs.len()
+            + usize::from(self.folder().is_some() || self.tab.favorites_list)
+    }
+    pub fn tab_favorites_list(&self, i: usize) -> bool {
+        self.tab_at(i).is_some_and(|tab| tab.favorites_list)
     }
     pub(super) fn tab_at(&self, i: usize) -> Option<&TabState> {
         if i >= self.tab_count() {
@@ -31,6 +35,7 @@ impl ViewerService {
     pub fn tab_image_path(&self, i: usize) -> Option<&PathBuf> {
         self.tab_at(i)?.image()
     }
+    #[cfg(test)]
     pub fn tab_progress(&self, i: usize) -> Option<(usize, usize)> {
         let tab = self.tab_at(i)?;
         if tab.document.is_some() {
@@ -39,18 +44,8 @@ impl ViewerService {
         }
         Some((tab.viewer.selected? + 1, tab.current()?.images.len()))
     }
-    fn swap_tab(&mut self, mut next: TabState) -> TabState {
+    fn swap_tab(&mut self, next: TabState) -> TabState {
         self.suspend();
-        std::mem::swap(&mut next.expanded, &mut self.tab.expanded);
-        if let Some(folder) = next.folder().cloned() {
-            next.expanded.extend(
-                folder
-                    .ancestors()
-                    .skip(1)
-                    .take_while(|p| next.root.as_ref().is_some_and(|r| p.starts_with(r)))
-                    .map(|p| p.to_owned()),
-            );
-        }
         let mut old = std::mem::replace(&mut self.tab, next);
         // Share scanned tree nodes, retaining each background tab's own folder snapshot.
         let keep = old.folder().cloned();
@@ -100,6 +95,9 @@ impl ViewerService {
         self.save();
     }
     pub(super) fn select_tab(&mut self, index: usize) {
+        self.select_tab_with(index, true);
+    }
+    pub(super) fn select_tab_with(&mut self, index: usize, reveal: bool) {
         if index == self.active || index >= self.tab_count() {
             return;
         }
@@ -112,7 +110,9 @@ impl ViewerService {
         let background_index = self.active - usize::from(index < self.active);
         self.background_tabs.tabs.insert(background_index, old);
         self.active = index;
-        self.tree_collapsed = false;
+        if reveal {
+            self.reveal_current();
+        }
         self.save();
     }
     pub(super) fn close_tab(&mut self, index: usize) {
@@ -131,6 +131,7 @@ impl ViewerService {
             self.tab.nav = Default::default();
             self.tab.viewer = Default::default();
             self.tab.browser.selection = None;
+            self.tab.favorites_list = false;
             self.activate();
         } else {
             self.active = index.min(self.background_tabs.tabs.len() - 1);
@@ -212,7 +213,13 @@ impl ViewerService {
             return;
         };
         if let Some(folder) = c.folders.get(i) {
-            if background {
+            if self.tab.favorites_list {
+                if background {
+                    self.queue_own_root(folder.clone(), false);
+                } else {
+                    self.open_nav(folder.clone());
+                }
+            } else if background {
                 self.queue_folder(folder.clone());
             } else {
                 self.tab.browser.selection = Some(i);
@@ -347,10 +354,7 @@ impl ViewerService {
             self.save();
         }
     }
-    fn insert_beside(&mut self, tab: TabState, foreground: bool) {
-        if foreground {
-            self.tree_collapsed = false;
-        }
+    pub(super) fn insert_beside(&mut self, tab: TabState, foreground: bool) {
         if self.tab_count() == 0 {
             self.swap_tab(tab);
             return;
@@ -358,7 +362,7 @@ impl ViewerService {
         let index = self.active + 1;
         self.background_tabs.tabs.insert(self.active, tab);
         if foreground {
-            self.select_tab(index);
+            self.select_tab_with(index, false);
         } else {
             self.save();
         }
@@ -435,13 +439,11 @@ mod tests {
         s.execute(SelectTab(0));
         assert!(s.state().viewing);
         assert_eq!(s.state().selected, Some(3));
-        let expanded = s.is_expanded(&PathBuf::from("r"));
         s.execute(CloseTab(1));
         s.execute(CloseTab(0));
         assert_eq!(s.tab_count(), 0);
         assert!(s.folder().is_none());
         assert_eq!(s.root().cloned(), Some("r".into()));
-        assert_eq!(s.is_expanded(&PathBuf::from("r")), expanded);
         for step in [Step::Back, Step::Forward, Step::Up] {
             assert!(!s.can_navigate(step));
         }

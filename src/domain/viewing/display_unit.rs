@@ -28,6 +28,12 @@ pub(crate) fn unit_index(units: &[DisplayUnit], selected: usize) -> Option<usize
         .filter(|u| u.images.contains(&selected))
         .map(|_| index)
 }
+pub(crate) fn unit_start(units: &[DisplayUnit], selected: usize) -> Option<usize> {
+    unit_index(units, selected).map(|i| units[i].images.start)
+}
+pub(crate) fn is_last_unit(units: &[DisplayUnit], selected: usize) -> bool {
+    unit_index(units, selected).is_some_and(|i| i + 1 == units.len())
+}
 pub(crate) fn navigate(
     units: &[DisplayUnit],
     selected: usize,
@@ -65,6 +71,9 @@ mod tests {
         assert_eq!(navigate(&paired, 0, Direction::Previous), Some(3));
         assert_eq!(navigate(&paired, 4, Direction::Next), Some(0));
         assert_eq!(navigate(&[], 0, Direction::Next), None);
+        assert_eq!(unit_start(&units, 4), Some(3));
+        assert!(is_last_unit(&units, 5));
+        assert!(!is_last_unit(&units, 4));
     }
     #[test]
     fn mixed_shapes_and_single_mode() {

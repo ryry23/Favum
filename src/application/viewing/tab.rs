@@ -3,11 +3,7 @@ use crate::application::{
     browsing::{BrowserState, FolderContents},
     navigation::Navigation,
 };
-use std::{
-    collections::HashSet,
-    path::{Path, PathBuf},
-    sync::Arc,
-};
+use std::{path::PathBuf, sync::Arc};
 
 #[derive(Default)]
 pub(super) struct TabState {
@@ -17,45 +13,21 @@ pub(super) struct TabState {
     pub viewer: ViewerState,
     pub document: Option<PathBuf>,
     pub frames: usize,
-    pub expanded: HashSet<PathBuf>,
-    pub collapse_on_arrival: bool,
+    pub favorites_list: bool,
 }
 
 impl TabState {
     pub fn folder(&self) -> Option<&PathBuf> {
         self.nav.history.current().map(|entry| &entry.folder)
     }
-    pub fn toggle_branch(&mut self, path: PathBuf) {
-        if !self.expanded.remove(&path) {
-            self.expanded.insert(path);
-        }
-    }
-    pub fn is_expanded_ancestor(&self, target: &Path) -> bool {
-        self.expanded.contains(target)
-            && self
-                .folder()
-                .is_some_and(|current| current != target && current.starts_with(target))
-    }
     pub fn reset_root(&mut self, root: PathBuf) {
-        if self.root.as_ref() != Some(&root) {
-            self.expanded.clear();
-        }
+        self.favorites_list = false;
         self.root = Some(root);
         self.browser.reset();
         self.nav.history = Default::default();
     }
     pub fn arrive(&mut self, folder: PathBuf, contents: FolderContents) {
-        if let Some(root) = &self.root {
-            self.expanded.extend(
-                folder
-                    .ancestors()
-                    .take_while(|p| p.starts_with(root))
-                    .map(Path::to_owned),
-            );
-            if self.collapse_on_arrival {
-                self.expanded.remove(&folder);
-            }
-        }
+        self.favorites_list = false;
         self.browser.selection = self.nav.arrived(folder.clone(), &contents);
         self.browser.accept(self.browser.epoch, folder, contents);
         self.viewer = ViewerState::default();
@@ -139,13 +111,7 @@ mod tests {
         a.viewer.selected = Some(1);
         b.reset_root("other".into());
         b.arrive("other".into(), Default::default());
-        assert_eq!(a.folder().unwrap(), Path::new("root/ab/c"));
-        assert!(a.is_expanded_ancestor(Path::new("root/ab")));
-        assert!(a.is_expanded_ancestor(Path::new("root")));
-        assert!(!a.is_expanded_ancestor(Path::new("root/a")));
-        assert!(!a.is_expanded_ancestor(Path::new("root/ab/c")));
-        a.toggle_branch("root/ab".into());
-        assert!(!a.is_expanded_ancestor(Path::new("root/ab")));
+        assert_eq!(a.folder().unwrap(), std::path::Path::new("root/ab/c"));
         assert!(
             a.nav
                 .history
@@ -158,7 +124,6 @@ mod tests {
                 .target(crate::domain::navigation::Step::Back)
                 .is_none()
         );
-        assert!(!b.expanded.contains(Path::new("root")));
         assert_eq!(b.browser.selection, None);
         assert_eq!(b.nav.offset, 0.);
         assert!(!b.viewer.viewing);

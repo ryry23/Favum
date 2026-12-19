@@ -35,7 +35,12 @@ pub(super) fn open_in_explorer(root: &Path, path: &Path) -> Result<(), String> {
         let windows = std::env::var_os("SystemRoot").ok_or("Windowsの場所を取得できません")?;
         let mut command = std::process::Command::new(Path::new(&windows).join("explorer.exe"));
         for arg in explorer_args(path)? {
-            command.arg(arg);
+            // explorer は /select, の直後の引用符だけをパスとして読む。空白を含むと通常の引数引用では外れる。
+            if arg.to_string_lossy().starts_with("/select,") {
+                std::os::windows::process::CommandExt::raw_arg(&mut command, arg);
+            } else {
+                command.arg(arg);
+            }
         }
         command
             .spawn()
@@ -52,8 +57,9 @@ fn explorer_args(path: &Path) -> Result<Vec<std::ffi::OsString>, String> {
     if path.is_dir() {
         Ok(vec![path.as_os_str().to_os_string()])
     } else if path.is_file() {
-        let mut select = std::ffi::OsString::from("/select,");
+        let mut select = std::ffi::OsString::from("/select,\"");
         select.push(path);
+        select.push("\"");
         Ok(vec![select])
     } else {
         Err("エクスプローラを開けません".into())
@@ -302,8 +308,15 @@ mod tests {
         assert_eq!(folder.len(), 1);
         assert!(!folder[0].to_string_lossy().starts_with("/select,"));
         let selected = explorer_args(&file).unwrap();
-        assert!(selected[0].to_string_lossy().starts_with("/select,"));
-        assert!(selected[0].to_string_lossy().ends_with("a.png"));
+        assert!(selected[0].to_string_lossy().starts_with("/select,\""));
+        assert!(selected[0].to_string_lossy().ends_with("a.png\""));
+        let spaced = dir.join("a b.png");
+        fs::write(&spaced, b"x").unwrap();
+        let selected = explorer_args(&spaced).unwrap();
+        let arg = selected[0].to_string_lossy();
+        assert!(arg.starts_with("/select,\""));
+        assert!(arg.ends_with("a b.png\""));
+        fs::remove_file(&spaced).unwrap();
         fs::remove_file(&file).unwrap();
         fs::remove_dir(&dir).unwrap();
     }

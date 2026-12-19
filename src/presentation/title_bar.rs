@@ -90,16 +90,19 @@ impl Viewer {
 
     fn tab_button(&self, index: usize, width: f32, cx: &mut Context<Self>) -> Stateful<Div> {
         let active = index == self.service.active_index();
-        let label = self
-            .service
-            .tab_folder(index)
-            .map(|path| {
-                path.file_name()
-                    .unwrap_or(path.as_os_str())
-                    .to_string_lossy()
-                    .into_owned()
-            })
-            .unwrap_or_else(|| "一覧".to_string());
+        let label = if self.service.tab_favorites_list(index) {
+            "お気に入り".to_string()
+        } else {
+            self.service
+                .tab_folder(index)
+                .map(|path| {
+                    path.file_name()
+                        .unwrap_or(path.as_os_str())
+                        .to_string_lossy()
+                        .into_owned()
+                })
+                .unwrap_or_else(|| "一覧".to_string())
+        };
         let mut tab = div()
             .id(("tab", index))
             .h_full()
@@ -165,20 +168,6 @@ impl Viewer {
             .w_full()
             .items_center()
             .child(div().flex_1().min_w_0().text_sm().truncate().child(label));
-        let content = if let Some((page, total)) =
-            self.service.tab_progress(index).filter(|_| width >= 132.)
-        {
-            content.child(
-                div()
-                    .flex_none()
-                    .mx_1()
-                    .text_size(px(11.))
-                    .text_color(rgb(if active { sidebar::SAND } else { 0x999999 }))
-                    .child(format!("{page}/{total}")),
-            )
-        } else {
-            content
-        };
         tab = tab.child(
             div()
                 .id(("tab-select", index))

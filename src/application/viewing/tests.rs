@@ -215,6 +215,11 @@ fn favorites_stay_separate_from_opened_folders() {
         s.opened().cloned().collect::<Vec<_>>(),
         vec![PathBuf::from("root"), PathBuf::from("other")]
     );
+    assert_eq!(s.tree_open().map(PathBuf::from), Some("root".into()));
+    s.execute(ViewerCommand::ToggleBranch {
+        group: crate::application::settings::NavGroup::Opened,
+        path: "other".into(),
+    });
     assert_eq!(s.tree_open().map(PathBuf::from), Some("other".into()));
     s.execute(ViewerCommand::CollapseTree);
     assert!(s.tree_open().is_none());
@@ -300,14 +305,14 @@ fn only_the_folder_menu_adds_a_designated_folder() {
     );
     assert_eq!(s.tab_count(), 1);
     assert_eq!(s.folder().cloned(), Some("root".into()));
-    assert_eq!(s.tree_open().map(PathBuf::from), Some("root".into()));
+    assert!(s.tree_open().is_none());
     s.execute(ViewerCommand::OpenOpened("root".into()));
     s.poll();
     assert_eq!(s.opened().count(), 1);
     assert_eq!(s.tab_count(), 1);
     assert_eq!(s.active_index(), 0);
     assert_eq!(s.folder().cloned(), Some("root".into()));
-    assert_eq!(s.tree_open().map(PathBuf::from), Some("root".into()));
+    assert!(s.tree_open().is_none());
     s.execute(ViewerCommand::OpenRecent("root/recent".into()));
     s.poll();
     assert_eq!(s.opened().count(), 1);
@@ -321,11 +326,15 @@ fn only_the_folder_menu_adds_a_designated_folder() {
     assert_eq!(s.tab_count(), 2);
     assert_eq!(s.active_index(), 0);
     assert_eq!(s.folder().cloned(), Some("root".into()));
+    assert!(s.tree_open().is_none());
     s.execute(ViewerCommand::OpenRecent("root".into()));
     s.poll();
     assert_eq!(s.tab_count(), 3);
     assert_eq!(s.active_index(), 1);
+    assert!(s.tree_open().is_none());
+    s.execute(ViewerCommand::SelectTab(0));
     assert_eq!(s.tree_open().map(PathBuf::from), Some("root".into()));
+    s.execute(ViewerCommand::SelectTab(1));
     assert_eq!(s.opened().count(), 1);
     s.execute(ViewerCommand::OpenFavorite("root/fav".into()));
     s.poll();
@@ -344,7 +353,6 @@ fn only_the_folder_menu_adds_a_designated_folder() {
     s.execute(ViewerCommand::SelectTab(2));
     assert_eq!(s.folder().cloned(), Some("other".into()));
     assert_eq!(s.root().cloned(), Some("other".into()));
-    assert!(s.tree_open().is_none());
     assert_eq!(s.opened().count(), 1);
 }
 fn replace_visit_root(io: &std::rc::Rc<std::cell::RefCell<super::harness::FakeIo>>, root: &str) {
@@ -367,7 +375,7 @@ fn registered_folder_adopts_the_visited_root() {
         s.opened().cloned().collect::<Vec<_>>(),
         vec![PathBuf::from(canonical)]
     );
-    assert_eq!(s.tree_open().cloned(), Some(canonical.into()));
+    assert!(s.tree_open().is_none());
     assert_eq!(s.root().cloned(), Some(canonical.into()));
     s.execute(ViewerCommand::OpenRoot("plain".into()));
     replace_visit_root(&io, canonical);
@@ -376,7 +384,7 @@ fn registered_folder_adopts_the_visited_root() {
         s.opened().cloned().collect::<Vec<_>>(),
         vec![PathBuf::from(canonical)]
     );
-    assert_eq!(s.tree_open().cloned(), Some(canonical.into()));
+    assert!(s.tree_open().is_none());
 }
 #[test]
 fn nav_click_adopts_the_visited_root() {
@@ -393,7 +401,7 @@ fn nav_click_adopts_the_visited_root() {
         s.opened().cloned().collect::<Vec<_>>(),
         vec![PathBuf::from(canonical), PathBuf::from("other")]
     );
-    assert_eq!(s.tree_open().cloned(), Some(canonical.into()));
+    assert!(s.tree_open().is_none());
     assert_eq!(s.root().cloned(), Some(canonical.into()));
     assert_eq!(s.favorites().count(), 0);
 }
@@ -519,6 +527,59 @@ fn left_click_picks_the_nearest_folder_tab() {
     assert_eq!(s.folder().cloned(), Some("shared".into()));
 }
 #[test]
+fn tree_click_outside_a_favorite_reuses_the_list_tab() {
+    let (mut s, _, _) = setup();
+    s.execute(ViewerCommand::OpenRoot("root".into()));
+    s.poll();
+    s.execute(ViewerCommand::AddFavorite("root/fav2".into()));
+    s.execute(ViewerCommand::BackgroundFavorite("root/fav2".into()));
+    s.poll();
+    s.execute(ViewerCommand::SelectTab(1));
+    s.execute(ViewerCommand::CloseTab(0));
+    assert_eq!(s.tab_count(), 1);
+    assert_eq!(s.root().cloned(), Some("root/fav2".into()));
+    s.execute(ViewerCommand::OpenFolder("root/fav2/child".into()));
+    s.poll();
+    assert_eq!(s.root().cloned(), Some("root/fav2".into()));
+    assert_eq!(s.folder().cloned(), Some("root/fav2/child".into()));
+    s.execute(ViewerCommand::OpenFolder("root/other".into()));
+    s.poll();
+    assert_eq!(s.tab_count(), 1);
+    assert_eq!(s.root().cloned(), Some("root/other".into()));
+    assert_eq!(s.folder().cloned(), Some("root/other".into()));
+    assert_eq!(
+        s.opened().cloned().collect::<Vec<_>>(),
+        vec![PathBuf::from("root")]
+    );
+}
+#[test]
+fn tree_click_opens_a_sibling_of_the_current_folder() {
+    let (mut s, _, _) = setup();
+    s.execute(ViewerCommand::OpenRoot("root".into()));
+    s.poll();
+    s.execute(ViewerCommand::OpenFolder("root/a".into()));
+    s.poll();
+    s.execute(ViewerCommand::OpenFolder("root/b".into()));
+    s.poll();
+    assert_eq!(s.tab_count(), 1);
+    assert_eq!(s.root().cloned(), Some("root".into()));
+    assert_eq!(s.folder().cloned(), Some("root/b".into()));
+    s.execute(ViewerCommand::OpenRecent("root/a".into()));
+    s.poll();
+    s.execute(ViewerCommand::CloseTab(0));
+    assert_eq!(s.tab_count(), 1);
+    assert_eq!(s.root().cloned(), Some("root/a".into()));
+    assert_eq!(s.folder().cloned(), Some("root/a".into()));
+    s.execute(ViewerCommand::OpenFolder("root/b".into()));
+    s.poll();
+    assert_eq!(s.tab_count(), 1);
+    assert_eq!(s.folder().cloned(), Some("root/b".into()));
+    assert_eq!(
+        s.opened().cloned().collect::<Vec<_>>(),
+        vec![PathBuf::from("root")]
+    );
+}
+#[test]
 fn different_group_replaces_the_current_folder_tab() {
     let (mut s, _, _) = setup();
     s.execute(ViewerCommand::OpenFavorite("root/child".into()));
@@ -532,4 +593,137 @@ fn different_group_replaces_the_current_folder_tab() {
     assert_eq!(s.folder().cloned(), Some("root".into()));
     assert_eq!(s.opened().count(), 0);
     assert_eq!(s.favorites().count(), 1);
+}
+#[test]
+fn thumbnail_edge_is_shared_clamped_and_scales_history() {
+    let (mut s, io, saved) = setup();
+    assert_eq!(s.thumbnail_edge(), 224);
+    let writes = saved.borrow().writes;
+    s.execute(ViewerCommand::SetThumbnailEdge(100));
+    assert_eq!(s.thumbnail_edge(), 224);
+    assert_eq!(saved.borrow().writes, writes);
+    s.execute(ViewerCommand::SetThumbnailEdge(160));
+    assert_eq!(s.thumbnail_edge(), 160);
+    assert_eq!(saved.borrow().settings.thumbnail_edge, 160);
+    s.execute(ViewerCommand::OpenRoot("root".into()));
+    s.poll();
+    s.remember_offset(172.);
+    s.execute(ViewerCommand::OpenFolder("root/child".into()));
+    s.poll();
+    assert_eq!(s.restore_position().0, 0.);
+    s.execute(ViewerCommand::SetThumbnailEdge(320));
+    s.execute(ViewerCommand::Navigate(Step::Back));
+    s.poll();
+    let factor = 332. / 172.;
+    assert!((s.restore_position().0 - 172. * factor).abs() < 0.01);
+    assert_eq!(s.folder().cloned(), Some(PathBuf::from("root")));
+    let restored = ViewerService::new(
+        Box::new(FakeBackend(io)),
+        Box::new(FakeStore(saved.clone())),
+    );
+    assert_eq!(restored.thumbnail_edge(), 320);
+}
+#[test]
+fn nav_expand_is_exclusive_persistent_and_separate_from_selection() {
+    use crate::application::settings::NavGroup;
+    let (mut s, io, saved) = setup();
+    s.execute(ViewerCommand::OpenRoot("photos".into()));
+    s.poll();
+    s.execute(ViewerCommand::AddFavorite("photos/trip".into()));
+    s.execute(ViewerCommand::OpenRoot("downloads".into()));
+    s.poll();
+    s.execute(ViewerCommand::ToggleBranch {
+        group: NavGroup::Opened,
+        path: "photos".into(),
+    });
+    s.execute(ViewerCommand::ToggleBranch {
+        group: NavGroup::Opened,
+        path: "photos/2026".into(),
+    });
+    s.execute(ViewerCommand::ToggleBranch {
+        group: NavGroup::Opened,
+        path: "downloads".into(),
+    });
+    assert_eq!(s.tree_open().map(PathBuf::from), Some("downloads".into()));
+    assert!(!s.is_expanded(
+        NavGroup::Opened,
+        std::path::Path::new("photos"),
+        std::path::Path::new("photos")
+    ));
+    s.execute(ViewerCommand::ToggleBranch {
+        group: NavGroup::Favorites,
+        path: "photos/trip".into(),
+    });
+    assert!(s.is_expanded(
+        NavGroup::Favorites,
+        std::path::Path::new("photos/trip"),
+        std::path::Path::new("photos/trip")
+    ));
+    assert_eq!(s.folder().cloned(), Some("downloads".into()));
+    s.execute(ViewerCommand::CollapseTree);
+    s.execute(ViewerCommand::OpenOpened("photos".into()));
+    s.poll();
+    assert_eq!(s.folder().cloned(), Some("photos".into()));
+    assert!(s.tree_open().is_none());
+    s.execute(ViewerCommand::ToggleBranch {
+        group: NavGroup::Opened,
+        path: "downloads".into(),
+    });
+    s.execute(ViewerCommand::OpenFavoritesIndex);
+    assert!(s.favorites_list());
+    assert_eq!(s.tab_count(), 1);
+    s.execute(ViewerCommand::RemoveFavorite("photos/trip".into()));
+    assert!(s.favorites_list());
+    assert_eq!(s.tab_count(), 1);
+    drop(s);
+    let mut restored = ViewerService::new(Box::new(FakeBackend(io)), Box::new(FakeStore(saved)));
+    restored.poll();
+    assert_eq!(
+        restored.tree_open().map(PathBuf::from),
+        Some("downloads".into())
+    );
+    restored.execute(ViewerCommand::ToggleBranch {
+        group: NavGroup::Opened,
+        path: "photos".into(),
+    });
+    assert!(restored.is_expanded(
+        NavGroup::Opened,
+        std::path::Path::new("photos"),
+        std::path::Path::new("photos/2026")
+    ));
+}
+#[test]
+fn seek_moves_the_viewing_unit_and_does_not_wrap() {
+    let (mut s, io, _) = setup();
+    s.execute(ViewerCommand::OpenRoot("root".into()));
+    s.poll();
+    folder(&io, 1, "root", 6);
+    s.poll();
+    s.execute(ViewerCommand::OpenItem(2));
+    s.execute(ViewerCommand::Seek(5));
+    assert_eq!(s.state().selected, Some(5));
+    s.execute(ViewerCommand::Seek(0));
+    assert_eq!(s.state().selected, Some(0));
+    s.execute(ViewerCommand::Next);
+    assert_eq!(s.state().selected, Some(1));
+    s.execute(ViewerCommand::SetDisplayMode(DisplayMode::ToLeft));
+    s.poll();
+    io.borrow_mut().events.push(BackgroundEvent::Metadata {
+        generation: s.generation(),
+        images: vec![
+            ImageMetadata {
+                width: 400,
+                height: 600
+            };
+            6
+        ],
+    });
+    s.poll();
+    s.execute(ViewerCommand::Seek(4));
+    assert_eq!(s.state().selected, Some(3));
+    s.execute(ViewerCommand::Seek(5));
+    assert_eq!(s.state().selected, Some(5));
+    s.execute(ViewerCommand::SelectTab(0));
+    s.execute(ViewerCommand::Seek(2));
+    assert!(!s.state().viewing);
 }

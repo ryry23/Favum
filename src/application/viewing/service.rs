@@ -5,12 +5,13 @@ use crate::{
         loading::{ImageRequest, ImageResult, LoadingCoordinator},
         navigation::Destination,
         ports::{BackgroundEvent, BackgroundPort, SettingsStore},
-        settings::AppSettings,
+        settings::{AppSettings, NavExpand, NavGroup, thumbnail_edge, thumbnail_pitch},
     },
     domain::navigation::{Step, contains},
     domain::viewing::{Direction, DisplayMode},
 };
 use std::{
+    collections::{HashMap, HashSet},
     path::{Path, PathBuf},
     sync::Arc,
 };
@@ -29,9 +30,11 @@ pub(crate) enum ViewerCommand {
     RemoveFavorite(PathBuf),
     RemoveOpened(PathBuf),
     CollapseTree,
+    ToggleGroup(NavGroup),
+    OpenFavoritesIndex,
     BackgroundFolder(PathBuf),
     BackgroundItem(usize),
-    ToggleBranch(PathBuf),
+    ToggleBranch { group: NavGroup, path: PathBuf },
     OpenFolder(PathBuf),
     OpenInExplorer(PathBuf),
     PickFolder,
@@ -44,7 +47,9 @@ pub(crate) enum ViewerCommand {
     Previous,
     MoveSelection(isize),
     SetDisplayMode(DisplayMode),
+    SetThumbnailEdge(u32),
     RefreshFolder,
+    Seek(usize),
 }
 #[path = "background_tabs.rs"]
 mod background_tabs;
@@ -58,13 +63,16 @@ pub(crate) struct ViewerService {
     favorites: Vec<PathBuf>,
     opened: Vec<PathBuf>,
     recent: Vec<PathBuf>,
-    tree_collapsed: bool,
+    nav: NavExpand,
+    nav_branches: HashMap<PathBuf, Vec<PathBuf>>,
+    nav_pending: HashSet<PathBuf>,
     tab: TabState,
     background_tabs: background_tabs::BackgroundTabs,
     restoring: Option<restore::Restore>,
     active: usize,
     visit_id: u64,
     display_mode: DisplayMode,
+    thumbnail_edge: u32,
     picking: bool,
     error: Option<String>,
     loading: LoadingCoordinator,
@@ -107,17 +115,28 @@ impl ViewerService {
         self.recent.iter()
     }
     pub fn tree_open(&self) -> Option<&PathBuf> {
-        if self.tree_collapsed || self.folder().is_none() {
-            return None;
-        }
-        self.root()
-            .filter(|root| self.opened.iter().any(|path| path == *root))
+        self.nav.expanded_root(NavGroup::Opened)
     }
-    pub fn is_expanded(&self, path: &std::path::Path) -> bool {
-        self.tab.expanded.contains(path)
+    pub fn group_open(&self, group: NavGroup) -> bool {
+        self.nav.group_open(group)
+    }
+    pub fn is_expanded(&self, group: NavGroup, origin: &Path, path: &Path) -> bool {
+        self.nav.is_expanded(group, origin, path)
+    }
+    pub fn favorites_list(&self) -> bool {
+        self.tab.favorites_list
+    }
+    pub fn tree_pending(&self, path: &Path) -> bool {
+        self.nav_pending.contains(path)
+    }
+    pub fn tree_known(&self, path: &Path) -> bool {
+        self.contents(&path.to_path_buf()).is_some() || self.nav_branches.contains_key(path)
     }
     pub fn display_mode(&self) -> DisplayMode {
         self.display_mode
+    }
+    pub fn thumbnail_edge(&self) -> u32 {
+        self.thumbnail_edge
     }
     pub fn is_picking(&self) -> bool {
         self.picking
@@ -136,7 +155,9 @@ impl ViewerService {
             favorites: settings.favorites,
             opened: settings.opened,
             recent: settings.recent,
-            tree_collapsed: false,
+            nav: settings.nav,
+            nav_branches: HashMap::new(),
+            nav_pending: HashSet::new(),
             tab: Default::default(),
             background_tabs: Default::default(),
             restoring: settings
@@ -146,6 +167,7 @@ impl ViewerService {
             active: 0,
             visit_id: 0,
             display_mode: settings.display_mode,
+            thumbnail_edge: thumbnail_edge(settings.thumbnail_edge),
             error,
             picking: false,
             loading: Default::default(),
@@ -165,6 +187,12 @@ impl ViewerService {
         self.tab.browser.contents.get(folder).cloned()
     }
     pub fn current_contents(&self) -> Option<Arc<FolderContents>> {
+        if self.tab.favorites_list {
+            return Some(Arc::new(FolderContents {
+                folders: self.favorites.clone(),
+                ..Default::default()
+            }));
+        }
         self.folder().and_then(|p| self.contents(p))
     }
     pub fn request(&self, path: PathBuf, width: u32, height: u32) -> ImageRequest {
@@ -204,6 +232,9 @@ impl ViewerService {
         if let Some(contents) = self.contents(folder) {
             return contents.folders.clone();
         }
+        if let Some(folders) = self.nav_branches.get(folder) {
+            return folders.clone();
+        }
         self.tab
             .browser
             .branches
@@ -215,19 +246,30 @@ impl ViewerService {
         if self.contents(&folder).is_some()
             || self.tab.browser.covers.contains_key(&folder)
             || !self.tab.browser.pending.is_empty()
+            || !self.nav_pending.is_empty()
         {
             return;
         }
-        if !self
-            .tab
-            .root
-            .as_ref()
-            .is_some_and(|root| contains(root, &folder))
-        {
+        let origin = self
+            .favorites
+            .iter()
+            .find(|favorite| *favorite == &folder)
+            .cloned()
+            .or_else(|| {
+                self.tab
+                    .root
+                    .as_ref()
+                    .filter(|root| contains(root, &folder))
+                    .cloned()
+            });
+        let Some(origin) = origin else {
             return;
-        }
+        };
         if self.tab.browser.pending.insert(folder.clone()) {
+            self.backend.set_scope(origin);
             self.backend.scan_cover(self.tab.browser.epoch, folder);
+            self.backend
+                .set_scope(self.tab.root.clone().unwrap_or_default());
         }
     }
     fn refresh_folder(&mut self) {
@@ -275,6 +317,8 @@ impl ViewerService {
                 root: self.tab.root.clone(),
                 folder: self.folder().cloned(),
                 display_mode: self.display_mode,
+                thumbnail_edge: self.thumbnail_edge,
+                nav: self.nav.clone(),
             })
             .err();
     }
@@ -313,6 +357,7 @@ impl ViewerService {
     fn add_favorite(&mut self, path: PathBuf) {
         if !self.favorites.iter().any(|favorite| favorite == &path) {
             self.favorites.push(path);
+            self.nav.retain_known(&self.favorites, &self.opened);
             self.save();
         }
     }
@@ -321,6 +366,7 @@ impl ViewerService {
             return;
         };
         self.favorites.remove(index);
+        self.nav.forget_origin(NavGroup::Favorites, &path);
         self.save();
     }
     fn remove_opened(&mut self, path: PathBuf) {
@@ -328,6 +374,7 @@ impl ViewerService {
             return;
         };
         self.opened.remove(index);
+        self.nav.forget_origin(NavGroup::Opened, &path);
         let mut tab = self.tab_count();
         while tab > 0 {
             tab -= 1;
@@ -358,21 +405,84 @@ impl ViewerService {
         best.map(|(_, index, enter)| (index, enter))
     }
     fn open_nav(&mut self, path: PathBuf) {
-        self.tree_collapsed = false;
         if let Some((index, enter)) = self.nearest_list_tab(&path) {
             if index != self.active {
-                self.select_tab(index);
+                self.select_tab_with(index, false);
             }
             if enter {
                 self.go_to(path, None);
             }
             return;
         }
-        if !self.state().viewing && self.folder().is_some() {
+        if !self.state().viewing && (self.folder().is_some() || self.tab.favorites_list) {
             self.start(Destination::Root(path), None);
         } else {
             self.queue_own_root(path, true);
         }
+    }
+    fn toggle_nav(&mut self, group: NavGroup, path: PathBuf) {
+        let Some(origin) = self.origin_in(group, &path) else {
+            return;
+        };
+        self.nav.toggle(group, &origin, &path);
+        self.save();
+    }
+    fn origin_in(&self, group: NavGroup, path: &Path) -> Option<PathBuf> {
+        let roots = match group {
+            NavGroup::Favorites => &self.favorites,
+            NavGroup::Opened => &self.opened,
+        };
+        roots
+            .iter()
+            .filter(|root| contains(root, path))
+            .max_by_key(|root| root.components().count())
+            .cloned()
+    }
+    pub(super) fn reveal_current(&mut self) {
+        let Some(folder) = self.folder().cloned() else {
+            return;
+        };
+        let Some(root) = self.tab.root.clone() else {
+            return;
+        };
+        if self.favorites.iter().any(|favorite| favorite == &root) {
+            self.nav.reveal(NavGroup::Favorites, &root, &folder);
+        } else if self.opened.iter().any(|opened| opened == &root) {
+            self.nav.reveal(NavGroup::Opened, &root, &folder);
+        }
+    }
+    fn open_favorites_index(&mut self) {
+        if self.picking {
+            return;
+        }
+        if self.state().viewing {
+            let tab = TabState {
+                favorites_list: true,
+                ..Default::default()
+            };
+            self.insert_beside(tab, true);
+            return;
+        }
+        if self.tab_count() == 0 {
+            self.tab = TabState {
+                favorites_list: true,
+                ..Default::default()
+            };
+            self.activate();
+            self.save();
+            return;
+        }
+        if self.tab.favorites_list {
+            return;
+        }
+        self.suspend();
+        self.tab.favorites_list = true;
+        self.tab.viewer = Default::default();
+        self.tab.document = None;
+        self.tab.frames = 0;
+        self.tab.browser.selection = None;
+        self.activate();
+        self.save();
     }
     fn align_opened(&mut self, requested: &Path, canonical: &Path) {
         if requested == canonical {
@@ -388,7 +498,6 @@ impl ViewerService {
         }
     }
     fn open_registered(&mut self, path: PathBuf) {
-        self.tree_collapsed = false;
         if !self.opened.iter().any(|opened| opened == &path) {
             self.opened.push(path.clone());
         }
@@ -444,7 +553,6 @@ impl ViewerService {
         match command {
             ViewerCommand::OpenRoot(path) => self.open_registered(path),
             ViewerCommand::OpenRecent(path) if !self.picking => {
-                self.tree_collapsed = false;
                 self.queue_own_root(path, true);
             }
             ViewerCommand::OpenFavorite(path) | ViewerCommand::OpenOpened(path)
@@ -479,7 +587,15 @@ impl ViewerService {
             }
             ViewerCommand::RemoveFavorite(path) if !self.picking => self.remove_favorite(path),
             ViewerCommand::RemoveOpened(path) if !self.picking => self.remove_opened(path),
-            ViewerCommand::CollapseTree => self.tree_collapsed = true,
+            ViewerCommand::CollapseTree => {
+                self.nav.collapse_root(NavGroup::Opened);
+                self.save();
+            }
+            ViewerCommand::ToggleGroup(group) if !self.picking => {
+                self.nav.toggle_group(group);
+                self.save();
+            }
+            ViewerCommand::OpenFavoritesIndex => self.open_favorites_index(),
             ViewerCommand::ToggleFavorite(path)
                 if !self.picking
                     && (self.favorites.iter().any(|favorite| favorite == &path)
@@ -492,14 +608,14 @@ impl ViewerService {
                     self.add_favorite(path);
                 }
             }
-            ViewerCommand::ToggleBranch(path) => self.tab.toggle_branch(path),
-            ViewerCommand::OpenFolder(path) => {
-                if self.state().viewing {
-                    self.open_nav(path);
-                } else {
-                    let collapse = self.tab.is_expanded_ancestor(&path);
+            ViewerCommand::ToggleBranch { group, path } if !self.picking => {
+                self.toggle_nav(group, path);
+            }
+            ViewerCommand::OpenFolder(path) if !self.picking => {
+                if !self.state().viewing && self.root().is_some_and(|root| contains(root, &path)) {
                     self.go_to(path, None);
-                    self.tab.collapse_on_arrival = collapse;
+                } else {
+                    self.open_nav(path);
                 }
             }
             ViewerCommand::MoveTab(from, to) if !self.picking => self.move_tab(from, to),
@@ -531,11 +647,32 @@ impl ViewerService {
                 self.state_mut().navigate(mode, count, direction);
                 self.tab.record_image();
             }
+            ViewerCommand::Seek(index) if self.state().viewing => {
+                let mode = self.display_mode;
+                if self.state_mut().seek(mode, count, index) {
+                    self.tab.record_image();
+                }
+            }
             ViewerCommand::MoveSelection(delta) => self.move_selection(delta, items),
             ViewerCommand::RefreshFolder if !self.picking => self.refresh_folder(),
             ViewerCommand::SetDisplayMode(mode) => {
                 self.display_mode = mode;
                 self.save();
+            }
+            ViewerCommand::SetThumbnailEdge(edge) if !self.picking => {
+                let edge = thumbnail_edge(edge);
+                if edge != self.thumbnail_edge {
+                    let factor = thumbnail_pitch(edge) / thumbnail_pitch(self.thumbnail_edge);
+                    self.thumbnail_edge = edge;
+                    self.tab.nav.scale_offsets(factor);
+                    for tab in &mut self.background_tabs.tabs {
+                        tab.nav.scale_offsets(factor);
+                    }
+                    if let Some(restoring) = &mut self.restoring {
+                        restoring.scale_offsets(factor);
+                    }
+                    self.save();
+                }
             }
             _ => {}
         }
@@ -563,7 +700,7 @@ impl ViewerService {
 }
 impl Drop for ViewerService {
     fn drop(&mut self) {
-        if self.root().is_some() {
+        if self.root().is_some() || self.tab.favorites_list || !self.opened.is_empty() {
             self.save();
         }
     }

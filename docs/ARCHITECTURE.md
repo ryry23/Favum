@@ -19,21 +19,21 @@ main.rs：具体的な実装を生成して接続するComposition Root
 
 ## GPUIと起動処理
 
-`src/main.rs` がViewerService、WorkerBackend、FileSettingsStoreを接続し、ウィンドウ状態を復元・保存する。
-`src/presentation/` は入力の優先順位と各部品の接続（mod.rs）、画像ペインの要求枠・表示単位・先読み要求・配置と描画（image_pane.rs）、RenderImageの寿命と先読みの実バイト上限（image_cache.rs）、純粋な矩形計算（layout.rs）を担当する。BGRAへの並べ替えはデコードしたスレッドで行う。同じ表示要求の再送はしない。Domain／Application／InfrastructureにGPUI型は導入しない。依存方向の回帰検査にも `gpui::` を追加する。
+`src/main.rs` がViewerService、WorkerBackend、FileSettingsStoreを接続し、ウィンドウ状態を復元・保存する。`build.rs` は Windows の配布EXEへ `assets/pixhive.ico` を埋め込む。
+`src/presentation/` は入力の優先順位と各部品の接続（mod.rs）、画像ペインの要求枠・表示単位・先読み要求・配置と描画（image_pane.rs）、シークバーの入力・プレビュー・描画（seek_bar.rs）、RenderImageの寿命と先読みの実バイト上限（image_cache.rs）、純粋な矩形計算とシーク座標（layout.rs）を担当する。BGRAへの並べ替えはデコードしたスレッドで行う。同じ表示要求の再送はしない。Domain／Application／InfrastructureにGPUI型は導入しない。依存方向の回帰検査にも `gpui::` を追加する。
 
 ワーカーの完了通知は容量1のasync-channelでまとめ、GPUIの非同期タスクから再描画を通知する。アイドル時の定周期ポーリングはしない。画像の保持対象から外れた際はGPUIの画像アトラスも解放する。先読みはCPU上のRenderImage準備までで、初描画時のGPU転送費用は比較計測で別に扱う。
 
 BrowserState は子フォルダを先頭に含む一覧の選択位置を保持する。FolderContents が一覧位置を画像番号に変換し、ViewerState の画像移動・見開き・先読みには画像番号だけを使う。
 
-一覧のツリー、表示行とスクロール位置は browser.rs、左ナビの見出しは sidebar.rs、メニューは menus.rs、タイトルバーは title_bar.rs、ウィンドウ操作は window.rs に置く。ウィンドウ状態の保存・復元は起動処理が担当する。
+一覧のツリー、表示行とスクロール位置は browser.rs、左ナビの見出しは sidebar.rs、メニューは menus.rs、タイトルバーは title_bar.rs、ウィンドウ操作は window.rs に置く。左ナビは見えている行の近くだけ描く。ナビ開閉の保存形は `application/settings/nav.rs`。ウィンドウ状態の保存・復元は起動処理が担当する。
 
 ImageCacheは読み込み要求（current）と画面に確定済みの要求（displayed）を分離する。presentで最新の表示単位の全件成功／失敗を確認して、要求と配置比率を一括確定する。ViewerState::neighborsで循環する前後各5組を移動方向優先で列挙する。prepare_viewは表示中の旧組と現在を重複なく計上し、実データと未取得分の最大サイズの合計が1GiB以内に収まる組だけを要求する。表示を離れた画像のGPUアトラスは解放し、範囲内のCPUバッファを再利用する。旧組を再要求しない。これにより途中の組の完了が最新の選択を上書きせず、読み込み中の配置も変わらない。フォルダ世代変更・画像を閉じる操作では保持を解除する。ウィンドウサイズが変わった要求は、描画前に `ImageCache::resolve` で同じパス・同じ世代の保持済みキーへ置き換える。置き換えは、展開結果の幅と高さが要求枠の各辺より2px以上小さい元寸法の画像か、展開結果の長辺が新しい枠に必要な長辺の1.5倍以内の縮小済み画像に限る。未取得の予約は要求枠の幅×高さ×4バイト。Applicationの要求キーと採否判定は変えない。
 ## 境界と処理の流れ
 
 ### 表示と移動
 
-Presentationは入力を `ViewerCommand::Next`、`Previous`、`SetDisplayMode` などに変換する。Applicationが現在の状態に操作を適用し、Domainが表示単位を決める。
+Presentationは入力を `ViewerCommand::Next`、`Previous`、`Seek`、`SetDisplayMode` などに変換する。Applicationが現在の状態に操作を適用し、Domainが表示単位を決める。シークは表示単位の先頭へ合わせ、端では止め、通常送りの循環とは別に扱う。
 
 Domainは表紙・縦長の組み合わせと表示単位の循環移動を扱う。Applicationは画像表示中の移動と順方向の先読みに同じ循環規則を使い、一覧の選択は端で止める。Presentationは表示単位の左右の配置を決める。右→左は先の画像を右、左→右は先の画像を左に置く。組の範囲は同じ。
 
@@ -79,10 +79,10 @@ Applicationが「何をいつ要求するか」と「どの結果を採用する
 
 ## 画面切り替え
 
-Presentation は GPUI のウィンドウから全画面状態を取得し、タブごとには保存しない。通常表示中はツリーを共通で描画し、サムネイル取得は一覧に限る。画像の配置と入力判定には同じ左端・上端を使う。
+Presentation は GPUI のウィンドウから全画面状態を取得し、タブごとには保存しない。通常表示中はツリーを共通で描画し、一覧のサムネイル取得は一覧に限る。画像表示中のシークバープレビューは同じ ImageCache に小さな要求枠で載せ、表示単位の先読みより先に残す。画像の配置と入力判定には同じ左端・上端を使う。
 
 ## 閲覧タブ
 
-ViewerService.tab に選択中の TabState、BackgroundTabs にその他のタブを表示順で保持する。ツリー展開と走査結果を切り替え先に引き継ぎ、非表示タブには現在フォルダのスナップショットを残す。中クリックによる新規タブは直接対象の履歴から始める。履歴は画像パスを保持し、デコード結果は保持しない。背面のフォルダ取得は通常移動と別の要求IDで管理し、起点変更時に待機中の要求を破棄する。
+ViewerService.tab に選択中の TabState、BackgroundTabs にその他のタブを表示順で保持する。ナビ開閉はタブではなく ViewerService が持ち、切り替え先にも同じ状態を使う。走査結果は切り替え先に引き継ぎ、非表示タブには現在フォルダのスナップショットを残す。中クリックによる新規タブは直接対象の履歴から始める。履歴は画像パスを保持し、デコード結果は保持しない。背面のフォルダ取得は通常移動と別の要求IDで管理し、起点変更時に待機中の要求を破棄する。
 
 ViewerService（`viewing/service.rs`）は生成、保存、選択中タブの参照、コマンドの振り分けに限る。タブの列は `background_tabs.rs` の BackgroundTabs。タブの入れ替え・選択・閉じる・背面の待ち行列は `tabs.rs`。再起動時のスナップショットと復元は `restore.rs`。TabState の現在フォルダと画像表示の開始は `tab.rs`。

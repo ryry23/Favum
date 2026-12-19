@@ -14,7 +14,6 @@ impl ViewerService {
         if !matches!(destination, Destination::Restore(..)) {
             self.restoring = None;
         }
-        self.tab.collapse_on_arrival = false;
         self.visit_id += 1;
         self.tab.nav.pending = Some(destination.clone());
         self.tab.nav.step = step;
@@ -107,6 +106,9 @@ impl ViewerService {
             self.remember_recent(folder.clone());
         }
         self.tab.arrive(folder, contents);
+        if self.folder() != self.root() {
+            self.reveal_current();
+        }
         self.restore_image();
         self.activate();
         self.save();
@@ -146,21 +148,30 @@ impl ViewerService {
     }
     /// Child names for an expanded tree node. A folder that already has contents is reused.
     pub fn ensure_tree(&mut self, folder: PathBuf) {
-        if !self
-            .tab
-            .root
-            .as_ref()
-            .is_some_and(|root| contains(root, &folder))
-        {
+        let origin = self
+            .origin_in(crate::application::settings::NavGroup::Favorites, &folder)
+            .or_else(|| self.origin_in(crate::application::settings::NavGroup::Opened, &folder))
+            .or_else(|| {
+                self.tab
+                    .root
+                    .as_ref()
+                    .filter(|root| contains(root, &folder))
+                    .cloned()
+            });
+        let Some(origin) = origin else {
             return;
-        }
+        };
         if self.tab.browser.contents.contains_key(&folder)
+            || self.nav_branches.contains_key(&folder)
             || self.tab.browser.branches.contains_key(&folder)
         {
             return;
         }
-        if self.tab.browser.pending.insert(folder.clone()) {
+        if self.nav_pending.insert(folder.clone()) {
+            self.backend.set_scope(origin);
             self.backend.scan_tree(self.tab.browser.epoch, folder);
+            self.backend
+                .set_scope(self.tab.root.clone().unwrap_or_default());
         }
     }
     pub(super) fn adopt(&mut self, event: BackgroundEvent) {
@@ -181,7 +192,11 @@ impl ViewerService {
                 path,
                 folders,
             } => {
-                self.tab.browser.accept_branch(epoch, path, folders);
+                self.nav_pending.remove(&path);
+                if epoch == self.tab.browser.epoch {
+                    self.nav_branches.insert(path.clone(), folders.clone());
+                    self.tab.browser.accept_branch(epoch, path, folders);
+                }
             }
             BackgroundEvent::Folder {
                 epoch,
@@ -305,7 +320,7 @@ mod tests {
         application::{browsing::FolderContents, ports::BackgroundEvent, viewing::ViewerCommand},
         domain::{image::ImageMetadata, navigation::Step},
     };
-    use std::path::PathBuf;
+    use std::path::{Path, PathBuf};
     #[test]
     fn old_metadata_and_root_scans_cannot_replace_current_folder() {
         let (mut s, io, _) = setup();
@@ -484,9 +499,6 @@ mod tests {
         s.execute(ViewerCommand::OpenRoot("root".into()));
         s.poll();
         assert!(!s.can_navigate(Step::Up));
-        s.execute(ViewerCommand::OpenFolder("root/../out".into()));
-        s.poll();
-        assert!(!s.can_navigate(Step::Back));
         s.remember_offset(355.);
         s.execute(ViewerCommand::OpenFolder("root/a".into()));
         s.poll();
@@ -555,25 +567,59 @@ mod tests {
         }
     }
     #[test]
-    fn tree_parent_click_collapses_but_history_and_up_expand() {
+    fn tree_parent_click_selects_without_collapsing() {
+        use crate::application::settings::NavGroup;
         let (mut s, _, saved) = setup();
         let parent = PathBuf::from("root/a");
         s.execute(ViewerCommand::OpenRoot("root".into()));
         s.poll();
         s.execute(ViewerCommand::OpenFolder("root/a/b".into()));
         s.poll();
-        assert!(s.is_expanded(&parent));
+        assert!(s.is_expanded(NavGroup::Opened, Path::new("root"), &parent));
         s.execute(ViewerCommand::OpenFolder(parent.clone()));
-        assert!(s.is_expanded(&parent));
         s.poll();
-        assert!(!s.is_expanded(&parent));
+        assert!(s.is_expanded(NavGroup::Opened, Path::new("root"), &parent));
         assert_eq!(saved.borrow().settings.folder.as_ref(), Some(&parent));
+        s.execute(ViewerCommand::ToggleBranch {
+            group: NavGroup::Opened,
+            path: parent.clone(),
+        });
+        assert!(!s.is_expanded(NavGroup::Opened, Path::new("root"), &parent));
         s.execute(ViewerCommand::Navigate(Step::Back));
         s.poll();
-        assert!(s.is_expanded(&parent));
+        assert!(s.is_expanded(NavGroup::Opened, Path::new("root"), &parent));
         s.execute(ViewerCommand::Navigate(Step::Up));
         s.poll();
         assert_eq!(s.folder(), Some(&parent));
-        assert!(s.is_expanded(&parent));
+        assert!(s.is_expanded(NavGroup::Opened, Path::new("root"), &parent));
+    }
+    #[test]
+    fn stale_tree_results_are_discarded_after_the_epoch_changes() {
+        let (mut s, io, _) = setup();
+        s.execute(ViewerCommand::OpenRoot("r".into()));
+        s.poll();
+        s.ensure_tree("r/a".into());
+        let stale = io.borrow().tree_scans[0].0;
+        s.execute(ViewerCommand::OpenRoot("other".into()));
+        s.poll();
+        io.borrow_mut().events.push(BackgroundEvent::Tree {
+            epoch: stale,
+            path: "r/a".into(),
+            folders: vec!["r/a/old".into()],
+        });
+        s.poll();
+        assert!(s.tree_folders(&PathBuf::from("r/a")).is_empty());
+        s.ensure_tree("r/a".into());
+        let current = io.borrow().tree_scans.last().unwrap().0;
+        io.borrow_mut().events.push(BackgroundEvent::Tree {
+            epoch: current,
+            path: "r/a".into(),
+            folders: vec!["r/a/new".into()],
+        });
+        s.poll();
+        assert_eq!(
+            s.tree_folders(&PathBuf::from("r/a")),
+            vec![PathBuf::from("r/a/new")]
+        );
     }
 }

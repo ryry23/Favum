@@ -27,12 +27,24 @@ impl Restore {
             contents: Default::default(),
         }
     }
+    pub(super) fn scale_offsets(&mut self, factor: f32) {
+        for tab in &mut self.tabs {
+            tab.offset = (tab.offset as f32 * factor).round() as u32;
+        }
+    }
 }
 impl ViewerService {
     pub(super) fn snapshot(&self) -> Vec<SavedTab> {
         (0..self.tab_count())
             .filter_map(|i| {
                 let tab = self.tab_at(i)?;
+                if tab.favorites_list {
+                    return Some(SavedTab {
+                        favorites_list: true,
+                        offset: tab.nav.offset.round() as u32,
+                        ..Default::default()
+                    });
+                }
                 let folder = tab.folder()?.clone();
                 let selection = tab
                     .browser
@@ -46,6 +58,7 @@ impl ViewerService {
                     selection,
                     offset: tab.nav.offset.round() as u32,
                     root: tab.root.clone(),
+                    favorites_list: false,
                 })
             })
             .collect()
@@ -67,6 +80,9 @@ impl ViewerService {
             let mut seen = std::collections::HashSet::new();
             seen.insert((first.root.clone(), first.folder.clone()));
             for t in &state.tabs {
+                if t.favorites_list {
+                    continue;
+                }
                 let root = t
                     .root
                     .clone()
@@ -95,6 +111,18 @@ impl ViewerService {
         let mut tabs = Vec::new();
         let mut active = 0;
         for (i, saved) in state.tabs.into_iter().enumerate() {
+            if saved.favorites_list {
+                if i <= state.active {
+                    active = tabs.len();
+                }
+                let mut tab = TabState {
+                    favorites_list: true,
+                    ..Default::default()
+                };
+                tab.nav.offset = saved.offset as f32;
+                tabs.push(tab);
+                continue;
+            }
             let root = saved
                 .root
                 .clone()
@@ -141,14 +169,7 @@ impl ViewerService {
             tabs.remove(active)
         };
         self.tab.browser.contents = state.contents;
-        let folder = self.folder().cloned().unwrap_or_else(|| root.clone());
-        let bound = self.tab.root.clone().unwrap_or_else(|| root.clone());
-        self.tab.expanded.extend(
-            folder
-                .ancestors()
-                .take_while(|p| p.starts_with(&bound))
-                .map(|p| p.to_owned()),
-        );
+        self.nav.retain_known(&self.favorites, &self.opened);
         self.background_tabs.tabs = tabs;
         self.active = active;
         self.activate();

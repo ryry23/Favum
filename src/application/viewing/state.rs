@@ -1,5 +1,7 @@
 use crate::domain::image::ImageMetadata;
-use crate::domain::viewing::{Direction, DisplayMode, DisplayUnit, navigate, unit_index};
+use crate::domain::viewing::{
+    Direction, DisplayMode, DisplayUnit, is_last_unit, navigate, unit_index, unit_start,
+};
 
 #[derive(Default)]
 pub(crate) struct ViewerState {
@@ -38,6 +40,61 @@ impl ViewerState {
                 Direction::Previous => selected.saturating_sub(1),
             });
         }
+    }
+    pub fn seek_enabled(&self, mode: DisplayMode, count: usize) -> bool {
+        if !self.viewing || count < 2 {
+            return false;
+        }
+        if mode.is_spread() {
+            self.units.as_ref().is_some_and(|units| units.len() > 1)
+        } else {
+            true
+        }
+    }
+    pub fn seek_target(&self, mode: DisplayMode, count: usize, index: usize) -> Option<usize> {
+        if !self.seek_enabled(mode, count) || index >= count {
+            return None;
+        }
+        if mode.is_spread() {
+            unit_start(self.units.as_ref()?, index)
+        } else {
+            Some(index)
+        }
+    }
+    pub fn seek(&mut self, mode: DisplayMode, count: usize, index: usize) -> bool {
+        let Some(target) = self.seek_target(mode, count, index) else {
+            return false;
+        };
+        self.selected = Some(target);
+        true
+    }
+    pub fn seek_progress(&self, mode: DisplayMode, count: usize) -> Option<(usize, bool)> {
+        let selected = self.selected.filter(|i| *i < count)?;
+        if mode.is_spread()
+            && let Some(units) = &self.units
+        {
+            let start = unit_start(units, selected)?;
+            return Some((start, is_last_unit(units, selected)));
+        }
+        Some((selected, selected + 1 == count))
+    }
+    pub fn preview_unit(
+        &self,
+        mode: DisplayMode,
+        count: usize,
+        index: usize,
+    ) -> Option<DisplayUnit> {
+        if index >= count {
+            return None;
+        }
+        if mode.is_spread()
+            && let Some(units) = &self.units
+        {
+            return unit_index(units, index).map(|i| units[i].clone());
+        }
+        Some(DisplayUnit {
+            images: index..index + 1,
+        })
     }
 }
 
@@ -143,5 +200,43 @@ mod neighbor_tests {
             state.neighbors(DisplayMode::ToLeft, 5, Direction::Next, 5),
             [0..1, 1..3]
         );
+    }
+    #[test]
+    fn seek_snaps_to_the_display_unit_and_stops_at_the_ends() {
+        let mut state = ViewerState {
+            viewing: true,
+            selected: Some(2),
+            units: Some(crate::domain::viewing::display_units(
+                DisplayMode::ToLeft,
+                &[ImageMetadata {
+                    width: 2,
+                    height: 3,
+                }; 6],
+            )),
+            ..Default::default()
+        };
+        assert!(state.seek(DisplayMode::ToLeft, 6, 4));
+        assert_eq!(state.selected, Some(3));
+        assert_eq!(
+            state.seek_progress(DisplayMode::ToLeft, 6),
+            Some((3, false))
+        );
+        assert!(state.seek(DisplayMode::ToLeft, 6, 5));
+        assert_eq!(state.selected, Some(5));
+        assert_eq!(state.seek_progress(DisplayMode::ToLeft, 6), Some((5, true)));
+        assert!(!state.seek(DisplayMode::ToLeft, 6, 6));
+        assert_eq!(
+            state
+                .preview_unit(DisplayMode::ToLeft, 6, 4)
+                .unwrap()
+                .images,
+            3..5
+        );
+        state.units = None;
+        assert!(!state.seek_enabled(DisplayMode::ToLeft, 6));
+        assert!(state.seek_enabled(DisplayMode::Single, 6));
+        assert!(state.seek(DisplayMode::Single, 6, 0));
+        assert_eq!(state.selected, Some(0));
+        assert!(!state.seek_enabled(DisplayMode::Single, 1));
     }
 }

@@ -1,7 +1,7 @@
 use crate::{
     application::{
         ports::SettingsStore,
-        settings::{AppSettings, SavedTab},
+        settings::{AppSettings, NavExpand, NavGroup, SavedTab, legacy_expand},
     },
     domain::viewing::DisplayMode,
 };
@@ -44,8 +44,68 @@ struct SettingsDto {
     spread: Option<bool>,
     #[serde(default)]
     mode: Option<ModeDto>,
+    #[serde(default)]
+    thumbnail_edge: u32,
+    #[serde(default)]
+    nav: Option<NavDto>,
     #[serde(default, skip_serializing)]
     spread_folders: HashSet<PathBuf>,
+}
+#[derive(Default, Serialize, Deserialize)]
+struct NavDto {
+    #[serde(default = "default_true")]
+    favorites_open: bool,
+    #[serde(default = "default_true")]
+    opened_open: bool,
+    #[serde(default)]
+    favorite_root: Option<PathBuf>,
+    #[serde(default)]
+    opened_root: Option<PathBuf>,
+    #[serde(default)]
+    favorite_branches: Vec<(PathBuf, Vec<PathBuf>)>,
+    #[serde(default)]
+    opened_branches: Vec<(PathBuf, Vec<PathBuf>)>,
+}
+fn default_true() -> bool {
+    true
+}
+impl From<NavDto> for NavExpand {
+    fn from(dto: NavDto) -> Self {
+        NavExpand::from_saved(
+            dto.favorites_open,
+            dto.opened_open,
+            dto.favorite_root,
+            dto.opened_root,
+            dto.favorite_branches,
+            dto.opened_branches,
+        )
+    }
+}
+impl From<&NavExpand> for NavDto {
+    fn from(nav: &NavExpand) -> Self {
+        Self {
+            favorites_open: nav.favorites_open,
+            opened_open: nav.opened_open,
+            favorite_root: nav.favorite_root.clone(),
+            opened_root: nav.opened_root.clone(),
+            favorite_branches: nav
+                .origins(NavGroup::Favorites)
+                .into_iter()
+                .map(|origin| {
+                    let paths = nav.branches_of(NavGroup::Favorites, &origin);
+                    (origin, paths)
+                })
+                .collect(),
+            opened_branches: nav
+                .origins(NavGroup::Opened)
+                .into_iter()
+                .map(|origin| {
+                    let paths = nav.branches_of(NavGroup::Opened, &origin);
+                    (origin, paths)
+                })
+                .collect(),
+        }
+    }
 }
 #[derive(Clone, Copy, Serialize, Deserialize)]
 enum ModeDto {
@@ -80,6 +140,8 @@ struct TabDto {
     from_list: bool,
     #[serde(default)]
     root: Option<PathBuf>,
+    #[serde(default)]
+    favorites_list: bool,
 }
 impl From<SettingsDto> for AppSettings {
     fn from(dto: SettingsDto) -> Self {
@@ -97,6 +159,14 @@ impl From<SettingsDto> for AppSettings {
             opened.push(root);
         }
         opened = canonical_opened(opened);
+        let nav = dto.nav.map(Into::into).unwrap_or_else(|| {
+            legacy_expand(
+                &favorites,
+                &opened,
+                dto.root.as_deref(),
+                dto.folder.as_deref(),
+            )
+        });
         Self {
             active: dto.active,
             tabs: dto.tabs.map(|tabs| {
@@ -108,6 +178,7 @@ impl From<SettingsDto> for AppSettings {
                         offset: t.offset,
                         from_list: t.from_list,
                         root: t.root,
+                        favorites_list: t.favorites_list,
                     })
                     .collect()
             }),
@@ -126,7 +197,9 @@ impl From<SettingsDto> for AppSettings {
                     DisplayMode::Single
                 }
             }),
+            thumbnail_edge: crate::application::settings::thumbnail_edge(dto.thumbnail_edge),
             folder: dto.folder,
+            nav,
         }
     }
 }
@@ -143,6 +216,7 @@ impl From<&AppSettings> for SettingsDto {
                         offset: t.offset,
                         from_list: t.from_list,
                         root: t.root.clone(),
+                        favorites_list: t.favorites_list,
                     })
                     .collect()
             }),
@@ -153,6 +227,8 @@ impl From<&AppSettings> for SettingsDto {
             folder: s.folder.clone(),
             spread: Some(s.display_mode.is_spread()),
             mode: Some(s.display_mode.into()),
+            thumbnail_edge: s.thumbnail_edge,
+            nav: Some(NavDto::from(&s.nav)),
             spread_folders: HashSet::new(),
         }
     }
@@ -360,6 +436,13 @@ mod tests {
         let legacy =
             ron::from_str::<SettingsDto>("(spread:Some(true),mode:Some(ToRight))").unwrap();
         assert_eq!(AppSettings::from(legacy).display_mode, DisplayMode::ToRight);
+        assert_eq!(settings.thumbnail_edge, 224);
+        settings.thumbnail_edge = 160;
+        let text = ron::to_string(&SettingsDto::from(&settings)).unwrap();
+        let loaded = AppSettings::from(ron::from_str::<SettingsDto>(&text).unwrap());
+        assert_eq!(loaded.thumbnail_edge, 160);
+        let missing = ron::from_str::<SettingsDto>("(thumbnail_edge:100)").unwrap();
+        assert_eq!(AppSettings::from(missing).thumbnail_edge, 224);
     }
     #[test]
     fn previous_data_directory_is_renamed_once() {

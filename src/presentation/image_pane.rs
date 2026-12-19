@@ -15,6 +15,7 @@ impl Viewer {
         width: f32,
         height: f32,
     ) -> Stateful<Div> {
+        let preview = self.seek_preview_requests(window.scale_factor());
         let frame_w = layout::view_bound(width, window.scale_factor());
         let frame_h = layout::view_bound(height, window.scale_factor());
         let state = self.service.state();
@@ -51,7 +52,7 @@ impl Viewer {
                 request_at(*index).map(|request| self.image_cache.resolve(&request))
             })
             .collect();
-        let groups: Vec<Vec<_>> = if state.viewing {
+        let mut groups: Vec<Vec<_>> = if state.viewing {
             state
                 .neighbors(self.service.display_mode(), count, self.direction, 5)
                 .into_iter()
@@ -66,6 +67,15 @@ impl Viewer {
         } else {
             Vec::new()
         };
+        if viewing_preview(state.viewing, &preview) {
+            groups.insert(
+                0,
+                preview
+                    .iter()
+                    .map(|request| self.image_cache.resolve(request))
+                    .collect(),
+            );
+        }
         let ratios: Vec<_> = indices
             .iter()
             .zip(&current)
@@ -134,6 +144,9 @@ impl Viewer {
         }
         root
     }
+}
+fn viewing_preview(viewing: bool, preview: &[crate::application::loading::ImageRequest]) -> bool {
+    viewing && !preview.is_empty()
 }
 pub(super) fn in_maximize_band(x: f32, width: f32) -> bool {
     width > 0. && (0.15..0.85).contains(&(x / width))

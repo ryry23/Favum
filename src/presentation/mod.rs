@@ -7,9 +7,13 @@ mod image_cache;
 mod image_pane;
 mod layout;
 mod menus;
+mod seek_bar;
 
 use crate::{
-    application::viewing::{ViewerCommand, ViewerService},
+    application::{
+        settings::{THUMBNAIL_EDGE, step_thumbnail_edge, thumbnail_pitch},
+        viewing::{ViewerCommand, ViewerService},
+    },
     domain::viewing::{Direction, DisplayMode},
 };
 use gpui::{prelude::*, *};
@@ -35,6 +39,8 @@ pub(crate) struct Viewer {
     wheel_step: Option<Instant>,
     wheel_input: Option<Instant>,
     wheel_sum: f32,
+    thumbnail_wheel: f32,
+    seek: seek_bar::SeekBar,
     _wake: Task<()>,
 }
 
@@ -73,6 +79,8 @@ impl Viewer {
             wheel_step: None,
             wheel_input: None,
             wheel_sum: 0.,
+            thumbnail_wheel: 0.,
+            seek: seek_bar::SeekBar::default(),
             _wake: wake,
         }
     }
@@ -83,10 +91,14 @@ impl Viewer {
         self.tab_tip_at = None;
         self.resizing_navigation = false;
         self.image_clicks = Default::default();
+        self.clear_seek();
         window.toggle_fullscreen();
         cx.notify();
     }
     fn escape(&mut self, window: &Window, cx: &mut Context<Self>) {
+        if self.cancel_seek(cx) {
+            return;
+        }
         if self.menu.take().is_some() {
             self.submenu_open = false;
             cx.notify();
@@ -97,6 +109,50 @@ impl Viewer {
         }
     }
 
+    fn control_only(mods: Modifiers) -> bool {
+        mods.control && !mods.alt && !mods.shift && !mods.platform && !mods.function
+    }
+    fn apply_thumbnail_edge(&mut self, edge: u32, cx: &mut Context<Self>) {
+        if self.service.state().viewing || self.service.is_picking() || self.menu.is_some() {
+            return;
+        }
+        let old = self.service.thumbnail_edge();
+        if edge == old {
+            return;
+        }
+        self.browser.offset = layout::anchored_offset(
+            self.browser.offset,
+            self.browser.columns,
+            thumbnail_pitch(old),
+            thumbnail_pitch(edge),
+            self.browser.list_width,
+        );
+        self.command(ViewerCommand::SetThumbnailEdge(edge), cx);
+    }
+    fn step_thumbnails(&mut self, delta: i32, cx: &mut Context<Self>) {
+        self.apply_thumbnail_edge(
+            step_thumbnail_edge(self.service.thumbnail_edge(), delta),
+            cx,
+        );
+    }
+    /// `Some` consumes the scroll so the list does not move. `None` leaves it alone.
+    fn thumbnail_wheel_steps(&mut self, event: &ScrollEvent) -> Option<i32> {
+        if !Self::control_only(event.modifiers) || self.service.state().viewing {
+            return None;
+        }
+        let (x, y, precise) = match event.delta {
+            ScrollDelta::Pixels(p) => (f32::from(p.x), f32::from(p.y), true),
+            ScrollDelta::Lines(p) => (p.x, p.y, false),
+        };
+        if y == 0. || x.abs() > y.abs() {
+            return Some(0);
+        }
+        Some(layout::thumbnail_scroll_steps(
+            &mut self.thumbnail_wheel,
+            y,
+            precise,
+        ))
+    }
     fn command(&mut self, command: ViewerCommand, cx: &mut Context<Self>) {
         if self.service.is_picking() {
             return;
@@ -105,7 +161,18 @@ impl Viewer {
         match command {
             ViewerCommand::Previous => self.direction = Direction::Previous,
             ViewerCommand::Next | ViewerCommand::OpenItem(_) => self.direction = Direction::Next,
+            ViewerCommand::Seek(index) => {
+                let current = self.service.state().selected.unwrap_or(0);
+                self.direction = if index >= current {
+                    Direction::Next
+                } else {
+                    Direction::Previous
+                };
+            }
             _ => {}
+        }
+        if !matches!(command, ViewerCommand::Seek(_)) {
+            self.clear_seek();
         }
         if matches!(
             command,
@@ -196,7 +263,7 @@ impl Render for Viewer {
                     }
                 }),
             )
-            .on_mouse_move(cx.listener(|this, e: &MouseMoveEvent, window, cx| {
+            .on_mouse_move(cx.listener(move |this, e: &MouseMoveEvent, window, cx| {
                 if this.tab_drag.is_some() {
                     if e.pressed_button == Some(MouseButton::Left) {
                         this.track_tab(e.position, window, false, cx);
@@ -212,12 +279,16 @@ impl Render for Viewer {
                         cx.notify();
                     }
                 }
+                this.track_seek_pointer(e.position, left, width, height, fullscreen, cx);
             }))
             .on_mouse_up(
                 MouseButton::Left,
-                cx.listener(|this, e: &MouseUpEvent, window, cx| {
+                cx.listener(move |this, e: &MouseUpEvent, window, cx| {
                     this.resizing_navigation = false;
                     this.track_tab(e.position, window, true, cx);
+                    this.seek.x = f32::from(e.position.x);
+                    this.seek.y = f32::from(e.position.y);
+                    this.finish_seek(left, width, cx);
                 }),
             )
             .on_key_down(cx.listener(|this, event: &KeyDownEvent, window, cx| {
@@ -254,6 +325,18 @@ impl Render for Viewer {
                     match key {
                         "w" => {
                             this.command(ViewerCommand::CloseTab(i), cx);
+                            return;
+                        }
+                        "=" | "+" if !viewing && Self::control_only(mods) => {
+                            this.step_thumbnails(1, cx);
+                            return;
+                        }
+                        "-" if !viewing && Self::control_only(mods) => {
+                            this.step_thumbnails(-1, cx);
+                            return;
+                        }
+                        "0" if !viewing && Self::control_only(mods) => {
+                            this.apply_thumbnail_edge(THUMBNAIL_EDGE, cx);
                             return;
                         }
                         "tab" => {
@@ -318,11 +401,19 @@ impl Render for Viewer {
             }))
             .on_mouse_down(
                 MouseButton::Left,
-                cx.listener(move |this, event: &MouseDownEvent, window, _cx| {
+                cx.listener(move |this, event: &MouseDownEvent, window, cx| {
+                    if this.begin_seek(event.position, left, width, height, fullscreen, cx) {
+                        return;
+                    }
                     let in_image = this.menu.is_none()
                         && this.service.state().viewing
                         && !this.service.is_picking()
-                        && inside(event.position);
+                        && inside(event.position)
+                        && !layout::in_seek_band(
+                            f32::from(event.position.y),
+                            height,
+                            layout::SEEK_HIT,
+                        );
                     let in_band = in_image
                         && image_pane::in_maximize_band(
                             f32::from(event.position.x) - left,
@@ -381,6 +472,7 @@ impl Render for Viewer {
                 );
             }));
         root = self.attach_images(root, window, left, top, width, height);
+        root = self.attach_seek_bar(root, left, width, height, fullscreen, window.scale_factor());
         if let Some(list) = list {
             root = root.child(list);
         }

@@ -1,10 +1,11 @@
 use super::*;
+use crate::application::viewing::NavGroup;
 use std::path::{Path, PathBuf};
 
 #[derive(Clone, Copy)]
 struct NavSpec {
     star: bool,
-    open: bool,
+    group: NavGroup,
     open_with: fn(PathBuf) -> ViewerCommand,
     middle: fn(PathBuf) -> ViewerCommand,
     menu: fn(PathBuf) -> menus::MenuTarget,
@@ -13,6 +14,20 @@ pub(super) const SAND: u32 = 0xc9b8a8;
 pub(super) const LINE: u32 = 0x303030;
 pub(super) const RULE: u32 = 0x48494c;
 
+fn nav_name_command(open_with: fn(PathBuf) -> ViewerCommand, path: PathBuf) -> ViewerCommand {
+    open_with(path)
+}
+fn nav_toggle_command(group: NavGroup, path: PathBuf) -> ViewerCommand {
+    ViewerCommand::ToggleBranch { group, path }
+}
+
+fn path_id(path: &Path) -> u64 {
+    use std::hash::{Hash, Hasher};
+    let mut hasher = std::collections::hash_map::DefaultHasher::new();
+    path.hash(&mut hasher);
+    hasher.finish()
+}
+
 pub(super) fn glyph(icon: &'static str, size: f32) -> Div {
     div()
         .font_family("Segoe MDL2 Assets")
@@ -20,23 +35,59 @@ pub(super) fn glyph(icon: &'static str, size: f32) -> Div {
         .child(icon)
 }
 
-fn heading(label: &'static str) -> Div {
-    div()
-        .flex_none()
-        .h(px(36.))
-        .flex()
-        .items_center()
-        .justify_between()
-        .px_3()
-        .text_size(px(11.))
-        .text_color(rgb(0xb2b2b2))
-        .child(label)
-}
-
 impl Viewer {
-    pub(super) fn sidebar_sections(&self, rows: &mut Vec<AnyElement>, cx: &mut Context<Self>) {
-        let mut header = heading("お気に入り");
-        if let Some(current) = self.service.folder().cloned() {
+    pub(super) fn group_heading(&self, group: NavGroup, cx: &mut Context<Self>) -> AnyElement {
+        let open = self.service.group_open(group);
+        let selected = group == NavGroup::Favorites && self.service.favorites_list();
+        let label = match group {
+            NavGroup::Favorites => "お気に入り",
+            NavGroup::Opened => "指定フォルダ",
+        };
+        let mut header = div()
+            .flex_none()
+            .h(px(36.))
+            .w_full()
+            .flex()
+            .items_center()
+            .px_2()
+            .gap_1()
+            .bg(rgb(if selected { 0x36312d } else { 0x171717 }))
+            .text_size(px(11.))
+            .text_color(rgb(if selected { 0xffffff } else { 0xb2b2b2 }))
+            .child(
+                div()
+                    .id(match group {
+                        NavGroup::Favorites => "toggle-favorites",
+                        NavGroup::Opened => "toggle-opened",
+                    })
+                    .w(px(23.))
+                    .flex()
+                    .justify_center()
+                    .cursor_pointer()
+                    .child(if open { "▾" } else { "▸" })
+                    .on_click(cx.listener(move |v, _, _, cx| {
+                        cx.stop_propagation();
+                        v.command(ViewerCommand::ToggleGroup(group), cx);
+                    })),
+            )
+            .child(
+                div()
+                    .id(match group {
+                        NavGroup::Favorites => "favorites-heading",
+                        NavGroup::Opened => "opened-heading",
+                    })
+                    .flex_1()
+                    .cursor_pointer()
+                    .child(label)
+                    .on_click(cx.listener(move |v, _, _, cx| {
+                        if group == NavGroup::Favorites {
+                            v.command(ViewerCommand::OpenFavoritesIndex, cx);
+                        }
+                    })),
+            );
+        if group == NavGroup::Favorites
+            && let Some(current) = self.service.folder().cloned()
+        {
             let marked = self.service.favorites().any(|p| p == &current);
             header = header.child(
                 div()
@@ -47,11 +98,12 @@ impl Viewer {
                     .hover(|s| s.text_color(rgb(0xffffff)))
                     .child(glyph(if marked { "\u{e735}" } else { "\u{e734}" }, 15.))
                     .on_click(cx.listener(move |v, _, _, cx| {
+                        cx.stop_propagation();
                         v.command(ViewerCommand::AddFavorite(current.clone()), cx)
                     })),
             );
         }
-        rows.push(header.into_any_element());
+        header.into_any_element()
     }
     fn entry_label(&self, peers: &[PathBuf], path: &Path, hovered: bool) -> String {
         let name = path
@@ -80,7 +132,7 @@ impl Viewer {
         i: usize,
         path: PathBuf,
         cx: &mut Context<Self>,
-    ) -> Stateful<Div> {
+    ) -> AnyElement {
         let peers: Vec<_> = self.service.favorites().cloned().collect();
         let hovered = self.hover_favorite.as_ref() == Some(&path);
         let label = self.entry_label(&peers, &path, hovered);
@@ -90,7 +142,7 @@ impl Viewer {
             label,
             NavSpec {
                 star: true,
-                open: false,
+                group: NavGroup::Favorites,
                 open_with: ViewerCommand::OpenFavorite,
                 middle: ViewerCommand::BackgroundFavorite,
                 menu: menus::MenuTarget::Favorite,
@@ -98,23 +150,17 @@ impl Viewer {
             cx,
         )
     }
-    pub(super) fn opened_row(
-        &self,
-        i: usize,
-        path: PathBuf,
-        cx: &mut Context<Self>,
-    ) -> Stateful<Div> {
+    pub(super) fn opened_row(&self, i: usize, path: PathBuf, cx: &mut Context<Self>) -> AnyElement {
         let peers: Vec<_> = self.service.opened().cloned().collect();
         let hovered = self.hover_favorite.as_ref() == Some(&path);
         let label = self.entry_label(&peers, &path, hovered);
-        let open = self.service.tree_open() == Some(&path);
         self.nav_row(
             ("opened", i),
             path,
             label,
             NavSpec {
                 star: false,
-                open,
+                group: NavGroup::Opened,
                 open_with: ViewerCommand::OpenOpened,
                 middle: ViewerCommand::BackgroundOpened,
                 menu: menus::MenuTarget::Registered,
@@ -129,7 +175,17 @@ impl Viewer {
         label: String,
         spec: NavSpec,
         cx: &mut Context<Self>,
-    ) -> Stateful<Div> {
+    ) -> AnyElement {
+        let selected = self.service.folder() == Some(&path)
+            || (spec.group == NavGroup::Favorites
+                && self.service.root() == Some(&path)
+                && !self.service.favorites_list());
+        let open = self.service.is_expanded(spec.group, &path, &path);
+        let known_empty =
+            self.service.tree_known(&path) && self.service.tree_folders(&path).is_empty();
+        let pending = self.service.tree_pending(&path);
+        let toggle = path.clone();
+        let group = spec.group;
         let mut row = div()
             .id(id)
             .flex_none()
@@ -137,16 +193,15 @@ impl Viewer {
             .w_full()
             .flex()
             .items_center()
-            .px_3()
-            .gap_2()
-            .bg(rgb(if spec.open {
+            .px_2()
+            .gap_1()
+            .bg(rgb(if selected {
                 0x36312d
             } else if spec.star {
                 0x241f1c
             } else {
                 0x171717
             }))
-            .cursor_pointer()
             .on_hover(cx.listener({
                 let target = path.clone();
                 move |v, over: &bool, _, cx| {
@@ -186,15 +241,44 @@ impl Viewer {
                         v.command(middle(target.clone()), cx);
                     }
                 }),
-            )
-            .on_click(cx.listener(move |v, _, _, cx| {
-                v.command((spec.open_with)(path.clone()), cx);
-            }));
+            );
+        if pending {
+            row = row.child(div().w(px(23.)).flex().justify_center().child("…"));
+        } else if known_empty {
+            row = row.child(div().w(px(23.)));
+        } else {
+            row = row.child(
+                div()
+                    .id(("nav-toggle", path_id(&path)))
+                    .w(px(23.))
+                    .flex()
+                    .justify_center()
+                    .text_color(rgb(0x999999))
+                    .cursor_pointer()
+                    .child(if open { "▾" } else { "▸" })
+                    .on_click(cx.listener(move |v, _, _, cx| {
+                        cx.stop_propagation();
+                        v.command(nav_toggle_command(group, toggle.clone()), cx);
+                    })),
+            );
+        }
         if spec.star {
             row = row.child(glyph("\u{e735}", 12.).text_color(rgb(SAND)));
         }
-        row.text_color(rgb(if spec.open { 0xffffff } else { 0xd6d6d6 }))
-            .child(div().flex_1().min_w_0().truncate().child(label))
+        row.text_color(rgb(if selected { 0xffffff } else { 0xd6d6d6 }))
+            .child(
+                div()
+                    .id(("nav-name", path_id(&path)))
+                    .flex_1()
+                    .min_w_0()
+                    .truncate()
+                    .cursor_pointer()
+                    .child(label)
+                    .on_click(cx.listener(move |v, _, _, cx| {
+                        v.command(nav_name_command(spec.open_with, path.clone()), cx);
+                    })),
+            )
+            .into_any_element()
     }
 }
 pub(super) fn document_icon() -> Div {
@@ -266,4 +350,31 @@ pub(super) fn folder_icon(large: bool, selected: bool) -> Div {
                 .border_color(ink)
                 .bg(rgb(0x282522)),
         )
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{nav_name_command, nav_toggle_command};
+    use crate::application::viewing::{NavGroup, ViewerCommand};
+    use std::path::PathBuf;
+
+    #[test]
+    fn nav_name_click_opens_without_toggling() {
+        let path = PathBuf::from("photos");
+        assert_eq!(
+            nav_name_command(ViewerCommand::OpenOpened, path.clone()),
+            ViewerCommand::OpenOpened(path.clone())
+        );
+        assert_eq!(
+            nav_name_command(ViewerCommand::OpenFavorite, path.clone()),
+            ViewerCommand::OpenFavorite(path.clone())
+        );
+        assert_eq!(
+            nav_toggle_command(NavGroup::Opened, path.clone()),
+            ViewerCommand::ToggleBranch {
+                group: NavGroup::Opened,
+                path
+            }
+        );
+    }
 }

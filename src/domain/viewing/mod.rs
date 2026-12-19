@@ -1,5 +1,7 @@
 mod display_unit;
-pub(crate) use display_unit::{DisplayUnit, display_units, navigate, unit_index};
+pub(crate) use display_unit::{
+    DisplayUnit, display_units, is_last_unit, navigate, unit_index, unit_start,
+};
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub(crate) enum DisplayMode {
