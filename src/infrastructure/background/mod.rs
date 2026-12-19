@@ -2,7 +2,7 @@ use crate::application::navigation::Destination;
 use crate::{
     application::{
         loading::{DecodedImage, ImageRequest, ImageResult, PixelOrder},
-        ports::{BackgroundEvent, BackgroundPort},
+        ports::{BackgroundEvent, BackgroundPort, MediaSnapshot},
     },
     domain::image::{ImageList, ImageMetadata},
 };
@@ -61,6 +61,7 @@ pub(crate) struct WorkerBackend {
     rx: mpsc::Receiver<BackgroundEvent>,
     display_rx: mpsc::Receiver<BackgroundEvent>,
     prefetch_rx: mpsc::Receiver<BackgroundEvent>,
+    player: super::playback::MediaPlayer,
     wake: Wake,
 }
 impl WorkerBackend {
@@ -166,6 +167,7 @@ impl WorkerBackend {
             rx,
             display_rx,
             prefetch_rx,
+            player: super::playback::MediaPlayer::new(wake.clone()),
             wake,
         }
     }
@@ -287,6 +289,28 @@ impl BackgroundPort for WorkerBackend {
         drop(queue);
         wake.notify_all();
     }
+    fn open_media(&mut self, generation: u64, path: PathBuf) {
+        let root = self.scope.lock().unwrap().clone();
+        self.player.open(generation, root, path);
+    }
+    fn play_media(&mut self) {
+        self.player.play();
+    }
+    fn pause_media(&mut self) {
+        self.player.pause();
+    }
+    fn seek_media(&mut self, seconds: f64) {
+        self.player.seek(seconds);
+    }
+    fn stop_media(&mut self) {
+        self.player.stop();
+    }
+    fn set_media_volume(&mut self, volume: f32) {
+        self.player.set_volume(volume);
+    }
+    fn media_snapshot(&mut self) -> MediaSnapshot {
+        self.player.snapshot()
+    }
     fn poll(&mut self) -> Vec<BackgroundEvent> {
         let events: Vec<_> = self
             .rx
@@ -306,6 +330,7 @@ impl BackgroundPort for WorkerBackend {
 impl Drop for WorkerBackend {
     fn drop(&mut self) {
         self.stopped.store(true, Ordering::Relaxed);
+        self.player.stop();
         let (lock, wake) = &*self.queue;
         lock.lock().unwrap().closed = true;
         wake.notify_all();

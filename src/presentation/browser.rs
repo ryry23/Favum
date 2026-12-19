@@ -649,6 +649,25 @@ impl Viewer {
                     );
                     continue;
                 }
+                if let Some(index) = c.media_index(i) {
+                    let label = c.media[index]
+                        .file_name()
+                        .unwrap_or(c.media[index].as_os_str())
+                        .to_string_lossy()
+                        .into_owned();
+                    grid = grid.child(
+                        tile.flex()
+                            .flex_col()
+                            .items_center()
+                            .justify_center()
+                            .overflow_hidden()
+                            .gap_3()
+                            .px_2()
+                            .child(sidebar::media_icon())
+                            .child(div().w_full().text_center().truncate().child(label)),
+                    );
+                    continue;
+                }
                 let Some(index) = c.image_index(i) else {
                     continue;
                 };

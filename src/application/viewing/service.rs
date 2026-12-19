@@ -4,7 +4,7 @@ use crate::{
         browsing::FolderContents,
         loading::{ImageRequest, ImageResult, LoadingCoordinator},
         navigation::Destination,
-        ports::{BackgroundEvent, BackgroundPort, SettingsStore},
+        ports::{BackgroundEvent, BackgroundPort, MediaSnapshot, SettingsStore},
         settings::{AppSettings, NavExpand, NavGroup, thumbnail_edge, thumbnail_pitch},
     },
     domain::navigation::{Step, contains},
@@ -16,7 +16,7 @@ use std::{
     sync::Arc,
 };
 
-#[derive(Debug, PartialEq, Eq)]
+#[derive(Debug, PartialEq)]
 pub(crate) enum ViewerCommand {
     OpenRoot(PathBuf),
     OpenFavorite(PathBuf),
@@ -50,6 +50,9 @@ pub(crate) enum ViewerCommand {
     SetThumbnailEdge(u32),
     RefreshFolder,
     Seek(usize),
+    TogglePlayback,
+    SeekMedia(f64),
+    SetVolume(f32),
 }
 #[path = "background_tabs.rs"]
 mod background_tabs;
@@ -77,6 +80,9 @@ pub(crate) struct ViewerService {
     error: Option<String>,
     loading: LoadingCoordinator,
     posted: Option<(Vec<ImageRequest>, Vec<ImageRequest>)>,
+    media: MediaSnapshot,
+    volume: f32,
+    media_request: Option<(u64, PathBuf)>,
     backend: Box<dyn BackgroundPort>,
     store: Box<dyn SettingsStore>,
 }
@@ -172,9 +178,13 @@ impl ViewerService {
             picking: false,
             loading: Default::default(),
             posted: None,
+            media: MediaSnapshot::default(),
+            volume: 1.,
+            media_request: None,
             backend,
             store,
         };
+        service.backend.set_media_volume(service.volume);
         if let Some(root) = restored {
             service.start(Destination::Restore(root, folder), None);
         }
@@ -210,7 +220,9 @@ impl ViewerService {
         request
     }
     pub fn view_count(&self) -> usize {
-        if self.tab.document.is_some() {
+        if self.tab.media.is_some() {
+            0
+        } else if self.tab.document.is_some() {
             self.tab.frames
         } else {
             self.current_contents().map(|c| c.images.len()).unwrap_or(0)
@@ -218,6 +230,15 @@ impl ViewerService {
     }
     pub fn document_path(&self) -> Option<&PathBuf> {
         self.tab.document.as_ref()
+    }
+    pub fn media_path(&self) -> Option<&PathBuf> {
+        self.tab.media.as_ref()
+    }
+    pub fn media(&self) -> &MediaSnapshot {
+        &self.media
+    }
+    pub fn viewing_media(&self) -> bool {
+        self.state().viewing && self.tab.media.is_some()
     }
     pub fn viewing_path(&self) -> Option<&PathBuf> {
         self.state().viewing.then(|| self.tab.image()).flatten()
@@ -478,8 +499,7 @@ impl ViewerService {
         self.suspend();
         self.tab.favorites_list = true;
         self.tab.viewer = Default::default();
-        self.tab.document = None;
-        self.tab.frames = 0;
+        self.tab.clear_open();
         self.tab.browser.selection = None;
         self.activate();
         self.save();
@@ -513,7 +533,7 @@ impl ViewerService {
         }
     }
     fn showing_image(&self) -> bool {
-        self.state().viewing && self.tab.document.is_none()
+        self.state().viewing && self.tab.document.is_none() && self.tab.media.is_none()
     }
     pub fn can_navigate(&self, step: Step) -> bool {
         if self.picking {
@@ -637,7 +657,7 @@ impl ViewerService {
             ViewerCommand::ShowList if self.state().viewing => self.local_step(Step::Back),
             ViewerCommand::Next if !self.state().viewing => self.move_selection(1, items),
             ViewerCommand::Previous if !self.state().viewing => self.move_selection(-1, items),
-            ViewerCommand::Next | ViewerCommand::Previous => {
+            ViewerCommand::Next | ViewerCommand::Previous if !self.viewing_media() => {
                 let direction = if command == ViewerCommand::Next {
                     Direction::Next
                 } else {
@@ -647,15 +667,34 @@ impl ViewerService {
                 self.state_mut().navigate(mode, count, direction);
                 self.tab.record_image();
             }
-            ViewerCommand::Seek(index) if self.state().viewing => {
+            ViewerCommand::Seek(index) if self.state().viewing && !self.viewing_media() => {
                 let mode = self.display_mode;
                 if self.state_mut().seek(mode, count, index) {
                     self.tab.record_image();
                 }
             }
+            ViewerCommand::TogglePlayback if self.viewing_media() => {
+                if self.media.playing {
+                    self.backend.pause_media();
+                    self.media.playing = false;
+                } else {
+                    self.backend.play_media();
+                    self.media.playing = true;
+                }
+            }
+            ViewerCommand::SeekMedia(ratio) if self.viewing_media() => {
+                let seconds = ratio.clamp(0., 1.) * self.media.duration.max(0.);
+                self.backend.seek_media(seconds);
+                self.media.position = seconds;
+            }
+            ViewerCommand::SetVolume(volume) if self.viewing_media() => {
+                self.volume = crate::application::ports::clamp_volume(volume);
+                self.backend.set_media_volume(self.volume);
+                self.media.volume = self.volume;
+            }
             ViewerCommand::MoveSelection(delta) => self.move_selection(delta, items),
             ViewerCommand::RefreshFolder if !self.picking => self.refresh_folder(),
-            ViewerCommand::SetDisplayMode(mode) => {
+            ViewerCommand::SetDisplayMode(mode) if !self.viewing_media() => {
                 self.display_mode = mode;
                 self.save();
             }
@@ -695,7 +734,24 @@ impl ViewerService {
             }
         }
         self.settle();
+        self.sync_media();
         images
+    }
+    fn sync_media(&mut self) {
+        if !self.viewing_media() {
+            return;
+        }
+        let snapshot = self.backend.media_snapshot();
+        if snapshot.generation != self.loading.generation()
+            || self.tab.media.as_ref() != Some(&snapshot.path)
+        {
+            return;
+        }
+        if let Some(error) = snapshot.error.clone() {
+            self.error = Some(error);
+        }
+        self.media = snapshot;
+        self.media.volume = self.volume;
     }
 }
 impl Drop for ViewerService {

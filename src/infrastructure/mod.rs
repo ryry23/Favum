@@ -3,3 +3,4 @@ mod document;
 mod filesystem;
 mod imaging;
 pub(crate) mod persistence;
+mod playback;

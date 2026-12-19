@@ -3760,6 +3760,7 @@ dependencies = [
  "ron",
  "roxmltree 0.20.0",
  "serde",
+ "windows 0.61.3",
  "windows-sys 0.61.2",
  "zip",
 ]

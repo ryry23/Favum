@@ -64,6 +64,11 @@ pub(super) const SEEK_BAR_ACTIVE: f32 = 6.;
 pub(super) const SEEK_PREVIEW: f32 = 120.;
 pub(super) const SEEK_THUMB: f32 = 10.;
 pub(super) const SEEK_REVEAL: f32 = 32.;
+pub(super) const VOLUME_BAR_W: f32 = 4.;
+pub(super) const VOLUME_BAR_H: f32 = 96.;
+pub(super) const VOLUME_INSET: f32 = 12.;
+pub(super) const VOLUME_STEP: f32 = 0.05;
+pub(super) const VOLUME_HIDE_MS: u64 = 1000;
 
 pub(super) fn seek_t(x: f32, origin: f32, width: f32) -> f32 {
     if width <= 0. {
@@ -97,6 +102,18 @@ pub(super) fn preview_left(center: f32, width: f32, pane_left: f32, pane_width: 
 }
 pub(super) fn in_seek_band(y: f32, height: f32, band: f32) -> bool {
     height > 0. && y >= height - band && y <= height
+}
+
+/// Right-edge volume track: `[left, top, width, height]`. Sits above the seek hit band.
+pub(super) fn volume_track(pane_left: f32, width: f32, height: f32) -> [f32; 4] {
+    let bar_h = VOLUME_BAR_H.min((height - SEEK_HIT - VOLUME_INSET * 2.).max(0.));
+    let left = (width - VOLUME_INSET - VOLUME_BAR_W).max(pane_left);
+    let top = (height - SEEK_HIT - VOLUME_INSET - bar_h).max(0.);
+    [left, top, VOLUME_BAR_W, bar_h]
+}
+
+pub(super) fn volume_fill_h(track_h: f32, volume: f32) -> f32 {
+    track_h.max(0.) * volume.clamp(0., 1.)
 }
 
 /// One notch is one step. Precise input steps after 40 logical points in one direction.
@@ -211,6 +228,17 @@ mod tests {
         assert_eq!(preview_left(400., 80., 200., 400.), 360.);
         assert!(in_seek_band(700., 720., SEEK_HIT));
         assert!(!in_seek_band(690., 720., SEEK_HIT));
+    }
+    #[test]
+    fn volume_track_stays_on_the_right_above_the_seek_bar() {
+        let [left, top, width, height] = volume_track(200., 800., 720.);
+        assert_eq!(width, VOLUME_BAR_W);
+        assert_eq!(height, VOLUME_BAR_H);
+        assert_eq!(left, 800. - VOLUME_INSET - VOLUME_BAR_W);
+        assert_eq!(top, 720. - SEEK_HIT - VOLUME_INSET - VOLUME_BAR_H);
+        assert!(top + height <= 720. - SEEK_HIT);
+        assert_eq!(volume_fill_h(height, 0.5), height * 0.5);
+        assert_eq!(volume_fill_h(height, 2.), height);
     }
     #[test]
     fn view_bound_rounds_each_side_up_to_256() {

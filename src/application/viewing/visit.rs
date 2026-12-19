@@ -39,6 +39,7 @@ impl ViewerService {
                 self.tab.nav.history.commit(path, None);
                 self.tab.nav.offset = 0.;
                 self.tab.viewer = Default::default();
+                self.tab.clear_open();
                 self.tab.browser.selection = None;
                 self.activate();
             }
@@ -130,6 +131,9 @@ impl ViewerService {
         self.tab.browser.pending.clear();
         self.backend.set_generation(generation);
         self.backend.replace_images(Vec::new(), Vec::new());
+        self.backend.stop_media();
+        self.media = Default::default();
+        self.media_request = None;
         self.backend
             .set_scope(self.tab.root.clone().unwrap_or_default());
         if self.tab.document.is_some() && self.tab.frames == 0 {
@@ -263,11 +267,12 @@ impl ViewerService {
             if let Some(index) = contents.images.iter().position(|img| img.path == path) {
                 self.tab.viewer.selected = Some(index);
                 self.tab.browser.selection = contents.image_item(index);
+            } else if contents.media.iter().any(|item| item == &path) {
+                self.tab.browser.selection = contents.index_of(&path);
             } else if let Some(index) = contents.index_of(&path) {
                 self.tab.browser.selection = Some(index);
             } else {
-                self.tab.document = None;
-                self.tab.frames = 0;
+                self.tab.clear_open();
                 self.tab.viewer = Default::default();
                 self.tab.browser.selection = None;
                 self.tab.nav.history.clear_image();
@@ -281,6 +286,15 @@ impl ViewerService {
     pub(super) fn settle(&mut self) {
         if let Some(folder) = self.folder().cloned() {
             self.ensure_folder(folder);
+        }
+        if self.viewing_media()
+            && let Some(path) = self.tab.media.clone()
+        {
+            let generation = self.loading.generation();
+            if self.media_request.as_ref() != Some(&(generation, path.clone())) {
+                self.backend.open_media(generation, path.clone());
+                self.media_request = Some((generation, path));
+            }
         }
         if self.state().viewing
             && self.tab.document.is_some()
@@ -301,6 +315,7 @@ impl ViewerService {
         }
         if self.state().viewing
             && self.tab.document.is_none()
+            && self.tab.media.is_none()
             && self.display_mode.is_spread()
             && self.state_mut().units.is_none()
             && !self.state_mut().metadata_pending

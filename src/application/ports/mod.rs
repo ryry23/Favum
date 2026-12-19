@@ -7,7 +7,46 @@ use crate::{
     },
     domain::image::{ImageList, ImageMetadata},
 };
-use std::path::PathBuf;
+use std::{path::PathBuf, sync::Arc};
+
+#[derive(Clone)]
+pub(crate) struct MediaSnapshot {
+    pub generation: u64,
+    pub path: PathBuf,
+    pub duration: f64,
+    pub position: f64,
+    pub playing: bool,
+    pub has_video: bool,
+    pub width: u32,
+    pub height: u32,
+    pub bgra: Option<Arc<Vec<u8>>>,
+    pub frame_id: u64,
+    pub error: Option<String>,
+    pub ready: bool,
+    pub volume: f32,
+}
+impl Default for MediaSnapshot {
+    fn default() -> Self {
+        Self {
+            generation: 0,
+            path: PathBuf::new(),
+            duration: 0.,
+            position: 0.,
+            playing: false,
+            has_video: false,
+            width: 0,
+            height: 0,
+            bgra: None,
+            frame_id: 0,
+            error: None,
+            ready: false,
+            volume: 1.,
+        }
+    }
+}
+pub(crate) fn clamp_volume(volume: f32) -> f32 {
+    volume.clamp(0., 1.)
+}
 
 pub(crate) enum BackgroundEvent {
     Visited {
@@ -58,6 +97,13 @@ pub(crate) trait BackgroundPort {
     fn set_generation(&mut self, generation: u64);
     /// Replaces queued decodes. `display` never waits behind `prefetch`; each list is in priority order.
     fn replace_images(&mut self, display: Vec<ImageRequest>, prefetch: Vec<ImageRequest>);
+    fn open_media(&mut self, generation: u64, path: PathBuf);
+    fn play_media(&mut self);
+    fn pause_media(&mut self);
+    fn seek_media(&mut self, seconds: f64);
+    fn stop_media(&mut self);
+    fn set_media_volume(&mut self, volume: f32);
+    fn media_snapshot(&mut self) -> MediaSnapshot;
     fn poll(&mut self) -> Vec<BackgroundEvent>;
 }
 pub(crate) trait SettingsStore {

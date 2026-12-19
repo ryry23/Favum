@@ -4,7 +4,7 @@ use crate::{
         browsing::FolderContents,
         loading::ImageRequest,
         navigation::{Destination, Visit},
-        ports::{BackgroundEvent, BackgroundPort, SettingsStore},
+        ports::{BackgroundEvent, BackgroundPort, MediaSnapshot, SettingsStore},
         settings::AppSettings,
     },
     domain::image::{Image, ImageList},
@@ -22,6 +22,9 @@ pub(super) struct FakeIo {
     pub(super) cover_scans: Vec<(u64, PathBuf)>,
     pub(super) tree_scans: Vec<(u64, PathBuf)>,
     pub(super) outlines: Vec<(u64, PathBuf)>,
+    pub(super) media_opens: Vec<(u64, PathBuf)>,
+    pub(super) media_playing: bool,
+    pub(super) media: MediaSnapshot,
 }
 pub(super) struct FakeBackend(pub(super) Rc<RefCell<FakeIo>>);
 impl BackgroundPort for FakeBackend {
@@ -65,6 +68,48 @@ impl BackgroundPort for FakeBackend {
         let mut io = self.0.borrow_mut();
         io.replacements += 1;
         io.image_requests = (display, prefetch);
+    }
+    fn open_media(&mut self, generation: u64, path: PathBuf) {
+        let mut io = self.0.borrow_mut();
+        io.media_opens.push((generation, path.clone()));
+        let volume = io.media.volume;
+        io.media = MediaSnapshot {
+            generation,
+            path,
+            duration: 10.,
+            ready: true,
+            volume,
+            ..Default::default()
+        };
+        io.media_playing = false;
+    }
+    fn play_media(&mut self) {
+        let mut io = self.0.borrow_mut();
+        io.media_playing = true;
+        io.media.playing = true;
+    }
+    fn pause_media(&mut self) {
+        let mut io = self.0.borrow_mut();
+        io.media_playing = false;
+        io.media.playing = false;
+    }
+    fn seek_media(&mut self, seconds: f64) {
+        self.0.borrow_mut().media.position = seconds;
+    }
+    fn stop_media(&mut self) {
+        let mut io = self.0.borrow_mut();
+        io.media_playing = false;
+        let volume = io.media.volume;
+        io.media = MediaSnapshot {
+            volume,
+            ..Default::default()
+        };
+    }
+    fn set_media_volume(&mut self, volume: f32) {
+        self.0.borrow_mut().media.volume = crate::application::ports::clamp_volume(volume);
+    }
+    fn media_snapshot(&mut self) -> MediaSnapshot {
+        self.0.borrow().media.clone()
     }
     fn poll(&mut self) -> Vec<BackgroundEvent> {
         std::mem::take(&mut self.0.borrow_mut().events)

@@ -280,7 +280,9 @@ impl Viewer {
             };
         }
         if viewing {
-            menu = menu.child(submenu("表示モード　　　 ▶", cx));
+            if self.service.media_path().is_none() {
+                menu = menu.child(submenu("表示モード　　　 ▶", cx));
+            }
             if let Some(path) = self.service.viewing_path().cloned() {
                 menu = menu.child(item("reveal", "エクスプローラで表示").on_click(cx.listener(
                     move |v, _, _, cx| v.command(ViewerCommand::OpenInExplorer(path.clone()), cx),

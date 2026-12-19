@@ -134,6 +134,8 @@ pub(super) fn scan(root: &Path, path: &Path) -> FolderContents {
                     contents.images.push(Image { path });
                 } else if kind.is_file() && super::document::is_document(&path) {
                     contents.documents.push(path);
+                } else if kind.is_file() && super::playback::is_media(&path) {
+                    contents.media.push(path);
                 }
             }
         }
@@ -231,6 +233,7 @@ fn sort_by_name(contents: &mut FolderContents) {
     contents
         .documents
         .sort_by_cached_key(|path| name_order(path));
+    contents.media.sort_by_cached_key(|path| name_order(path));
     contents
         .images
         .sort_by_cached_key(|image| name_order(&image.path));
@@ -359,6 +362,8 @@ mod tests {
         }
         fs::write(child.join("notes.txt"), b"x").unwrap();
         fs::write(child.join("book.epub"), b"x").unwrap();
+        fs::write(child.join("clip.mp4"), b"x").unwrap();
+        fs::write(child.join("song.mp3"), b"x").unwrap();
         let nested = child.join("nested");
         fs::create_dir(&nested).unwrap();
         fs::write(nested.join("0.png"), b"x").unwrap();
@@ -385,6 +390,7 @@ mod tests {
         let _cleanup = TempDir(base.clone());
         fs::write(mixed.join("z.png"), b"x").unwrap();
         fs::write(mixed.join("a.EPUB"), b"x").unwrap();
+        fs::write(mixed.join("b.mp3"), b"x").unwrap();
         let opened = visit(Destination::Root(base.join("root"))).unwrap();
         let folder = opened.root.join("mixed");
         let contents = scan(&opened.root, &folder);
@@ -402,6 +408,41 @@ mod tests {
                 .iter()
                 .any(|path| path.ends_with("a.EPUB"))
         );
+        assert!(contents.media.iter().any(|path| path.ends_with("b.mp3")));
+        assert!(
+            !contents
+                .images
+                .iter()
+                .any(|image| image.path.ends_with("b.mp3"))
+        );
+    }
+    #[test]
+    fn media_stays_out_of_images_and_covers() {
+        let base = std::env::temp_dir().join(format!("pixhive-media-{}", std::process::id()));
+        let _ = fs::remove_dir_all(&base);
+        let child = base.join("root").join("child");
+        fs::create_dir_all(&child).unwrap();
+        let _cleanup = TempDir(base.clone());
+        fs::write(child.join("z.png"), b"x").unwrap();
+        fs::write(child.join("a.mp4"), b"x").unwrap();
+        fs::write(child.join("b.MP3"), b"x").unwrap();
+        fs::write(child.join("c.wav"), b"x").unwrap();
+        fs::write(child.join("d.mkv"), b"x").unwrap();
+        let opened = visit(Destination::Root(base.join("root"))).unwrap();
+        let folder = opened.root.join("child");
+        let contents = scan(&opened.root, &folder);
+        assert_eq!(contents.media.len(), 3);
+        assert_eq!(contents.images.len(), 1);
+        assert_eq!(
+            first_image(&opened.root, &folder)
+                .unwrap()
+                .file_name()
+                .unwrap(),
+            "z.png"
+        );
+        assert_eq!(contents.index_of(&folder.join("a.mp4")), Some(0));
+        assert_eq!(contents.image_index(0), None);
+        assert_eq!(contents.media_index(0), Some(0));
     }
     struct TempDir(PathBuf);
     impl Drop for TempDir {

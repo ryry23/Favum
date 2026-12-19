@@ -13,6 +13,7 @@ pub(super) struct TabState {
     pub viewer: ViewerState,
     pub document: Option<PathBuf>,
     pub frames: usize,
+    pub media: Option<PathBuf>,
     pub favorites_list: bool,
 }
 
@@ -31,6 +32,9 @@ impl TabState {
         self.browser.selection = self.nav.arrived(folder.clone(), &contents);
         self.browser.accept(self.browser.epoch, folder, contents);
         self.viewer = ViewerState::default();
+        self.document = None;
+        self.frames = 0;
+        self.media = None;
     }
     pub(super) fn current(&self) -> Option<&Arc<FolderContents>> {
         self.browser.contents.get(self.folder()?)
@@ -38,6 +42,11 @@ impl TabState {
     pub(super) fn image(&self) -> Option<&PathBuf> {
         if self.viewer.viewing
             && let Some(path) = &self.document
+        {
+            return Some(path);
+        }
+        if self.viewer.viewing
+            && let Some(path) = &self.media
         {
             return Some(path);
         }
@@ -63,6 +72,9 @@ impl TabState {
             .history
             .remember(Some(image.path.clone()), self.nav.offset);
         self.nav.history.commit(folder, None);
+        self.document = None;
+        self.frames = 0;
+        self.media = None;
         self.viewer = ViewerState {
             viewing: true,
             selected: Some(index),
@@ -86,12 +98,42 @@ impl TabState {
         }
         self.document = Some(path);
         self.frames = 0;
+        self.media = None;
         self.viewer = ViewerState {
             viewing: true,
             selected: Some(0),
             ..Default::default()
         };
         self.record_image();
+    }
+    pub(super) fn show_media(&mut self, path: PathBuf, from_list: bool) {
+        let Some(folder) = self.folder().cloned() else {
+            return;
+        };
+        let Some(contents) = self.current().cloned() else {
+            return;
+        };
+        if from_list {
+            self.browser.selection = contents.index_of(&path);
+            self.nav
+                .history
+                .remember(Some(path.clone()), self.nav.offset);
+            self.nav.history.commit(folder, None);
+        }
+        self.document = None;
+        self.frames = 0;
+        self.media = Some(path);
+        self.viewer = ViewerState {
+            viewing: true,
+            selected: Some(0),
+            ..Default::default()
+        };
+        self.record_image();
+    }
+    pub(super) fn clear_open(&mut self) {
+        self.document = None;
+        self.frames = 0;
+        self.media = None;
     }
 }
 

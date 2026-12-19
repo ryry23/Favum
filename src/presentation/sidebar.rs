@@ -281,6 +281,34 @@ impl Viewer {
             .into_any_element()
     }
 }
+pub(super) fn media_icon() -> Div {
+    let ink = rgb(0xa7a7a7);
+    div()
+        .relative()
+        .flex_none()
+        .w(px(52.))
+        .h(px(40.))
+        .child(
+            div()
+                .absolute()
+                .top(px(4.))
+                .left(px(2.))
+                .w(px(48.))
+                .h(px(32.))
+                .border_1()
+                .border_color(ink),
+        )
+        .child(
+            div()
+                .absolute()
+                .top(px(14.))
+                .left(px(20.))
+                .w(px(12.))
+                .h(px(12.))
+                .border_1()
+                .border_color(ink),
+        )
+}
 pub(super) fn document_icon() -> Div {
     let ink = rgb(0xa7a7a7);
     div()

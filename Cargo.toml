@@ -40,3 +40,11 @@ opt-level = 3
 dunce = "1.0.5"
 raw-window-handle = "0.6.2"
 windows-sys = { version = "0.61.2", features = ["Win32_UI_WindowsAndMessaging"] }
+windows = { version = "0.61.3", features = [
+    "Win32_Foundation",
+    "Win32_Media_Audio",
+    "Win32_Media_MediaFoundation",
+    "Win32_System_Com",
+    "Win32_System_Com_StructuredStorage",
+    "Win32_System_Variant",
+] }

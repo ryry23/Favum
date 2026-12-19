@@ -8,6 +8,7 @@ mod image_pane;
 mod layout;
 mod menus;
 mod seek_bar;
+mod volume;
 
 use crate::{
     application::{
@@ -18,7 +19,7 @@ use crate::{
 };
 use gpui::{prelude::*, *};
 use image_cache::ImageCache;
-use std::time::Instant;
+use std::{sync::Arc, time::Instant};
 
 pub(crate) struct Viewer {
     service: ViewerService,
@@ -41,6 +42,11 @@ pub(crate) struct Viewer {
     wheel_sum: f32,
     thumbnail_wheel: f32,
     seek: seek_bar::SeekBar,
+    media_frame: Option<(u64, Arc<gpui::RenderImage>)>,
+    media_click: bool,
+    volume_shown: Option<Instant>,
+    volume_hide: u64,
+    volume_wheel: f32,
     _wake: Task<()>,
 }
 
@@ -81,6 +87,11 @@ impl Viewer {
             wheel_sum: 0.,
             thumbnail_wheel: 0.,
             seek: seek_bar::SeekBar::default(),
+            media_frame: None,
+            media_click: false,
+            volume_shown: None,
+            volume_hide: 0,
+            volume_wheel: 0.,
             _wake: wake,
         }
     }
@@ -171,8 +182,14 @@ impl Viewer {
             }
             _ => {}
         }
-        if !matches!(command, ViewerCommand::Seek(_)) {
+        if !matches!(
+            command,
+            ViewerCommand::Seek(_) | ViewerCommand::SeekMedia(_) | ViewerCommand::SetVolume(_)
+        ) {
             self.clear_seek();
+        }
+        if !matches!(command, ViewerCommand::SetVolume(_)) {
+            self.hide_volume();
         }
         if matches!(
             command,
@@ -190,6 +207,30 @@ impl Viewer {
         self.menu = None;
         self.submenu_open = false;
         cx.notify();
+    }
+    fn media_image(
+        &mut self,
+        window: &mut Window,
+        media: &crate::application::ports::MediaSnapshot,
+    ) -> Option<Arc<gpui::RenderImage>> {
+        let frame = media.bgra.as_ref()?;
+        if media.width == 0 || media.height == 0 {
+            return None;
+        }
+        if self
+            .media_frame
+            .as_ref()
+            .is_some_and(|(id, _)| *id == media.frame_id)
+        {
+            return self.media_frame.as_ref().map(|(_, image)| image.clone());
+        }
+        if let Some((_, old)) = self.media_frame.take() {
+            let _ = window.drop_image(old);
+        }
+        let buffer = image::RgbaImage::from_raw(media.width, media.height, frame.as_ref().clone())?;
+        let image = Arc::new(gpui::RenderImage::new(vec![image::Frame::new(buffer)]));
+        self.media_frame = Some((media.frame_id, image.clone()));
+        Some(image)
     }
 }
 
@@ -289,6 +330,10 @@ impl Render for Viewer {
                     this.seek.x = f32::from(e.position.x);
                     this.seek.y = f32::from(e.position.y);
                     this.finish_seek(left, width, cx);
+                    if this.media_click {
+                        this.media_click = false;
+                        this.command(ViewerCommand::TogglePlayback, cx);
+                    }
                 }),
             )
             .on_key_down(cx.listener(|this, event: &KeyDownEvent, window, cx| {
@@ -370,26 +415,33 @@ impl Render for Viewer {
                     this.command(ViewerCommand::RefreshFolder, cx);
                     return;
                 }
+                let media = this.service.viewing_media();
                 let command = match key {
                     "o" if event.keystroke.modifiers.control => Some(ViewerCommand::PickFolder),
                     "enter" if !viewing => Some(ViewerCommand::OpenItem(
                         this.service.list_selection().unwrap_or(0),
                     )),
-                    "left" | "right" if viewing => Some(image_pane::horizontal_command(
+                    "left" | "right" if viewing && !media => Some(image_pane::horizontal_command(
                         key,
                         this.service.display_mode() == DisplayMode::ToLeft,
                     )),
-                    "right" => Some(ViewerCommand::Next),
-                    "left" => Some(ViewerCommand::Previous),
+                    "right" if !media => Some(ViewerCommand::Next),
+                    "left" if !media => Some(ViewerCommand::Previous),
                     "up" if !viewing => Some(ViewerCommand::MoveSelection(
                         -(this.browser.columns as isize),
                     )),
                     "down" if !viewing => {
                         Some(ViewerCommand::MoveSelection(this.browser.columns as isize))
                     }
-                    "1" if viewing => Some(ViewerCommand::SetDisplayMode(DisplayMode::Single)),
-                    "2" if viewing => Some(ViewerCommand::SetDisplayMode(DisplayMode::ToLeft)),
-                    "3" if viewing => Some(ViewerCommand::SetDisplayMode(DisplayMode::ToRight)),
+                    "1" if viewing && !media => {
+                        Some(ViewerCommand::SetDisplayMode(DisplayMode::Single))
+                    }
+                    "2" if viewing && !media => {
+                        Some(ViewerCommand::SetDisplayMode(DisplayMode::ToLeft))
+                    }
+                    "3" if viewing && !media => {
+                        Some(ViewerCommand::SetDisplayMode(DisplayMode::ToRight))
+                    }
                     _ => None,
                 };
                 if !viewing && matches!(key, "left" | "right" | "up" | "down") {
@@ -419,6 +471,12 @@ impl Render for Viewer {
                             f32::from(event.position.x) - left,
                             width - left,
                         );
+                    if this.service.viewing_media() && in_image && event.click_count == 1 {
+                        this.media_click = true;
+                    }
+                    if this.service.viewing_media() && in_image && event.click_count == 2 {
+                        this.media_click = false;
+                    }
                     if !fullscreen && this.image_clicks.should_toggle(in_band, event.click_count) {
                         window::toggle_maximized(window);
                     }
@@ -438,6 +496,16 @@ impl Render for Viewer {
                     ScrollDelta::Lines(p) => (p.x, p.y, false),
                 };
                 if y == 0. || x.abs() > y.abs() {
+                    return;
+                }
+                if this.service.viewing_media() {
+                    let steps = layout::thumbnail_scroll_steps(&mut this.volume_wheel, y, precise);
+                    if steps == 0 {
+                        return;
+                    }
+                    let next = this.service.media().volume + steps as f32 * layout::VOLUME_STEP;
+                    this.reveal_volume(cx);
+                    this.command(ViewerCommand::SetVolume(next), cx);
                     return;
                 }
                 let now = Instant::now();
@@ -473,6 +541,7 @@ impl Render for Viewer {
             }));
         root = self.attach_images(root, window, left, top, width, height);
         root = self.attach_seek_bar(root, left, width, height, fullscreen, window.scale_factor());
+        root = self.attach_volume_bar(root, left, width, height);
         if let Some(list) = list {
             root = root.child(list);
         }

@@ -11,7 +11,12 @@ if ($Test) {
 } else {
     cargo build --release --locked --manifest-path $manifest
     if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+    $built = if ($env:CARGO_TARGET_DIR) {
+        Join-Path $env:CARGO_TARGET_DIR "release/pixhive.exe"
+    } else {
+        "$PSScriptRoot/target/release/pixhive.exe"
+    }
     New-Item -ItemType Directory -Force (Split-Path -Parent $output) | Out-Null
-    Copy-Item "$PSScriptRoot/target/release/pixhive.exe" $output -Force
+    Copy-Item $built $output -Force
 }
 exit $LASTEXITCODE

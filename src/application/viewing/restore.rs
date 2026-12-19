@@ -54,7 +54,7 @@ impl ViewerService {
                     from_list: tab.viewer.viewing
                         && tab.nav.history.target(Step::Back) == Some(folder.as_path()),
                     folder,
-                    image: tab.image().cloned(),
+                    image: tab.media.is_none().then(|| tab.image().cloned()).flatten(),
                     selection,
                     offset: tab.nav.offset.round() as u32,
                     root: tab.root.clone(),
@@ -267,5 +267,36 @@ mod tests {
         assert_eq!(s.tab_count(), 1);
         assert!(!s.state().viewing);
         assert_eq!(s.active_index(), 0);
+    }
+    #[test]
+    fn restore_keeps_the_media_tab_on_the_list() {
+        use crate::application::{browsing::FolderContents, settings::SavedTab};
+        let (_, io, saved) = setup();
+        {
+            let mut st = saved.borrow_mut();
+            st.settings.root = Some("r".into());
+            st.settings.tabs = Some(vec![SavedTab {
+                folder: "r".into(),
+                image: Some("r/clip.mp4".into()),
+                selection: Some("r/clip.mp4".into()),
+                from_list: true,
+                ..Default::default()
+            }]);
+        }
+        let mut s = ViewerService::new(
+            Box::new(FakeBackend(io.clone())),
+            Box::new(FakeStore(saved)),
+        );
+        if let BackgroundEvent::Visited { result: Ok(v), .. } = &mut io.borrow_mut().events[0] {
+            v.contents = FolderContents {
+                media: vec!["r/clip.mp4".into()],
+                ..Default::default()
+            };
+        }
+        s.poll();
+        assert_eq!(s.tab_count(), 1);
+        assert!(!s.state().viewing);
+        assert!(s.media_path().is_none());
+        assert_eq!(s.list_selection(), Some(0));
     }
 }

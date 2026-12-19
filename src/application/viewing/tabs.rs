@@ -42,6 +42,9 @@ impl ViewerService {
             let selected = tab.viewer.selected?;
             return (tab.frames > 0).then_some((selected + 1, tab.frames));
         }
+        if tab.media.is_some() {
+            return None;
+        }
         Some((tab.viewer.selected? + 1, tab.current()?.images.len()))
     }
     fn swap_tab(&mut self, next: TabState) -> TabState {
@@ -130,6 +133,7 @@ impl ViewerService {
             self.suspend();
             self.tab.nav = Default::default();
             self.tab.viewer = Default::default();
+            self.tab.clear_open();
             self.tab.browser.selection = None;
             self.tab.favorites_list = false;
             self.activate();
@@ -154,8 +158,7 @@ impl ViewerService {
             return;
         };
         if let Some(index) = contents.images.iter().position(|img| img.path == *path) {
-            self.tab.document = None;
-            self.tab.frames = 0;
+            self.tab.clear_open();
             self.tab.viewer = ViewerState {
                 viewing: true,
                 selected: Some(index),
@@ -166,6 +169,7 @@ impl ViewerService {
         if contents.documents.iter().any(|item| item == path) {
             self.tab.document = Some(path.clone());
             self.tab.frames = 0;
+            self.tab.media = None;
             self.tab.viewer = ViewerState {
                 viewing: true,
                 selected: Some(0),
@@ -184,7 +188,7 @@ impl ViewerService {
             return;
         }
         let selected = self.tab.viewer.selected;
-        let was_document = self.tab.document.is_some();
+        let was_document = self.tab.document.is_some() || self.tab.media.is_some();
         if !self.tab.viewer.viewing {
             let path = self
                 .tab
@@ -196,8 +200,7 @@ impl ViewerService {
         self.suspend();
         self.tab.nav.step = Some(step);
         self.tab.browser.selection = self.tab.nav.arrived(folder, &c);
-        self.tab.document = None;
-        self.tab.frames = 0;
+        self.tab.clear_open();
         self.tab.viewer = Default::default();
         self.restore_image();
         if !self.tab.viewer.viewing
@@ -245,6 +248,26 @@ impl ViewerService {
                 self.activate();
             }
             self.save();
+        } else if let Some(index) = c.media_index(i) {
+            let path = c.media[index].clone();
+            if background {
+                let Some(folder) = self.folder().cloned() else {
+                    return;
+                };
+                let mut tab = TabState {
+                    root: self.root().cloned(),
+                    ..Default::default()
+                };
+                tab.nav.history.commit(folder.clone(), None);
+                tab.browser.contents.insert(folder, c);
+                tab.show_media(path, false);
+                self.insert_beside(tab, false);
+            } else {
+                self.suspend();
+                self.tab.show_media(path, true);
+                self.activate();
+            }
+            self.save();
         } else if let Some(index) = c.image_index(i) {
             self.open_image_tab(c, index, background);
         }
@@ -269,7 +292,7 @@ impl ViewerService {
         self.insert_beside(tab, !background);
     }
     pub(super) fn show_image_folder(&mut self) {
-        if self.tab.document.is_some() || !self.tab.viewer.viewing {
+        if self.tab.document.is_some() || self.tab.media.is_some() || !self.tab.viewer.viewing {
             return;
         }
         let image = self.tab.image().cloned();
@@ -531,6 +554,7 @@ mod tests {
         if let BackgroundEvent::Folder { contents, .. } = &mut io.borrow_mut().events[0] {
             contents.folders.push("r/sub".into());
             contents.documents.push("r/story.epub".into());
+            contents.media.push("r/clip.mp4".into());
         }
         s.poll();
         s.execute(OpenItem(1));
@@ -565,5 +589,52 @@ mod tests {
         s.execute(SelectTab(1));
         assert!(!s.can_navigate(Step::Back));
         assert_eq!(s.document_path(), Some(&PathBuf::from("r/story.epub")));
+    }
+    #[test]
+    fn media_opens_in_the_same_tab_and_stays_stopped() {
+        use ViewerCommand::*;
+        let (mut s, io, _) = setup();
+        s.execute(OpenRoot("r".into()));
+        s.poll();
+        folder(&io, s.generation(), "r", 2);
+        if let crate::application::ports::BackgroundEvent::Folder { contents, .. } =
+            &mut io.borrow_mut().events[0]
+        {
+            contents.media.push("r/clip.mp4".into());
+        }
+        s.poll();
+        s.execute(OpenItem(0));
+        assert!(s.state().viewing);
+        assert_eq!(s.media_path(), Some(&PathBuf::from("r/clip.mp4")));
+        assert_eq!(s.view_count(), 0);
+        s.poll();
+        assert_eq!(io.borrow().media_opens.len(), 1);
+        assert!(!s.media().playing);
+        s.execute(TogglePlayback);
+        assert!(s.media().playing);
+        s.execute(SeekMedia(0.5));
+        assert_eq!(s.media().position, 5.);
+        s.execute(SetVolume(0.4));
+        assert_eq!(s.media().volume, 0.4);
+        s.execute(ShowList);
+        s.poll();
+        s.execute(OpenItem(0));
+        s.poll();
+        assert_eq!(s.media().volume, 0.4);
+        s.execute(TogglePlayback);
+        assert!(s.media().playing);
+        s.execute(SeekMedia(0.5));
+        assert_eq!(s.media().position, 5.);
+        s.execute(ShowList);
+        s.poll();
+        assert!(!s.state().viewing);
+        assert_eq!(s.list_selection(), Some(0));
+        assert!(io.borrow().media.path.as_os_str().is_empty());
+        s.execute(BackgroundItem(0));
+        s.execute(SelectTab(1));
+        s.poll();
+        assert!(!s.can_navigate(crate::domain::navigation::Step::Back));
+        assert_eq!(s.media_path(), Some(&PathBuf::from("r/clip.mp4")));
+        assert!(!s.media().playing);
     }
 }

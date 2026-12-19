@@ -15,6 +15,9 @@ impl Viewer {
         width: f32,
         height: f32,
     ) -> Stateful<Div> {
+        if self.service.viewing_media() {
+            return self.attach_media(root, window, left, top, width, height);
+        }
         let preview = self.seek_preview_requests(window.scale_factor());
         let frame_w = layout::view_bound(width, window.scale_factor());
         let frame_h = layout::view_bound(height, window.scale_factor());
@@ -141,6 +144,62 @@ impl Viewer {
                         .child("画像を読み込めません"),
                 );
             }
+        }
+        root
+    }
+    fn attach_media(
+        &mut self,
+        mut root: Stateful<Div>,
+        window: &mut Window,
+        left: f32,
+        top: f32,
+        width: f32,
+        height: f32,
+    ) -> Stateful<Div> {
+        self.image_cache.present(&[], &[]);
+        self.service.request_images(&[], &[], Vec::new());
+        let media = self.service.media().clone();
+        if let Some(error) = media.error.as_deref().or(self.service.error()) {
+            return root.child(
+                div()
+                    .absolute()
+                    .left(px(left))
+                    .top(px(top))
+                    .child(error.to_string()),
+            );
+        }
+        if media.has_video
+            && let Some(image) = self.media_image(window, &media)
+        {
+            let ratio = if media.height > 0 {
+                media.width as f32 / media.height as f32
+            } else {
+                1.
+            };
+            let rect = layout::placed(width - left, height - top, &[ratio], false)[0];
+            return root.child(
+                img(image)
+                    .absolute()
+                    .left(px(rect[0] + left))
+                    .top(px(rect[1] + top))
+                    .w(px(rect[2]))
+                    .h(px(rect[3]))
+                    .object_fit(ObjectFit::Contain),
+            );
+        }
+        if media.ready && !media.has_video {
+            root = root.child(
+                div()
+                    .absolute()
+                    .left(px(left))
+                    .top(px(top))
+                    .w(px((width - left).max(0.)))
+                    .h(px((height - top).max(0.)))
+                    .flex()
+                    .items_center()
+                    .justify_center()
+                    .child(sidebar::media_icon()),
+            );
         }
         root
     }
