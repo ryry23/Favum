@@ -30,10 +30,14 @@ jobs:
         shell: pwsh
         run: ./verify.ps1 -Scope All
 
+      - name: Package PixHive.zip
+        shell: pwsh
+        run: ./scripts/package-release.ps1
+
       - uses: actions/upload-artifact@v7
         with:
           name: PixHive-Windows-x64
-          path: dist/PixHive.exe
+          path: dist/PixHive.zip
           if-no-files-found: error
           retention-days: 30
           overwrite: true
@@ -50,14 +54,14 @@ jobs:
           name: PixHive-Windows-x64
           path: release
 
-      - name: Attach executable to GitHub Release
+      - name: Attach zip to GitHub Release
         shell: pwsh
         env:
           GH_TOKEN: ${{ github.token }}
           GH_REPO: ${{ github.repository }}
           TAG: ${{ github.ref_name }}
         run: |
-          $asset = 'release/PixHive.exe'
+          $asset = 'release/PixHive.zip'
           if ((Get-Item -LiteralPath $asset).Length -eq 0) { throw 'Empty release asset' }
           $PSNativeCommandUseErrorActionPreference = $false
           gh release view -- $env:TAG *> $null

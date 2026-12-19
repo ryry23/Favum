@@ -54,4 +54,4 @@
 
 ## 配布
 
-`.github/workflows/release.yml` を含むコミットにタグを付けて push すると、タグ名を問わずテストとリリースビルドが走る。成果物は GitHub Releases の `PixHive.exe`（Windows x64）と、Actions の `PixHive-Windows-x64`（30日）。既存のリリースには実行ファイルを追加する。同名は上書きしないため、更新時は新しいタグを使う。Actions と公開ジョブの `contents: write` が要る。push は依頼されたときだけ行う。
+`.github/workflows/release.yml` を含むコミットにタグを付けて push すると、タグ名を問わずテストとリリースビルドが走る。成果物は GitHub Releases の `PixHive.zip`（Windows x64）と、Actions の `PixHive-Windows-x64`（30日）。ZIP には `PixHive.exe` と空の `viewer-data/` を入れる。既存のリリースには ZIP を追加する。同名は上書きしないため、更新時は新しいタグを使う。Actions と公開ジョブの `contents: write` が要る。push は依頼されたときだけ行う。
