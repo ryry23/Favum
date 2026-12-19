@@ -7,8 +7,7 @@ alwaysApply: false
 # Rust
 
 - 整形は `rustfmt.toml` と `cargo fmt` だけ。桁を手で揃えない。
-- `verify.ps1` はテストのあと `cargo clippy --all-targets --no-deps -- -D warnings` を通す。警告を残して先へ進まない。依存まで Clippy でコンパイルしない。
-- `cargo` はユーザーの PATH に入れない。無いときは `./scripts/setup-toolchain.ps1` を実行し、`./verify.ps1` に任せる。
+- 検証は `pixhive-verify`。`cargo` を PATH に入れない。
 - 名前は `docs/GLOSSARY.md` に合わせる。設定は `Settings`。見開きの組は `DisplayUnit`。タブは `TabState`、選択中は `tab`、背面は `BackgroundTabs`。`Page`、`Book`、`Session`、`Listing`、`Preferences` は使わない。
 - 日本語の説明では「フォルダ」と書き、長音を付けない。
 - `unsafe` は OS のウィンドウ操作に限る。ブロックの直前に、ハンドルの出どころとスレッドを書いた `SAFETY` コメントを置く。

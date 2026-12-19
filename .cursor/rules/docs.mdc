@@ -1,13 +1,12 @@
 ---
-description: 仕様・計画・用語の更新。docs を編集するときに使う。
-globs: docs/**/*.md
+description: 仕様・計画・用語の更新。docs か README を編集するときに使う。
+globs: docs/**/*.md,README.md
 alwaysApply: false
 ---
 
 # 仕様と計画
 
-- 実装済みの操作は `docs/SPEC.md`。未合意の案は `docs/plans/`。状態は `docs/plans/README.md` の一覧だけで管理する。
-- 検討中、計画済み、保留、実装中、完了を混ぜない。完了したら完了欄へ移し、現行仕様へリンクする。
-- 完了した計画を、別の作業の理由にしてやり直さない。
-- 日本語は「フォルダ」。コード名を変えるときは先に `docs/GLOSSARY.md` を更新する。
-- 操作と保存形式が変わらない構成変更では、SPEC と README を触らない。移動した型のファイル位置は `docs/ARCHITECTURE.md` に書く。
+- 実装済みの操作の入口は `docs/SPEC.md`。本文はそこからリンクする文書。未合意の案は `docs/plans/`。状態は `docs/plans/README.md` の一覧だけで管理する。
+- 完了したら計画書を消し、現行仕様へ移す。完了した計画を別作業の理由にしてやり直さない。
+- 操作と保存形式が変わらない構成変更では、仕様の本文を触らない。README は短い説明だけを保つ。型のファイル位置は `docs/ARCHITECTURE.md`。
+- 日本語は「フォルダ」。コード名を変えるときは先に `docs/GLOSSARY.md`。

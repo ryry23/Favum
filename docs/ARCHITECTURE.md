@@ -29,6 +29,7 @@ BrowserState は子フォルダを先頭に含む一覧の選択位置を保持�
 一覧のツリー、表示行とスクロール位置は browser.rs、左ナビの見出しは sidebar.rs、メニューは menus.rs、タイトルバーは title_bar.rs、ウィンドウ操作は window.rs に置く。左ナビは見えている行の近くだけ描く。ナビ開閉の保存形は `application/settings/nav.rs`。ウィンドウ状態の保存・復元は起動処理が担当する。
 
 ImageCacheは読み込み要求（current）と画面に確定済みの要求（displayed）を分離する。presentで最新の表示単位の全件成功／失敗を確認して、要求と配置比率を一括確定する。ViewerState::neighborsで循環する前後各5組を移動方向優先で列挙する。prepare_viewは表示中の旧組と現在を重複なく計上し、実データと未取得分の最大サイズの合計が1GiB以内に収まる組だけを要求する。表示を離れた画像のGPUアトラスは解放し、範囲内のCPUバッファを再利用する。旧組を再要求しない。これにより途中の組の完了が最新の選択を上書きせず、読み込み中の配置も変わらない。フォルダ世代変更・画像を閉じる操作では保持を解除する。ウィンドウサイズが変わった要求は、描画前に `ImageCache::resolve` で同じパス・同じ世代の保持済みキーへ置き換える。置き換えは、展開結果の幅と高さが要求枠の各辺より2px以上小さい元寸法の画像か、展開結果の長辺が新しい枠に必要な長辺の1.5倍以内の縮小済み画像に限る。未取得の予約は要求枠の幅×高さ×4バイト。Applicationの要求キーと採否判定は変えない。
+
 ## 境界と処理の流れ
 
 ### 表示と移動
@@ -63,14 +64,14 @@ Applicationが「何をいつ要求するか」と「どの結果を採用する
 
 ## 保存と検証
 
-設定は `viewer-data/app-settings.ron`、ウィンドウ状態は `viewer-data/window.ron` に保存する。以前の `viewer-data-gpui/` は、新しいフォルダが無いとき一度だけ移す。旧形式の spread_folders は最後のフォルダからアプリ共通の表示モードに変換する。検証は [TESTING.md](TESTING.md) を参照。リリースビルドは thin LTO、codegen-units 1、全体の opt-level 2。`image`、`jpeg-decoder`、`fast_image_resize`、`png` は opt-level 3。`panic = "abort"` は使わない。
+設定は `viewer-data/app-settings.ron`、ウィンドウ状態は `viewer-data/window.ron` に保存する。以前の `viewer-data-gpui/` は、新しいフォルダが無いとき一度だけ移す。旧形式の spread_folders は最後のフォルダからアプリ共通の表示モードに変換する。読み込みの現行仕様は [LOADING.md](LOADING.md)。検証は [TESTING.md](TESTING.md) を参照。リリースビルドは thin LTO、codegen-units 1、全体の opt-level 2。`image`、`jpeg-decoder`、`fast_image_resize`、`png` は opt-level 3。`panic = "abort"` は使わない。
 
 ## フォルダ移動
 
 - Domain の navigation が起点とパス構成要素の照合、履歴の現在位置、戻る・進む・分岐を扱う。
 - Application の Navigation は移動要求と履歴の復元を管理する。移動の開始、訪問結果の採用、世代の切り替え、読み込みの中断は `viewing/visit.rs`。ViewerService はボタン・キー・マウスに共通の可否判定を提供し、最新の移動要求が成功してから一覧・設定・読み込み世代を更新する。ツリー走査の世代も更新して、移動前の走査結果による上書きを防ぐ。
 - Infrastructure は BackgroundPort 経由で実パスを検証し、移動先の一覧を取得する。画像デコード時に起点を検証する。見開きのヘッダーは、フォルダ走査で検証済みのパスを読む。ファイル操作は別プロセスによる同時差し替えを隔離する仕組みではない。
-- Presentation の title_bar.rs は Windows のウィンドウ操作領域と移動ボタンを描画する。browser.rs はスクロール量を渡し、復元時は現在の表示範囲に収める。フォルダ間の戻る・進むはメモリ内のみで、再起動のスナップショットには含めない。一覧から開いた画像の、一覧へ戻る1件はスナップショットに含める。
+- Presentation の title_bar.rs は Windows のウィンドウ操作領域と移動ボタンを描画する。browser.rs はスクロール量を渡し、復元時は現在の表示範囲に収める。フォルダ間の戻る・進むはメモリ内のみで、再起動のスナップショットには含めない。一覧から開いた画像タブは、一覧へ戻る履歴を持たない。
 
 ## 一覧と画像タブ
 

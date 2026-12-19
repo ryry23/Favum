@@ -6,7 +6,7 @@ alwaysApply: false
 
 # Presentation
 
-入力を `ViewerCommand` に変換し、描画する。操作の意味を変えるときは `pixhive-product` スキルと `docs/SPEC.md` に合わせる。
+入力を `ViewerCommand` に変換し、描画する。操作の意味を変えるときは `pixhive-product` スキルと `docs/SPEC.md` の該当文書に合わせる。
 
 - `crate::infrastructure`、`std::fs`、`rfd`、`image::ImageReader` を直接呼ばない。フォルダ選択はコマンド経由。
 - `ImageCache` のマップは分けない。受領、確定、予算、再利用は同じ保持先を使う。
