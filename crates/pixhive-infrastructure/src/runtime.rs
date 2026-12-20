@@ -1,19 +1,39 @@
 use pixhive_application::{
     effect::{Effect, MediaEffect},
-    ports::{BackgroundEvent, BackgroundPort, EffectRunner, SettingsStore},
+    ports::{BackgroundEvent, BackgroundPort, EffectRunner, MediaSnapshot, SettingsStore},
 };
 
 #[allow(dead_code)]
 pub struct Runtime {
     backend: Box<dyn BackgroundPort>,
     store: Box<dyn SettingsStore>,
+    last_media: Option<MediaSnapshot>,
+    pending_events: Vec<BackgroundEvent>,
 }
 
 #[allow(dead_code)]
 impl Runtime {
     pub fn new(backend: Box<dyn BackgroundPort>, store: Box<dyn SettingsStore>) -> Self {
-        Self { backend, store }
+        Self {
+            backend,
+            store,
+            last_media: None,
+            pending_events: Vec::new(),
+        }
     }
+}
+
+fn media_changed(prev: Option<&MediaSnapshot>, next: &MediaSnapshot) -> bool {
+    let Some(prev) = prev else {
+        return true;
+    };
+    prev.generation != next.generation
+        || prev.frame_id != next.frame_id
+        || (prev.position - next.position).abs() > f64::EPSILON
+        || prev.playing != next.playing
+        || prev.ready != next.ready
+        || prev.error != next.error
+        || (prev.volume - next.volume).abs() > f32::EPSILON
 }
 
 impl EffectRunner for Runtime {
@@ -70,13 +90,22 @@ impl EffectRunner for Runtime {
                 }
                 Effect::PickFolder => self.backend.pick_folder(),
                 Effect::Save(settings) => {
-                    let _ = self.store.save(&settings);
+                    if let Err(error) = self.store.save(&settings) {
+                        self.pending_events.push(BackgroundEvent::SaveFailed(error));
+                    }
                 }
             }
         }
     }
 
     fn poll(&mut self) -> Vec<BackgroundEvent> {
-        self.backend.poll()
+        let mut events = std::mem::take(&mut self.pending_events);
+        events.extend(self.backend.poll());
+        let snapshot = self.backend.media_snapshot();
+        if media_changed(self.last_media.as_ref(), &snapshot) {
+            self.last_media = Some(snapshot.clone());
+            events.push(BackgroundEvent::Media(snapshot));
+        }
+        events
     }
 }

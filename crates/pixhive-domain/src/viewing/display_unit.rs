@@ -34,11 +34,7 @@ pub fn unit_start(units: &[DisplayUnit], selected: usize) -> Option<usize> {
 pub fn is_last_unit(units: &[DisplayUnit], selected: usize) -> bool {
     unit_index(units, selected).is_some_and(|i| i + 1 == units.len())
 }
-pub fn navigate(
-    units: &[DisplayUnit],
-    selected: usize,
-    direction: Direction,
-) -> Option<usize> {
+pub fn navigate(units: &[DisplayUnit], selected: usize, direction: Direction) -> Option<usize> {
     let current = unit_index(units, selected)?;
     let next = super::loop_index(current, units.len(), direction)?;
     Some(units[next].images.start)

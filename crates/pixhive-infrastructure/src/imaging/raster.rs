@@ -1,6 +1,6 @@
 use super::exceeds_alloc;
-use pixhive_application::loading::DecodedImage;
 use image::metadata::Orientation;
+use pixhive_application::loading::DecodedImage;
 use std::{
     fs::File,
     io::{BufRead, BufReader, Read, Seek, SeekFrom},

@@ -1,7 +1,7 @@
 use super::image_pane;
+use gpui::{KeyBinding, actions};
 use pixhive_application::{settings::THUMBNAIL_EDGE, viewing::ViewerCommand};
 use pixhive_domain::{navigation::Step, viewing::DisplayMode};
-use gpui::{KeyBinding, actions};
 
 actions!(
     pixhive,

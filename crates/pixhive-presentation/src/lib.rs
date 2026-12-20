@@ -13,14 +13,14 @@ mod seek_bar;
 mod text;
 mod volume;
 
+use gpui::{prelude::*, *};
+use image_cache::ImageCache;
+pub use keymap::key_bindings;
 use pixhive_application::{
     settings::{step_thumbnail_edge, thumbnail_pitch},
     viewing::{ViewerCommand, ViewerService},
 };
 use pixhive_domain::viewing::{Direction, DisplayMode};
-use gpui::{prelude::*, *};
-use image_cache::ImageCache;
-pub use keymap::key_bindings;
 use std::{sync::Arc, time::Instant};
 
 type MediaFrame = ((u64, u64), Arc<gpui::RenderImage>);

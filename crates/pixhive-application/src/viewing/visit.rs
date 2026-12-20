@@ -145,10 +145,9 @@ impl ViewerService {
         if matches!(
             self.tab.content,
             super::tab_content::TabContent::Document { frames: 0, .. }
-        ) {
-            if let Some(viewer) = self.tab.content.viewer_mut() {
-                viewer.metadata_pending = false;
-            }
+        ) && let Some(viewer) = self.tab.content.viewer_mut()
+        {
+            viewer.metadata_pending = false;
         }
     }
     pub fn ensure_folder(&mut self, folder: PathBuf) {
@@ -185,12 +184,11 @@ impl ViewerService {
         }
         if self.nav_pending.insert(folder.clone()) {
             let epoch = self.tab.browser.epoch;
-            self.effects
-                .push(crate::effect::Effect::ScanTree {
-                    epoch,
-                    scope: origin,
-                    path: folder,
-                });
+            self.effects.push(crate::effect::Effect::ScanTree {
+                epoch,
+                scope: origin,
+                path: folder,
+            });
             self.flush_effects();
         }
     }
@@ -346,12 +344,11 @@ impl ViewerService {
             self.state_mut().metadata_pending = true;
             let generation = self.loading.generation();
             let scope = self.tab.root.clone().unwrap_or_default();
-            self.effects
-                .push(crate::effect::Effect::ReadFrames {
-                    generation,
-                    scope,
-                    path,
-                });
+            self.effects.push(crate::effect::Effect::ReadFrames {
+                generation,
+                scope,
+                path,
+            });
             self.flush_effects();
         } else if matches!(
             self.tab.content,

@@ -341,12 +341,11 @@ impl ViewerService {
         };
         if self.tab.browser.pending.insert(folder.clone()) {
             let epoch = self.tab.browser.epoch;
-            self.effects
-                .push(crate::effect::Effect::ScanCover {
-                    epoch,
-                    scope: origin,
-                    path: folder,
-                });
+            self.effects.push(crate::effect::Effect::ScanCover {
+                epoch,
+                scope: origin,
+                path: folder,
+            });
             self.flush_effects();
         }
     }
@@ -765,8 +764,7 @@ impl ViewerService {
             ViewerCommand::CloseTab(i) => self.close_tab(i),
             ViewerCommand::PickFolder => {
                 self.picking = true;
-                self.effects
-                    .push(crate::effect::Effect::PickFolder);
+                self.effects.push(crate::effect::Effect::PickFolder);
             }
             ViewerCommand::BackgroundFolder(path) => self.queue_folder(path),
             ViewerCommand::BackgroundItem(i) if !self.state().viewing => self.open_item(i, true),
@@ -894,6 +892,8 @@ impl ViewerService {
                         self.execute(ViewerCommand::OpenRoot(path));
                     }
                 }
+                BackgroundEvent::Media(snapshot) => self.apply_media_snapshot(snapshot),
+                BackgroundEvent::SaveFailed(error) => self.error = Some(error.to_string()),
                 other => self.adopt(other),
             }
         }
@@ -902,11 +902,10 @@ impl ViewerService {
         self.flush_effects();
         images
     }
-    fn sync_media(&mut self) {
+    fn apply_media_snapshot(&mut self, snapshot: MediaSnapshot) {
         if !self.viewing_media() {
             return;
         }
-        let snapshot = self.backend.media_snapshot();
         if snapshot.generation != self.loading.generation()
             || self.tab.content.media_path() != Some(&snapshot.path)
         {
@@ -925,6 +924,13 @@ impl ViewerService {
             self.media.playing = true;
         }
         self.media.volume = self.volume;
+    }
+    fn sync_media(&mut self) {
+        if !self.viewing_media() {
+            return;
+        }
+        let snapshot = self.backend.media_snapshot();
+        self.apply_media_snapshot(snapshot);
     }
 }
 impl Drop for ViewerService {

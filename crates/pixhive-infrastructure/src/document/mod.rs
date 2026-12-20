@@ -1,9 +1,9 @@
 mod pdf;
 
 use crate::imaging;
+use image::{ImageDecoder, ImageReader};
 use pixhive_application::loading::DecodedImage;
 use pixhive_domain::image::ImageMetadata;
-use image::{ImageDecoder, ImageReader};
 use roxmltree::Document;
 use std::{
     collections::HashMap,

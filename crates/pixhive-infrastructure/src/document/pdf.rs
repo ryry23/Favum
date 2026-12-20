@@ -1,9 +1,9 @@
-use pixhive_application::loading::{DecodedImage, frame_long_side};
-use pixhive_domain::image::ImageMetadata;
 use hayro::{
     PixmapSettings, RenderCache, RenderSettings, hayro_interpret::InterpreterSettings,
     hayro_syntax::Pdf, render, vello_cpu::color::palette::css::WHITE,
 };
+use pixhive_application::loading::{DecodedImage, frame_long_side};
+use pixhive_domain::image::ImageMetadata;
 use std::{fs, path::Path};
 
 pub(super) fn outline(path: &Path) -> Result<Vec<ImageMetadata>, String> {

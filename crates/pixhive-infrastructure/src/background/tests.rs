@@ -283,9 +283,10 @@ fn spread_headers_keep_source_order() {
 #[test]
 fn tab_preview_checks_its_own_scope_and_does_not_use_display_queue() {
     use pixhive_application::ports::TabPreviewTarget;
-    let root = std::fs::canonicalize("assets").unwrap();
+    let workspace = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../..");
+    let root = std::fs::canonicalize(workspace.join("assets")).unwrap();
     let path = root.join("pixhive-64.png");
-    let unrelated = std::fs::canonicalize("src").unwrap();
+    let unrelated = std::fs::canonicalize(workspace.join("src")).unwrap();
     let mut worker = WorkerBackend::new(Arc::new(|| {}));
     worker.set_scope(unrelated.clone());
     for (id, scope) in [(1, root), (2, unrelated)] {

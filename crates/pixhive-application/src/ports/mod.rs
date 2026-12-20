@@ -98,6 +98,8 @@ pub enum BackgroundEvent {
         result: Result<Vec<ImageMetadata>, ViewerError>,
     },
     Image(ImageResult),
+    Media(MediaSnapshot),
+    SaveFailed(ViewerError),
 }
 /// Asynchronous IO boundary. Implementations schedule work and publish completions.
 #[allow(dead_code)]

@@ -1,8 +1,8 @@
 mod raster;
 
+use image::{DynamicImage, ImageDecoder, ImageFormat, ImageReader, metadata::Orientation};
 use pixhive_application::loading::{DecodedImage, fit_long_side};
 use pixhive_domain::image::ImageMetadata;
-use image::{DynamicImage, ImageDecoder, ImageFormat, ImageReader, metadata::Orientation};
 use std::{
     io::{BufRead, Cursor, Seek},
     path::Path,

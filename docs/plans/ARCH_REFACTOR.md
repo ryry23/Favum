@@ -6,15 +6,15 @@
 
 ## 現在の進捗（2026-12-20）
 
-`e1d3f5f`〜`452db37` の10コミットで、`verify.ps1 -Scope All`（154テスト・リリースビルド）通過済み。
+`e1d3f5f`〜`71d7885` で、`pixhive-domain` / `pixhive-application` / `pixhive-infrastructure` / `pixhive-presentation` の4クレート化まで完了。
 
-- **段階1（一部完了）**: `ids.rs`（`VisitId` / `PreviewId` / `OpenId` / `Epoch` を適用済み）、`error.rs`（`ViewerError`）、`window_state.rs`（`main.rs` から移行・単体テスト済み）。残り: `Generation` と `ViewerError` の各ポート・呼び出し元置換
-- **段階2（基盤・一部移行済み）**: `tab_content.rs` 追加、`TabState::kind` / `progress` / `tip_path` / `preview_target` 切り出し。残り: `TabState` 内部フラグの `TabContent` 化、`BackgroundTabs` → `Tabs` 化
+- **段階1（完了）**: `ids.rs`（`VisitId` / `PreviewId` / `OpenId` / `Epoch` / `Generation` を適用済み）、`error.rs`（`ViewerError`）、`window_state.rs`（`main.rs` から移行・単体テスト済み）、`tests/architecture.rs` の強化（`80cb967`）
+- **段階2（完了）**: `tab_content.rs` / `tabs.rs` 追加、`TabContent` / `Tabs` の導入（`80cb967`）
 - **段階3（完了）**: `domain/library.rs` の `Library` を `ViewerService` に本移行（`eea5fae`）
-- **段階4（基盤済み）**: `effect.rs` / `EffectRunner` トレイト追加。残り: `Runtime` 実装と `BackgroundPort` 置換
-- **段階5（一部完了）**: `viewing/service.rs` の `#[path]` 4件を通常モジュール化（`ada4911`）。残り: `Model` の機能モジュール分割
-- **段階6（基盤済み）**: `view_model.rs` / `presentation/text.rs`（単体テスト済み）追加。残り: Presentation 接続、`keymap.rs`、子 Entity 化
-- **段階7（完了）**: Cargo workspace 化（`pixhive-domain` / `pixhive-application` / `pixhive-infrastructure` / `pixhive-presentation` の4クレートへ切り出し、`tests/architecture.rs`・`verify.ps1`・`scripts/verification-plan.ps1`・`scripts/test-verification-plan.ps1` を新配置へ更新）
+- **段階4（一部完了）**: `effect.rs` / `EffectRunner` トレイト、`runtime.rs`（`Runtime`）追加、`ViewerService` のバックエンド呼び出しを `Effects` / `flush_effects` 経由へ移行、`activate` と `ensure_tree` を `Effect::Activate` / `Effect::ScanTree` 経由へ移行（`80cb967`, `2b88a01`, `4ff7902`）、`BackgroundEvent::Media` / `SaveFailed` 追加・`Runtime::poll` の差分検知・`apply_media_snapshot` 切り出し。残り: 中継の層と `BackgroundPort` の完全置換、`FakeRunner` 化
+- **段階5（一部完了）**: `viewing/service.rs` の `#[path]` 4件を通常モジュール化（`ada4911`）、`Modal::PickingFolder` / `Modal::allows` 追加と `execute` 入口での適用・冗長ガード削除（`3e6c7db`, `793dac8`, `7e4d981`）、`ViewerService` から `Model` 構造体を切り出し（`5d50807`）。残り: `Model` の機能モジュール分割（`library/`、`media/`、`preview/` など）
+- **段階6（一部完了）**: `view_model.rs` / `presentation/text.rs`（単体テスト済み）追加、`ViewerService::view_model` と `tab_label` の追加（`d1dfbf9`）、Presentation の参照系呼び出しを `ViewModel` 経由へ切替、`keymap.rs` に GPUI `actions!` / `key_bindings()` を追加・登録済み。残り: 子 Entity 化
+- **段階7（完了）**: Cargo workspace 化（`pixhive-domain` / `pixhive-application` / `pixhive-infrastructure` / `pixhive-presentation` の4クレートへ切り出し、`tests/architecture.rs`・`verify.ps1`・`scripts/verification-plan.ps1`・`scripts/test-verification-plan.ps1` を新配置へ更新）（`c767128`, `71d7885`）
 
 - **段階1の `window.ron`（`WindowStateStore`）で必ず含める単体テスト一覧**: 往復、壊れた値、非有限値（NaN、無限大）、範囲外（幅360未満、32768超、高さ240未満、32768超）、ファイルなし、親フォルダなしのパス、最大化フラグ。
 

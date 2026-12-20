@@ -374,11 +374,10 @@ impl ViewerService {
                 foreground,
                 own_root,
             });
-        self.effects
-            .push(crate::effect::Effect::Visit {
-                id: crate::ids::VisitId::new(id),
-                destination,
-            });
+        self.effects.push(crate::effect::Effect::Visit {
+            id: crate::ids::VisitId::new(id),
+            destination,
+        });
         self.flush_effects();
     }
     pub(super) fn background_visit(&mut self, id: u64, result: Result<Visit, String>) {
@@ -635,8 +634,8 @@ mod tests {
     #[test]
     fn document_stays_out_of_the_image_list() {
         use crate::ports::BackgroundEvent;
-        use pixhive_domain::image::ImageMetadata;
         use ViewerCommand::*;
+        use pixhive_domain::image::ImageMetadata;
         let (mut s, io, _) = setup();
         s.execute(OpenRoot("r".into()));
         s.poll();
@@ -743,8 +742,8 @@ mod tests {
     #[test]
     fn tab_kind_operation_table_covers_all_five_kinds() {
         use crate::{ports::BackgroundEvent, viewing::TabKind};
-        use pixhive_domain::{image::ImageMetadata, viewing::DisplayMode};
         use ViewerCommand::*;
+        use pixhive_domain::{image::ImageMetadata, viewing::DisplayMode};
 
         #[derive(Clone, Copy)]
         enum Op {

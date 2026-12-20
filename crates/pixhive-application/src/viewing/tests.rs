@@ -1947,8 +1947,7 @@ mod error_table {
             s.poll();
             s.execute(ViewerCommand::OpenItem(0));
             s.poll();
-            io.borrow_mut().media.error =
-                Some(crate::error::ViewerError::PlaybackUnavailable);
+            io.borrow_mut().media.error = Some(crate::error::ViewerError::PlaybackUnavailable);
             s.poll();
             assert_eq!(s.error(), Some("再生できません。"), "media snapshot error");
         }

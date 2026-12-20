@@ -1,5 +1,5 @@
-use pixhive_application::loading::{ImageRequest, ImageResult, frame_long_side, max_rgba_bytes};
 use gpui::RenderImage;
+use pixhive_application::loading::{ImageRequest, ImageResult, frame_long_side, max_rgba_bytes};
 use std::{
     collections::{HashMap, HashSet},
     sync::Arc,
