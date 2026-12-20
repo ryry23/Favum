@@ -1,4 +1,5 @@
 mod raster;
+mod raw_preview;
 
 use image::{DynamicImage, ImageDecoder, ImageFormat, ImageReader, metadata::Orientation};
 use pixhive_application::loading::{DecodedImage, fit_long_side};
@@ -12,7 +13,13 @@ pub(super) const MAX_ALLOC: u64 = 256 * 1024 * 1024;
 const MAX_SIDE: u32 = 32768;
 
 pub(super) fn supported(path: &Path) -> bool {
-    extension_is(path, &["jpg", "jpeg", "png", "webp", "bmp"])
+    extension_is(
+        path,
+        &[
+            "jpg", "jpeg", "jpe", "jfif", "png", "webp", "bmp", "tif", "tiff", "gif", "ico", "cr2",
+            "nef", "arw", "dng", "orf", "pef", "srw",
+        ],
+    )
 }
 fn extension_is(path: &Path, candidates: &[&str]) -> bool {
     path.extension()
@@ -24,6 +31,12 @@ fn extension_is(path: &Path, candidates: &[&str]) -> bool {
         })
 }
 pub(super) fn metadata(path: &Path) -> ImageMetadata {
+    if raw_preview::is_raw(path) {
+        return raw_preview::read_file(path)
+            .ok()
+            .and_then(|bytes| bytes_metadata(&bytes))
+            .unwrap_or_default();
+    }
     let result = (|| -> Result<ImageMetadata, Box<dyn std::error::Error>> {
         let mut decoder = ImageReader::open(path)?.into_decoder()?;
         let (mut width, mut height) = decoder.dimensions();
@@ -39,6 +52,10 @@ pub(super) fn metadata(path: &Path) -> ImageMetadata {
     result.unwrap_or_default()
 }
 pub(super) fn decode(path: &Path, frame_w: u32, frame_h: u32) -> Result<DecodedImage, String> {
+    if raw_preview::is_raw(path) {
+        let bytes = raw_preview::read_file(path)?;
+        return decode_bytes(&bytes, frame_w, frame_h);
+    }
     let size = metadata(path);
     let edge = fit_long_side(size.width, size.height, frame_w, frame_h);
     let result = (|| -> Result<DecodedImage, Box<dyn std::error::Error>> {
@@ -68,24 +85,28 @@ pub(super) fn decode(path: &Path, frame_w: u32, frame_h: u32) -> Result<DecodedI
     })();
     result.map_err(|e| e.to_string())
 }
+fn bytes_metadata(bytes: &[u8]) -> Option<ImageMetadata> {
+    let mut decoder = ImageReader::new(Cursor::new(bytes))
+        .with_guessed_format()
+        .ok()?
+        .into_decoder()
+        .ok()?;
+    let (mut width, mut height) = decoder.dimensions();
+    if matches!(
+        decoder.orientation().ok()?,
+        Orientation::Rotate90
+            | Orientation::Rotate270
+            | Orientation::Rotate90FlipH
+            | Orientation::Rotate270FlipH
+    ) {
+        std::mem::swap(&mut width, &mut height);
+    }
+    Some(ImageMetadata { width, height })
+}
 fn bytes_edge(bytes: &[u8], frame_w: u32, frame_h: u32) -> u32 {
-    let size = (|| -> Result<(u32, u32), Box<dyn std::error::Error>> {
-        let mut decoder = ImageReader::new(Cursor::new(bytes))
-            .with_guessed_format()?
-            .into_decoder()?;
-        let (mut width, mut height) = decoder.dimensions();
-        if matches!(
-            decoder.orientation()?,
-            Orientation::Rotate90
-                | Orientation::Rotate270
-                | Orientation::Rotate90FlipH
-                | Orientation::Rotate270FlipH
-        ) {
-            std::mem::swap(&mut width, &mut height);
-        }
-        Ok((width, height))
-    })()
-    .unwrap_or((0, 0));
+    let size = bytes_metadata(bytes)
+        .map(|m| (m.width, m.height))
+        .unwrap_or((0, 0));
     fit_long_side(size.0, size.1, frame_w, frame_h)
 }
 pub(super) fn decode_bytes(
