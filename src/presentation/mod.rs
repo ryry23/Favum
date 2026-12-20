@@ -251,7 +251,7 @@ impl Viewer {
         if self
             .media_frame
             .as_ref()
-            .is_some_and(|(id, _)| *id == (media.generation, media.frame_id))
+            .is_some_and(|(id, _)| *id == (media.generation.get(), media.frame_id))
         {
             return self.media_frame.as_ref().map(|(_, image)| image.clone());
         }
@@ -260,7 +260,7 @@ impl Viewer {
         }
         let buffer = image::RgbaImage::from_raw(media.width, media.height, frame.as_ref().clone())?;
         let image = Arc::new(gpui::RenderImage::new(vec![image::Frame::new(buffer)]));
-        self.media_frame = Some(((media.generation, media.frame_id), image.clone()));
+        self.media_frame = Some(((media.generation.get(), media.frame_id), image.clone()));
         Some(image)
     }
 }

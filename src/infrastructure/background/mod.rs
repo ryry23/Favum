@@ -1,6 +1,7 @@
 use crate::application::navigation::Destination;
 use crate::{
     application::{
+        ids::Generation,
         loading::{DecodedImage, ImageRequest, ImageResult, PixelOrder},
         ports::{BackgroundEvent, BackgroundPort, MediaSnapshot, TabPreviewRequest},
     },
@@ -94,7 +95,7 @@ fn preview_worker(
                 if tx
                     .send(BackgroundEvent::TabPreview {
                         id: request.id,
-                        result,
+                        result: result.map_err(|_| crate::application::error::ViewerError::ImageUnreadable),
                     })
                     .is_err()
                 {
@@ -183,7 +184,7 @@ impl WorkerBackend {
                             q = ready.wait(q).unwrap();
                         }
                     };
-                    let result = (request.generation == token.load(Ordering::Relaxed))
+                    let result = (request.generation.get() == token.load(Ordering::Relaxed))
                         .then(|| load(&request).map(|image| image.in_order(order)));
                     if ahead || result.is_none() {
                         let mut q = queue.0.lock().unwrap();
@@ -199,7 +200,10 @@ impl WorkerBackend {
                     };
                     let tx = if ahead { &prefetch_tx } else { &display_tx };
                     if tx
-                        .send(BackgroundEvent::Image(ImageResult { request, result }))
+                        .send(BackgroundEvent::Image(ImageResult {
+                            request,
+                            result: result.map_err(|_| crate::application::error::ViewerError::ImageUnreadable),
+                        }))
                         .is_err()
                     {
                         return;
@@ -238,7 +242,7 @@ impl BackgroundPort for WorkerBackend {
     fn visit(&mut self, id: u64, destination: Destination) {
         self.spawn(move || BackgroundEvent::Visited {
             id,
-            result: super::filesystem::visit(destination),
+            result: super::filesystem::visit(destination).map_err(|_| crate::application::error::ViewerError::FolderUnavailable),
         });
     }
     fn set_scope(&mut self, root: PathBuf) {
@@ -247,7 +251,10 @@ impl BackgroundPort for WorkerBackend {
     fn open_in_explorer(&mut self, path: PathBuf) {
         let root = self.scope.lock().unwrap().clone();
         self.spawn(move || {
-            BackgroundEvent::ExplorerOpened(super::filesystem::open_in_explorer(&root, &path))
+            BackgroundEvent::ExplorerOpened(
+                super::filesystem::open_in_explorer(&root, &path)
+                    .map_err(|e| crate::application::error::ViewerError::ExplorerUnavailable(Some(e))),
+            )
         });
     }
     fn pick_folder(&mut self) {
@@ -282,22 +289,24 @@ impl BackgroundPort for WorkerBackend {
             }
         });
     }
-    fn read_frames(&mut self, generation: u64, path: PathBuf) {
+    fn read_frames(&mut self, generation: Generation, path: PathBuf) {
         let root = self.scope.lock().unwrap().clone();
         let token = self.generation.clone();
         let stopped = self.stopped.clone();
         let tx = self.tx.clone();
         let wake = self.wake.clone();
         thread::spawn(move || {
-            if stopped.load(Ordering::Relaxed) || token.load(Ordering::Relaxed) != generation {
+            if stopped.load(Ordering::Relaxed) || token.load(Ordering::Relaxed) != generation.get()
+            {
                 return;
             }
             let result = if super::filesystem::valid(&root, &path) {
                 super::document::outline(&path)
+                    .map_err(|e| crate::application::error::ViewerError::FileUnavailable(Some(e)))
             } else {
-                Err("ファイルを開けません".into())
+                Err(crate::application::error::ViewerError::FileUnavailable(None))
             };
-            if token.load(Ordering::Relaxed) != generation {
+            if token.load(Ordering::Relaxed) != generation.get() {
                 return;
             }
             let _ = tx.send(BackgroundEvent::Frames {
@@ -308,13 +317,13 @@ impl BackgroundPort for WorkerBackend {
             wake();
         });
     }
-    fn read_metadata(&mut self, generation: u64, images: ImageList) {
+    fn read_metadata(&mut self, generation: Generation, images: ImageList) {
         let token = self.generation.clone();
         let stopped = self.stopped.clone();
         let tx = self.tx.clone();
         let wake = self.wake.clone();
         thread::spawn(move || {
-            let Some(metadata) = header_list(images, generation, &token, &stopped) else {
+            let Some(metadata) = header_list(images, generation.get(), &token, &stopped) else {
                 return;
             };
             let _ = tx.send(BackgroundEvent::Metadata {
@@ -324,8 +333,8 @@ impl BackgroundPort for WorkerBackend {
             wake();
         });
     }
-    fn set_generation(&mut self, generation: u64) {
-        self.generation.store(generation, Ordering::Relaxed);
+    fn set_generation(&mut self, generation: Generation) {
+        self.generation.store(generation.get(), Ordering::Relaxed);
     }
     fn replace_images(&mut self, display: Vec<ImageRequest>, prefetch: Vec<ImageRequest>) {
         let (lock, wake) = &*self.queue;
@@ -343,9 +352,9 @@ impl BackgroundPort for WorkerBackend {
         drop(queue);
         wake.notify_all();
     }
-    fn open_media(&mut self, generation: u64, path: PathBuf) {
+    fn open_media(&mut self, generation: Generation, path: PathBuf) {
         let root = self.scope.lock().unwrap().clone();
-        self.player.open(generation, root, path);
+        self.player.open(generation.get(), root, path);
     }
     fn play_media(&mut self) {
         self.player.play();

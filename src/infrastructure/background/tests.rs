@@ -9,7 +9,7 @@ fn request(name: &str) -> ImageRequest {
         path: name.into(),
         width: 3840,
         height: 3840,
-        generation: 0,
+        generation: crate::application::ids::Generation::new(0),
         frame: None,
     }
 }
@@ -213,10 +213,10 @@ fn replacing_pending_work_preserves_latest_priority_and_allows_retry() {
     let resized = ImageRequest {
         width: 2048,
         height: 2048,
-        generation: 1,
+        generation: crate::application::ids::Generation::new(1),
         ..a
     };
-    h.worker.set_generation(1);
+    h.worker.set_generation(crate::application::ids::Generation::new(1));
     h.worker.replace_images(
         vec![request("stale")],
         vec![request("stale-ahead"), resized.clone()],
@@ -308,7 +308,10 @@ fn tab_preview_checks_its_own_scope_and_does_not_use_display_queue() {
         if id == 1 {
             assert_eq!(result.ok().unwrap().order, PixelOrder::Bgra);
         } else {
-            assert_eq!(result.err().as_deref(), Some("画像を開けません"));
+            assert_eq!(
+                result.err(),
+                Some(crate::application::error::ViewerError::ImageUnreadable)
+            );
         }
     }
     assert!(worker.queue.0.lock().unwrap().in_flight.is_empty());

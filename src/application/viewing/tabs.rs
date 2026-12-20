@@ -14,7 +14,7 @@ use std::{path::PathBuf, sync::Arc};
 impl ViewerService {
     pub fn tab_count(&self) -> usize {
         self.background_tabs.tabs.len()
-            + usize::from(self.folder().is_some() || self.tab.favorites_list)
+            + usize::from(self.folder().is_some() || self.tab.content.is_favorites())
     }
     pub fn tab_kind(&self, i: usize) -> TabKind {
         self.tab_at(i).map_or(TabKind::Folder, TabState::kind)
@@ -166,10 +166,8 @@ impl ViewerService {
         } else if self.background_tabs.tabs.is_empty() {
             self.suspend();
             self.tab.nav = Default::default();
-            self.tab.viewer = Default::default();
             self.tab.clear_open();
             self.tab.browser.selection = None;
-            self.tab.favorites_list = false;
             self.activate();
         } else {
             self.active = index.min(self.background_tabs.tabs.len() - 1);
@@ -193,22 +191,22 @@ impl ViewerService {
             return;
         };
         if let Some(index) = contents.images.iter().position(|img| img.path == *path) {
-            self.tab.clear_open();
-            self.tab.viewer = ViewerState {
+            self.tab.content = super::tab_content::TabContent::Image(ViewerState {
                 viewing: true,
                 selected: Some(index),
                 ..Default::default()
-            };
+            });
             return;
         }
         if contents.documents.iter().any(|item| item == path) {
-            self.tab.document = Some(path.clone());
-            self.tab.frames = 0;
-            self.tab.media = None;
-            self.tab.viewer = ViewerState {
-                viewing: true,
-                selected: Some(0),
-                ..Default::default()
+            self.tab.content = super::tab_content::TabContent::Document {
+                path: path.clone(),
+                frames: 0,
+                viewer: ViewerState {
+                    viewing: true,
+                    selected: Some(0),
+                    ..Default::default()
+                },
             };
         }
     }
@@ -222,9 +220,10 @@ impl ViewerService {
         if self.tab.nav.history.target(step) != Some(folder.as_path()) {
             return;
         }
-        let selected = self.tab.viewer.selected;
-        let was_document = self.tab.document.is_some() || self.tab.media.is_some();
-        if !self.tab.viewer.viewing {
+        let selected = self.tab.content.viewer().and_then(|v| v.selected);
+        let was_document = self.tab.content.document_path().is_some()
+            || self.tab.content.media_path().is_some();
+        if !self.tab.content.is_viewing() {
             let path = self
                 .tab
                 .browser
@@ -236,9 +235,8 @@ impl ViewerService {
         self.tab.nav.step = Some(step);
         self.tab.browser.selection = self.tab.nav.arrived(folder, &c);
         self.tab.clear_open();
-        self.tab.viewer = Default::default();
         self.restore_image();
-        if !self.tab.viewer.viewing
+        if !self.tab.content.is_viewing()
             && !was_document
             && let Some(i) = selected
         {
@@ -251,7 +249,7 @@ impl ViewerService {
             return;
         };
         if let Some(folder) = c.folders.get(i) {
-            if self.tab.favorites_list {
+            if self.tab.content.is_favorites() {
                 if background {
                     self.queue_own_root(folder.clone(), false);
                 } else {
@@ -318,22 +316,21 @@ impl ViewerService {
         tab.nav.history.commit(folder.clone(), None);
         // An image tab starts at the image, with no gallery entry to return to.
         tab.browser.contents.insert(folder, contents);
-        tab.viewer = ViewerState {
+        tab.content = super::tab_content::TabContent::Image(ViewerState {
             viewing: true,
             selected: Some(index),
             ..Default::default()
-        };
+        });
         tab.record_image();
         self.insert_beside(tab, !background);
     }
     pub(super) fn show_image_folder(&mut self) {
-        if self.tab.document.is_some() || self.tab.media.is_some() || !self.tab.viewer.viewing {
+        if !matches!(self.tab.content, super::tab_content::TabContent::Image(_)) {
             return;
         }
         let image = self.tab.image().cloned();
         let contents = self.current_contents();
-        self.tab.viewer = Default::default();
-        self.tab.frames = 0;
+        self.tab.clear_open();
         if let (Some(contents), Some(image)) = (contents, image) {
             self.tab.browser.selection = contents.index_of(&image);
         }
@@ -643,7 +640,7 @@ mod tests {
         s.poll();
         assert_eq!(io.borrow().outlines.len(), 1);
         io.borrow_mut().events.push(BackgroundEvent::Frames {
-            generation: s.generation(),
+            generation: crate::application::ids::Generation::new(s.generation()),
             path: "r/story.epub".into(),
             result: Ok(vec![
                 ImageMetadata {
@@ -801,7 +798,7 @@ mod tests {
                     s.execute(OpenItem(1));
                     s.poll();
                     io.borrow_mut().events.push(BackgroundEvent::Frames {
-                        generation: s.generation(),
+                        generation: crate::application::ids::Generation::new(s.generation()),
                         path: "root/sub/book.epub".into(),
                         result: Ok(vec![
                             ImageMetadata {

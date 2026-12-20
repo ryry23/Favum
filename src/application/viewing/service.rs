@@ -66,7 +66,7 @@ pub(crate) struct ViewerService {
     pub(super) nav_branches: HashMap<PathBuf, Vec<PathBuf>>,
     pub(super) nav_pending: HashSet<PathBuf>,
     pub(super) tab: TabState,
-    pub(super) background_tabs: super::background_tabs::BackgroundTabs,
+    pub(super) background_tabs: super::background_tabs::Tabs,
     pub(super) restoring: Option<super::restore::Restore>,
     pub(super) active: usize,
     pub(super) visit_id: VisitId,
@@ -89,7 +89,7 @@ pub(crate) struct ViewerService {
 }
 /// `true` when the list tab should move to `path`. An image tab never matches.
 fn list_nav(tab: &TabState, path: &Path) -> Option<bool> {
-    if tab.viewer.viewing {
+    if tab.content.is_viewing() {
         return None;
     }
     let folder = tab.folder()?;
@@ -99,12 +99,36 @@ fn list_nav(tab: &TabState, path: &Path) -> Option<bool> {
     let root = tab.root.as_deref()?;
     ((contains(folder, path) || contains(path, folder)) && contains(root, path)).then_some(true)
 }
+static EMPTY_VIEWER: ViewerState = ViewerState {
+    selected: None,
+    viewing: false,
+    units: None,
+    metadata_pending: false,
+    metadata: Vec::new(),
+};
+static MEDIA_VIEWER: ViewerState = ViewerState {
+    selected: Some(0),
+    viewing: true,
+    units: None,
+    metadata_pending: false,
+    metadata: Vec::new(),
+};
 impl ViewerService {
     pub fn state(&self) -> &ViewerState {
-        &self.tab.viewer
+        match &self.tab.content {
+            super::tab_content::TabContent::Image(v)
+            | super::tab_content::TabContent::Document { viewer: v, .. } => v,
+            super::tab_content::TabContent::Media { .. } => &MEDIA_VIEWER,
+            super::tab_content::TabContent::List | super::tab_content::TabContent::Favorites => {
+                &EMPTY_VIEWER
+            }
+        }
     }
     pub(super) fn state_mut(&mut self) -> &mut ViewerState {
-        &mut self.tab.viewer
+        self.tab
+            .content
+            .viewer_mut()
+            .expect("viewer state mut requires Image or Document tab content")
     }
     pub fn folder(&self) -> Option<&PathBuf> {
         self.tab.folder()
@@ -131,7 +155,7 @@ impl ViewerService {
         self.nav.is_expanded(group, origin, path)
     }
     pub fn favorites_list(&self) -> bool {
-        self.tab.favorites_list
+        self.tab.content.is_favorites()
     }
     pub fn tree_pending(&self, path: &Path) -> bool {
         self.nav_pending.contains(path)
@@ -173,7 +197,7 @@ impl ViewerService {
             visit_id: VisitId::default(),
             display_mode: settings.display_mode,
             thumbnail_edge: thumbnail_edge(settings.thumbnail_edge),
-            error,
+            error: error.map(|e| e.to_string()),
             picking: false,
             loading: Default::default(),
             posted: None,
@@ -195,13 +219,13 @@ impl ViewerService {
         service
     }
     pub fn generation(&self) -> u64 {
-        self.loading.generation()
+        self.loading.generation().get()
     }
     pub fn contents(&self, folder: &PathBuf) -> Option<Arc<FolderContents>> {
         self.tab.browser.contents.get(folder).cloned()
     }
     pub fn current_contents(&self) -> Option<Arc<FolderContents>> {
-        if self.tab.favorites_list {
+        if self.tab.content.is_favorites() {
             return Some(Arc::new(FolderContents {
                 folders: self.library.favorites().to_vec(),
                 ..Default::default()
@@ -224,20 +248,18 @@ impl ViewerService {
         request
     }
     pub fn view_count(&self) -> usize {
-        if self.tab.media.is_some() {
-            0
-        } else if self.tab.document.is_some() {
-            self.tab.frames
-        } else {
-            self.current_contents().map(|c| c.images.len()).unwrap_or(0)
+        match &self.tab.content {
+            super::tab_content::TabContent::Media { .. } => 0,
+            super::tab_content::TabContent::Document { frames, .. } => *frames,
+            _ => self.current_contents().map(|c| c.images.len()).unwrap_or(0),
         }
     }
     pub fn document_path(&self) -> Option<&PathBuf> {
-        self.tab.document.as_ref()
+        self.tab.content.document_path()
     }
     fn media_neighbor(&self, direction: Direction) -> Option<&PathBuf> {
         let media = &self.tab.current()?.media;
-        let path = self.tab.media.as_ref()?;
+        let path = self.tab.content.media_path()?;
         let index = media.iter().position(|p| p == path)?;
         media.get(match direction {
             Direction::Previous => index.checked_sub(1)?,
@@ -261,16 +283,20 @@ impl ViewerService {
         self.save();
     }
     pub fn media_path(&self) -> Option<&PathBuf> {
-        self.tab.media.as_ref()
+        self.tab.content.media_path()
     }
     pub fn media(&self) -> &MediaSnapshot {
         &self.media
     }
     pub fn viewing_media(&self) -> bool {
-        self.state().viewing && self.tab.media.is_some()
+        self.tab.content.media_path().is_some()
     }
     pub fn viewing_path(&self) -> Option<&PathBuf> {
-        self.state().viewing.then(|| self.tab.image()).flatten()
+        self.tab
+            .content
+            .is_viewing()
+            .then(|| self.tab.image())
+            .flatten()
     }
     pub fn cover_image(&self, folder: &PathBuf) -> Option<PathBuf> {
         if let Some(contents) = self.contents(folder) {
@@ -374,7 +400,8 @@ impl ViewerService {
                 nav: self.nav.clone(),
                 volume: self.volume,
             })
-            .err();
+            .err()
+            .map(|e| e.to_string());
     }
     pub fn remember_offset(&mut self, offset: f32) {
         self.tab.nav.offset = offset;
@@ -460,7 +487,9 @@ impl ViewerService {
             }
             return;
         }
-        if !self.state().viewing && (self.folder().is_some() || self.tab.favorites_list) {
+        if !self.tab.content.is_viewing()
+            && (self.folder().is_some() || self.tab.content.is_favorites())
+        {
             self.start(Destination::Root(path), None);
         } else {
             self.queue_own_root(path, true);
@@ -502,9 +531,9 @@ impl ViewerService {
         if self.picking {
             return;
         }
-        if self.state().viewing {
+        if self.tab.content.is_viewing() {
             let tab = TabState {
-                favorites_list: true,
+                content: super::tab_content::TabContent::Favorites,
                 ..Default::default()
             };
             self.insert_beside(tab, true);
@@ -512,20 +541,18 @@ impl ViewerService {
         }
         if self.tab_count() == 0 {
             self.tab = TabState {
-                favorites_list: true,
+                content: super::tab_content::TabContent::Favorites,
                 ..Default::default()
             };
             self.activate();
             self.save();
             return;
         }
-        if self.tab.favorites_list {
+        if self.tab.content.is_favorites() {
             return;
         }
         self.suspend();
-        self.tab.favorites_list = true;
-        self.tab.viewer = Default::default();
-        self.tab.clear_open();
+        self.tab.content = super::tab_content::TabContent::Favorites;
         self.tab.browser.selection = None;
         self.activate();
         self.save();
@@ -547,7 +574,7 @@ impl ViewerService {
         }
     }
     fn showing_image(&self) -> bool {
-        self.state().viewing && self.tab.document.is_none() && self.tab.media.is_none()
+        matches!(self.tab.content, super::tab_content::TabContent::Image(_))
     }
     pub fn can_navigate(&self, step: Step) -> bool {
         if self.picking {
@@ -691,7 +718,9 @@ impl ViewerService {
                     Direction::Previous
                 };
                 let mode = self.display_mode;
-                self.state_mut().navigate(mode, count, direction);
+                if let Some(viewer) = self.tab.content.viewer_mut() {
+                    viewer.navigate(mode, count, direction);
+                }
                 self.tab.record_image();
             }
             ViewerCommand::Seek(index) if self.state().viewing && !self.viewing_media() => {
@@ -776,7 +805,7 @@ impl ViewerService {
                 BackgroundEvent::Image(result) if self.loading.accepts(&result.request) => {
                     images.push(result)
                 }
-                BackgroundEvent::ExplorerOpened(Err(error)) => self.error = Some(error),
+                BackgroundEvent::ExplorerOpened(Err(error)) => self.error = Some(error.to_string()),
                 BackgroundEvent::Picked(path) => {
                     self.picking = false;
                     if let Some(path) = path {
@@ -796,12 +825,12 @@ impl ViewerService {
         }
         let snapshot = self.backend.media_snapshot();
         if snapshot.generation != self.loading.generation()
-            || self.tab.media.as_ref() != Some(&snapshot.path)
+            || self.tab.content.media_path() != Some(&snapshot.path)
         {
             return;
         }
         if let Some(error) = snapshot.error.clone() {
-            self.error = Some(error);
+            self.error = Some(error.to_string());
             self.autoplay = false;
         }
         self.media = snapshot;
@@ -815,7 +844,10 @@ impl ViewerService {
 }
 impl Drop for ViewerService {
     fn drop(&mut self) {
-        if self.root().is_some() || self.tab.favorites_list || !self.library.opened().is_empty() {
+        if self.root().is_some()
+            || self.tab.content.is_favorites()
+            || !self.library.opened().is_empty()
+        {
             self.save();
         }
     }

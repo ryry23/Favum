@@ -370,32 +370,34 @@ fn write_file(directory: &Path, settings: &AppSettings) -> Result<(), String> {
     std::fs::rename(temp, directory.join("app-settings.ron")).map_err(|e| e.to_string())
 }
 impl SettingsStore for FileSettingsStore {
-    fn load(&mut self) -> Result<AppSettings, String> {
+    fn load(&mut self) -> Result<AppSettings, crate::application::error::ViewerError> {
+        use crate::application::error::ViewerError;
         let path = self.directory.join("app-settings.ron");
         if path.exists() {
             return ron::from_str::<SettingsDto>(
-                &std::fs::read_to_string(path).map_err(|e| e.to_string())?,
+                &std::fs::read_to_string(path).map_err(|e| ViewerError::SettingsLoad(e.to_string()))?,
             )
             .map(Into::into)
-            .map_err(|e| e.to_string());
+            .map_err(|e| ViewerError::SettingsLoad(e.to_string()));
         }
         let legacy = self.directory.join("settings.ron");
         if !legacy.exists() {
             return Ok(AppSettings::default());
         }
         let map: HashMap<String, String> =
-            ron::from_str(&std::fs::read_to_string(legacy).map_err(|e| e.to_string())?)
-                .map_err(|e| e.to_string())?;
+            ron::from_str(&std::fs::read_to_string(legacy).map_err(|e| ViewerError::SettingsLoad(e.to_string()))?)
+                .map_err(|e| ViewerError::SettingsLoad(e.to_string()))?;
         match map.get("settings") {
             Some(s) => ron::from_str::<SettingsDto>(s)
                 .map(Into::into)
-                .map_err(|e| e.to_string()),
+                .map_err(|e| ViewerError::SettingsLoad(e.to_string())),
             None => Ok(AppSettings::default()),
         }
     }
-    fn save(&mut self, settings: &AppSettings) -> Result<(), String> {
+    fn save(&mut self, settings: &AppSettings) -> Result<(), crate::application::error::ViewerError> {
+        use crate::application::error::ViewerError;
         if thread::panicking() {
-            return Err("異常終了中の設定更新を中止しました".into());
+            return Err(ViewerError::SettingsSave("異常終了中の設定更新を中止しました".into()));
         }
         let (lock, wake) = &*self.slot;
         let mut slot = lock.lock().unwrap();
@@ -554,6 +556,6 @@ mod tests {
         let err = store.load().unwrap_err();
         drop(store);
         std::fs::remove_dir_all(&dir).unwrap();
-        assert!(!err.is_empty());
+        assert!(!err.to_string().is_empty());
     }
 }

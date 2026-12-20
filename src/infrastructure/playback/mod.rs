@@ -117,7 +117,7 @@ fn run(rx: mpsc::Receiver<Command>, snapshot: Arc<Mutex<MediaSnapshot>>, wake: W
                 publish(
                     &snapshot,
                     MediaSnapshot {
-                        generation,
+                        generation: crate::application::ids::Generation::new(generation),
                         path: path.clone(),
                         volume,
                         ..Default::default()
@@ -133,10 +133,10 @@ fn run(rx: mpsc::Receiver<Command>, snapshot: Arc<Mutex<MediaSnapshot>>, wake: W
                     Err(error) => publish(
                         &snapshot,
                         MediaSnapshot {
-                            generation,
+                            generation: crate::application::ids::Generation::new(generation),
                             path,
                             ready: true,
-                            error: Some(error),
+                            error: Some(crate::application::error::ViewerError::FileUnavailable(Some(error))),
                             volume,
                             ..Default::default()
                         },
@@ -234,7 +234,7 @@ struct Session {
 impl Session {
     fn snapshot(&self, volume: f32) -> MediaSnapshot {
         MediaSnapshot {
-            generation: self.generation,
+            generation: crate::application::ids::Generation::new(self.generation),
             path: self.path.clone(),
             duration: self.duration,
             position: self.position.min(self.duration.max(0.)),
@@ -244,7 +244,10 @@ impl Session {
             height: self.height,
             bgra: self.bgra.clone(),
             frame_id: self.frame_id,
-            error: self.error.clone(),
+            error: self
+                .error
+                .clone()
+                .map(|_| crate::application::error::ViewerError::PlaybackUnavailable),
             ready: true,
             volume,
         }
@@ -1070,7 +1073,12 @@ mod tests {
         loop {
             let snapshot = player.snapshot();
             if snapshot.ready {
-                assert_eq!(snapshot.error.as_deref(), Some("ファイルを開けません"));
+                assert_eq!(
+                    snapshot.error,
+                    Some(crate::application::error::ViewerError::FileUnavailable(Some(
+                        "ファイルを開けません".into()
+                    )))
+                );
                 break;
             }
             assert!(started.elapsed() < Duration::from_secs(3));
@@ -1093,7 +1101,12 @@ mod tests {
         loop {
             let snapshot = player.snapshot();
             if snapshot.ready {
-                assert_eq!(snapshot.error.as_deref(), Some("ファイルを開けません"));
+                assert_eq!(
+                    snapshot.error,
+                    Some(crate::application::error::ViewerError::FileUnavailable(Some(
+                        "ファイルを開けません".into()
+                    )))
+                );
                 break;
             }
             assert!(started.elapsed() < Duration::from_secs(3));

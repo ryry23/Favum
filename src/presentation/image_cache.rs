@@ -220,7 +220,7 @@ mod tests {
             path: name.into(),
             width: 256,
             height: 256,
-            generation: 0,
+            generation: crate::application::ids::Generation::new(0),
             frame: None,
         }
     }
@@ -343,7 +343,7 @@ mod tests {
             result(&resized[0]),
             ImageResult {
                 request: resized[1].clone(),
-                result: Err("broken".into()),
+                result: Err(crate::application::error::ViewerError::ImageUnreadable),
             },
         ]);
         cache.present(&resized, &[0.5, 0.5]);
@@ -353,7 +353,7 @@ mod tests {
             "Failure is a terminal placeholder"
         );
         let other = vec![ImageRequest {
-            generation: 1,
+            generation: crate::application::ids::Generation::new(1),
             ..request("other")
         }];
         cache.present(&other, &[1.]);
@@ -386,7 +386,7 @@ mod tests {
         assert_eq!(retired, 1);
         assert_eq!(cache.get(&b[0]).unwrap().id, id);
         let changed = vec![ImageRequest {
-            generation: 1,
+            generation: crate::application::ids::Generation::new(1),
             ..b[0].clone()
         }];
         assert_eq!(cache.prepare(&changed, &[], |_| {}).1, changed);
@@ -427,7 +427,7 @@ mod tests {
         assert_eq!(cache.resolve(&at("photo", 1920)), at("photo", 1920));
         assert_eq!(cache.resolve(&at("photo", 4096)), sharp);
         let other = ImageRequest {
-            generation: 1,
+            generation: crate::application::ids::Generation::new(1),
             ..medium.clone()
         };
         assert_eq!(cache.resolve(&other), other);

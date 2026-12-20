@@ -2,6 +2,8 @@ use super::ViewerService;
 use crate::{
     application::{
         browsing::FolderContents,
+        error::ViewerError,
+        ids::Generation,
         loading::ImageRequest,
         navigation::{Destination, Visit},
         ports::{BackgroundEvent, BackgroundPort, MediaSnapshot, SettingsStore, TabPreviewRequest},
@@ -109,21 +111,22 @@ impl BackgroundPort for FakeBackend {
         io.calls.push(Call::ScanTree(epoch, path.clone()));
         io.tree_scans.push((epoch, path));
     }
-    fn read_frames(&mut self, generation: u64, path: PathBuf) {
+    fn read_frames(&mut self, generation: Generation, path: PathBuf) {
         let mut io = self.0.borrow_mut();
-        io.calls.push(Call::ReadFrames(generation, path.clone()));
-        io.outlines.push((generation, path));
+        io.calls
+            .push(Call::ReadFrames(generation.get(), path.clone()));
+        io.outlines.push((generation.get(), path));
     }
-    fn read_metadata(&mut self, generation: u64, _: ImageList) {
+    fn read_metadata(&mut self, generation: Generation, _: ImageList) {
         let mut io = self.0.borrow_mut();
-        io.calls.push(Call::ReadMetadata(generation));
-        io.metadata_requests.push(generation);
+        io.calls.push(Call::ReadMetadata(generation.get()));
+        io.metadata_requests.push(generation.get());
     }
-    fn set_generation(&mut self, generation: u64) {
+    fn set_generation(&mut self, generation: Generation) {
         self.0
             .borrow_mut()
             .calls
-            .push(Call::SetGeneration(generation));
+            .push(Call::SetGeneration(generation.get()));
     }
     fn replace_images(&mut self, display: Vec<ImageRequest>, prefetch: Vec<ImageRequest>) {
         let mut io = self.0.borrow_mut();
@@ -134,10 +137,11 @@ impl BackgroundPort for FakeBackend {
         io.replacements += 1;
         io.image_requests = (display, prefetch);
     }
-    fn open_media(&mut self, generation: u64, path: PathBuf) {
+    fn open_media(&mut self, generation: Generation, path: PathBuf) {
         let mut io = self.0.borrow_mut();
-        io.calls.push(Call::OpenMedia(generation, path.clone()));
-        io.media_opens.push((generation, path.clone()));
+        io.calls
+            .push(Call::OpenMedia(generation.get(), path.clone()));
+        io.media_opens.push((generation.get(), path.clone()));
         let volume = io.media.volume;
         io.media = MediaSnapshot {
             generation,
@@ -198,21 +202,21 @@ pub(super) struct Saved {
 }
 pub(super) struct FakeStore(pub(super) Rc<RefCell<Saved>>);
 impl SettingsStore for FakeStore {
-    fn load(&mut self) -> Result<AppSettings, String> {
+    fn load(&mut self) -> Result<AppSettings, ViewerError> {
         let mut s = self.0.borrow_mut();
         if let Some(err) = s.fail_next_load.take() {
-            return Err(err);
+            return Err(ViewerError::SettingsLoad(err));
         }
         Ok(s.settings.clone())
     }
-    fn save(&mut self, settings: &AppSettings) -> Result<(), String> {
+    fn save(&mut self, settings: &AppSettings) -> Result<(), ViewerError> {
         let mut s = self.0.borrow_mut();
         if let Some(io) = &s.io {
             io.borrow_mut().calls.push(Call::Save);
         }
         if s.fail_next_save {
             s.fail_next_save = false;
-            return Err("設定を保存できません: permission denied".into());
+            return Err(ViewerError::SettingsSave("permission denied".into()));
         }
         s.settings = settings.clone();
         s.writes += 1;

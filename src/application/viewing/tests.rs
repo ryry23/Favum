@@ -19,7 +19,7 @@ fn mode_survives_folder_changes_and_restart() {
     s.poll();
     assert_eq!(io.borrow().metadata_requests, vec![s.generation()]);
     io.borrow_mut().events.push(BackgroundEvent::Metadata {
-        generation: s.generation(),
+        generation: crate::application::ids::Generation::new(s.generation()),
         images: vec![
             ImageMetadata {
                 width: 400,
@@ -872,7 +872,7 @@ fn seek_moves_the_viewing_unit_and_does_not_wrap() {
     s.execute(ViewerCommand::SetDisplayMode(DisplayMode::ToLeft));
     s.poll();
     io.borrow_mut().events.push(BackgroundEvent::Metadata {
-        generation: s.generation(),
+        generation: crate::application::ids::Generation::new(s.generation()),
         images: vec![
             ImageMetadata {
                 width: 400,
@@ -1794,10 +1794,10 @@ mod error_table {
             let (mut s, io, _) = setup();
             s.execute(ViewerCommand::OpenRoot("missing".into()));
             if let BackgroundEvent::Visited { result, .. } = &mut io.borrow_mut().events[0] {
-                *result = Err("フォルダを開けません".into());
+                *result = Err(crate::application::error::ViewerError::FolderUnavailable);
             }
             s.poll();
-            assert_eq!(s.error(), Some("フォルダを開けません"), "visit error");
+            assert_eq!(s.error(), Some("フォルダを開けません。"), "visit error");
         }
 
         // 2. background_visit folder open failure
@@ -1805,12 +1805,12 @@ mod error_table {
             let (mut s, io, _) = setup();
             s.execute(ViewerCommand::OpenRecent("missing_recent".into()));
             if let BackgroundEvent::Visited { result, .. } = &mut io.borrow_mut().events[0] {
-                *result = Err("フォルダを開けません".into());
+                *result = Err(crate::application::error::ViewerError::FolderUnavailable);
             }
             s.poll();
             assert_eq!(
                 s.error(),
-                Some("フォルダを開けません"),
+                Some("フォルダを開けません。"),
                 "background visit error"
             );
         }
@@ -1831,12 +1831,12 @@ mod error_table {
                 Box::new(FakeStore(saved)),
             );
             if let BackgroundEvent::Visited { result, .. } = &mut io.borrow_mut().events[0] {
-                *result = Err("前回のフォルダを開けません".into());
+                *result = Err(crate::application::error::ViewerError::LastFolderUnavailable);
             }
             s.poll();
             assert_eq!(
                 s.error(),
-                Some("前回のフォルダを開けません"),
+                Some("前回のフォルダを開けません。"),
                 "restore folder error"
             );
         }
@@ -1854,7 +1854,7 @@ mod error_table {
             s.execute(ViewerCommand::OpenItem(0));
             s.poll();
             io.borrow_mut().events.push(BackgroundEvent::Frames {
-                generation: s.generation(),
+                generation: crate::application::ids::Generation::new(s.generation()),
                 path: "r/empty.epub".into(),
                 result: Ok(vec![]),
             });
@@ -1867,9 +1867,17 @@ mod error_table {
         }
 
         // 5. Protected / broken document (`Frames { result: Err }`)
-        for (case, msg) in [
-            ("protected document", "このファイルは保護されています"),
-            ("unreadable document", "ファイルを開けません"),
+        for (case, err, msg) in [
+            (
+                "protected document",
+                crate::application::error::ViewerError::Protected,
+                "このファイルは保護されています。",
+            ),
+            (
+                "unreadable document",
+                crate::application::error::ViewerError::FileUnavailable(None),
+                "ファイルを開けません。",
+            ),
         ] {
             let (mut s, io, _) = setup();
             s.execute(ViewerCommand::OpenRoot("r".into()));
@@ -1882,9 +1890,9 @@ mod error_table {
             s.execute(ViewerCommand::OpenItem(0));
             s.poll();
             io.borrow_mut().events.push(BackgroundEvent::Frames {
-                generation: s.generation(),
+                generation: crate::application::ids::Generation::new(s.generation()),
                 path: "r/book.epub".into(),
-                result: Err(msg.into()),
+                result: Err(err),
             });
             s.poll();
             assert_eq!(s.error(), Some(msg), "{case}");
@@ -1905,13 +1913,13 @@ mod error_table {
                 .events
                 .push(BackgroundEvent::Image(ImageResult {
                     request: req,
-                    result: Err("画像を開けません".into()),
+                    result: Err(crate::application::error::ViewerError::ImageUnreadable),
                 }));
             let results = s.poll();
             assert_eq!(results.len(), 1, "image error returned from poll");
             assert_eq!(
-                results[0].result.as_ref().err().map(String::as_str),
-                Some("画像を開けません"),
+                results[0].result.as_ref().err(),
+                Some(&crate::application::error::ViewerError::ImageUnreadable),
                 "image error text in ImageResult"
             );
             assert_eq!(s.error(), None, "service.error stays None on Image(Err)");
@@ -1923,12 +1931,12 @@ mod error_table {
             io.borrow_mut()
                 .events
                 .push(BackgroundEvent::ExplorerOpened(Err(
-                    "エクスプローラを開けません".into(),
+                    crate::application::error::ViewerError::ExplorerUnavailable(None),
                 )));
             s.poll();
             assert_eq!(
                 s.error(),
-                Some("エクスプローラを開けません"),
+                Some("エクスプローラーを開けません。"),
                 "explorer error"
             );
         }
@@ -1945,11 +1953,12 @@ mod error_table {
             s.poll();
             s.execute(ViewerCommand::OpenItem(0));
             s.poll();
-            io.borrow_mut().media.error = Some("このファイルは再生できません".into());
+            io.borrow_mut().media.error =
+                Some(crate::application::error::ViewerError::PlaybackUnavailable);
             s.poll();
             assert_eq!(
                 s.error(),
-                Some("このファイルは再生できません"),
+                Some("再生できません。"),
                 "media snapshot error"
             );
         }
@@ -1959,7 +1968,11 @@ mod error_table {
             let (_, io, saved) = setup();
             saved.borrow_mut().fail_next_load = Some("invalid settings".into());
             let s = ViewerService::new(Box::new(FakeBackend(io)), Box::new(FakeStore(saved)));
-            assert_eq!(s.error(), Some("invalid settings"), "settings load error");
+            assert_eq!(
+                s.error(),
+                Some("設定を読み込めません: invalid settings"),
+                "settings load error"
+            );
         }
 
         // 10. Settings save failure (`FakeStore::save` with `fail_next_save = true`)

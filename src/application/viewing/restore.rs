@@ -38,7 +38,7 @@ impl ViewerService {
         (0..self.tab_count())
             .filter_map(|i| {
                 let tab = self.tab_at(i)?;
-                if tab.favorites_list {
+                if tab.content.is_favorites() {
                     return Some(SavedTab {
                         favorites_list: true,
                         offset: tab.nav.offset.round() as u32,
@@ -51,10 +51,15 @@ impl ViewerService {
                     .selection
                     .and_then(|j| tab.current()?.path_at(j).map(std::path::Path::to_path_buf));
                 Some(SavedTab {
-                    from_list: tab.viewer.viewing
+                    from_list: tab.content.viewer().is_some_and(|v| v.viewing)
                         && tab.nav.history.target(Step::Back) == Some(folder.as_path()),
                     folder,
-                    image: tab.media.is_none().then(|| tab.image().cloned()).flatten(),
+                    image: tab
+                        .content
+                        .media_path()
+                        .is_none()
+                        .then(|| tab.image().cloned())
+                        .flatten(),
                     selection,
                     offset: tab.nav.offset.round() as u32,
                     root: tab.root.clone(),
@@ -116,7 +121,7 @@ impl ViewerService {
                     active = tabs.len();
                 }
                 let mut tab = TabState {
-                    favorites_list: true,
+                    content: super::tab_content::TabContent::Favorites,
                     ..Default::default()
                 };
                 tab.nav.offset = saved.offset as f32;
@@ -148,11 +153,11 @@ impl ViewerService {
                     if saved.from_list {
                         tab.view(index);
                     } else {
-                        tab.viewer = ViewerState {
+                        tab.content = super::tab_content::TabContent::Image(ViewerState {
                             viewing: true,
                             selected: Some(index),
                             ..Default::default()
-                        };
+                        });
                         tab.record_image();
                     }
                 } else if c.documents.iter().any(|item| item == &path) {
@@ -261,7 +266,7 @@ mod tests {
         );
         s.poll();
         if let BackgroundEvent::Visited { result, .. } = &mut io.borrow_mut().events[0] {
-            *result = Err("missing".into());
+            *result = Err(crate::application::error::ViewerError::FolderUnavailable);
         }
         s.poll();
         assert!(io.borrow().events.is_empty());

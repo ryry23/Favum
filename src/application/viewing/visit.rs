@@ -1,7 +1,7 @@
 use super::{ViewerCommand, ViewerService};
 use crate::{
     application::{
-        ids::{Epoch, Generation},
+        ids::Epoch,
         navigation::{Destination, Visit},
         ports::BackgroundEvent,
     },
@@ -39,7 +39,6 @@ impl ViewerService {
                 self.suspend();
                 self.tab.nav.history.commit(path, None);
                 self.tab.nav.offset = 0.;
-                self.tab.viewer = Default::default();
                 self.tab.clear_open();
                 self.tab.browser.selection = None;
                 self.activate();
@@ -121,14 +120,16 @@ impl ViewerService {
         tab.nav.step = None;
         tab.nav.reveal = false;
         tab.browser.pending.clear();
-        self.state_mut().metadata_pending = false;
+        if let Some(viewer) = self.tab.content.viewer_mut() {
+            viewer.metadata_pending = false;
+        }
         self.visit_id = self.visit_id.next();
     }
     // One backend serves the active tab. Never reuse generations across tabs.
     pub(super) fn activate(&mut self) {
         self.loading.invalidate();
         let generation = self.loading.generation();
-        self.tab.browser.epoch = Epoch::following(Generation::new(generation));
+        self.tab.browser.epoch = Epoch::following(generation);
         self.tab.browser.pending.clear();
         self.backend.set_generation(generation);
         self.backend.replace_images(Vec::new(), Vec::new());
@@ -139,8 +140,13 @@ impl ViewerService {
         self.media_request = None;
         self.backend
             .set_scope(self.tab.root.clone().unwrap_or_default());
-        if self.tab.document.is_some() && self.tab.frames == 0 {
-            self.state_mut().metadata_pending = false;
+        if matches!(
+            self.tab.content,
+            super::tab_content::TabContent::Document { frames: 0, .. }
+        ) {
+            if let Some(viewer) = self.tab.content.viewer_mut() {
+            viewer.metadata_pending = false;
+        }
         }
     }
     pub fn ensure_folder(&mut self, folder: PathBuf) {
@@ -185,13 +191,16 @@ impl ViewerService {
     pub(super) fn adopt(&mut self, event: BackgroundEvent) {
         match event {
             BackgroundEvent::Visited { id, result } if id == self.visit_id.get() => {
+                let result = result.map_err(|e| e.to_string());
                 if self.restoring.is_some() {
                     self.restore_next(result)
                 } else {
                     self.finish_visit(result)
                 }
             }
-            BackgroundEvent::Visited { id, result } => self.background_visit(id, result),
+            BackgroundEvent::Visited { id, result } => {
+                self.background_visit(id, result.map_err(|e| e.to_string()))
+            }
             BackgroundEvent::Cover { epoch, path, image } => {
                 self.tab
                     .browser
@@ -236,22 +245,29 @@ impl ViewerService {
                 result,
             } if self.state().viewing
                 && generation == self.loading.generation()
-                && self.tab.document.as_ref() == Some(&path) =>
+                && self.tab.content.document_path() == Some(&path) =>
             {
-                self.state_mut().metadata_pending = false;
+                if let Some(viewer) = self.tab.content.viewer_mut() {
+            viewer.metadata_pending = false;
+        }
                 match result {
                     Ok(metadata) => {
-                        self.tab.frames = metadata.len();
+                        let count = metadata.len();
+                        if let super::tab_content::TabContent::Document { frames, .. } =
+                            &mut self.tab.content
+                        {
+                            *frames = count;
+                        }
                         if self.display_mode.is_spread() {
                             self.state_mut().units =
                                 Some(display_units(DisplayMode::ToLeft, &metadata));
                         }
                         self.state_mut().metadata = metadata;
-                        if self.tab.frames == 0 {
+                        if count == 0 {
                             self.error = Some("このファイルには画像がありません".into());
                         }
                     }
-                    Err(error) => self.error = Some(error),
+                    Err(error) => self.error = Some(error.to_string()),
                 }
             }
             BackgroundEvent::Metadata { generation, images }
@@ -259,7 +275,9 @@ impl ViewerService {
             {
                 self.state_mut().units = Some(display_units(DisplayMode::ToLeft, &images));
                 self.state_mut().metadata = images;
-                self.state_mut().metadata_pending = false;
+                if let Some(viewer) = self.tab.content.viewer_mut() {
+            viewer.metadata_pending = false;
+        }
             }
             _ => {}
         }
@@ -273,7 +291,9 @@ impl ViewerService {
                 return;
             };
             if let Some(index) = contents.images.iter().position(|img| img.path == path) {
-                self.tab.viewer.selected = Some(index);
+                if let Some(viewer) = self.tab.content.viewer_mut() {
+                    viewer.selected = Some(index);
+                }
                 self.tab.browser.selection = contents.image_item(index);
             } else if contents.media.iter().any(|item| item == &path) {
                 self.tab.browser.selection = contents.index_of(&path);
@@ -281,7 +301,6 @@ impl ViewerService {
                 self.tab.browser.selection = Some(index);
             } else {
                 self.tab.clear_open();
-                self.tab.viewer = Default::default();
                 self.tab.browser.selection = None;
                 self.tab.nav.history.clear_image();
             }
@@ -296,34 +315,35 @@ impl ViewerService {
             self.ensure_folder(folder);
         }
         if self.viewing_media()
-            && let Some(path) = self.tab.media.clone()
+            && let Some(path) = self.tab.content.media_path().cloned()
         {
             let generation = self.loading.generation();
-            if self.media_request.as_ref() != Some(&(generation, path.clone())) {
+            if self.media_request.as_ref() != Some(&(generation.get(), path.clone())) {
                 self.backend.open_media(generation, path.clone());
-                self.media_request = Some((generation, path));
+                self.media_request = Some((generation.get(), path));
             }
         }
-        if self.state().viewing
-            && self.tab.document.is_some()
-            && self.tab.frames == 0
-            && !self.state().metadata_pending
-            && let Some(path) = self.tab.document.clone()
+        if let super::tab_content::TabContent::Document {
+            path,
+            frames: 0,
+            viewer,
+        } = &self.tab.content
+            && !viewer.metadata_pending
         {
+            let path = path.clone();
             self.state_mut().metadata_pending = true;
             self.backend.read_frames(self.loading.generation(), path);
-        } else if self.state().viewing
-            && self.tab.document.is_some()
-            && self.display_mode.is_spread()
+        } else if matches!(
+            self.tab.content,
+            super::tab_content::TabContent::Document { .. }
+        ) && self.display_mode.is_spread()
             && self.state().units.is_none()
             && !self.state().metadata.is_empty()
         {
             let metadata = self.state().metadata.clone();
             self.state_mut().units = Some(display_units(DisplayMode::ToLeft, &metadata));
         }
-        if self.state().viewing
-            && self.tab.document.is_none()
-            && self.tab.media.is_none()
+        if matches!(self.tab.content, super::tab_content::TabContent::Image(_))
             && self.display_mode.is_spread()
             && self.state_mut().units.is_none()
             && !self.state_mut().metadata_pending
@@ -355,7 +375,7 @@ mod tests {
         folder(&io, 1, "new", 99);
         folder(&io, 2, "new", 2);
         io.borrow_mut().events.push(BackgroundEvent::Metadata {
-            generation: old,
+            generation: crate::application::ids::Generation::new(old),
             images: vec![ImageMetadata::default(); 99],
         });
         s.poll();
@@ -557,7 +577,7 @@ mod tests {
         s.poll();
         s.execute(ViewerCommand::Navigate(Step::Back));
         if let BackgroundEvent::Visited { result, .. } = &mut io.borrow_mut().events[0] {
-            *result = Err("deleted".into());
+            *result = Err(crate::application::error::ViewerError::FolderUnavailable);
         }
         s.poll();
         assert_eq!(s.folder().cloned(), Some("r/b".into()));

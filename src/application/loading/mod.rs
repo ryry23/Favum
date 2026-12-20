@@ -1,3 +1,4 @@
+use crate::application::{error::ViewerError, ids::Generation};
 use std::{collections::HashSet, path::PathBuf};
 
 pub(crate) fn max_rgba_bytes(width: u32, height: u32) -> u64 {
@@ -33,7 +34,7 @@ pub(crate) struct ImageRequest {
     pub path: PathBuf,
     pub width: u32,
     pub height: u32,
-    pub generation: u64,
+    pub generation: Generation,
     /// Set while decoding one frame of an EPUB or PDF. Ordinary files leave this empty.
     pub frame: Option<u32>,
 }
@@ -68,20 +69,20 @@ impl DecodedImage {
 }
 pub(crate) struct ImageResult {
     pub request: ImageRequest,
-    pub result: Result<DecodedImage, String>,
+    pub result: Result<DecodedImage, ViewerError>,
 }
 
 #[derive(Default)]
 pub(crate) struct LoadingCoordinator {
-    generation: u64,
+    generation: Generation,
     wanted: HashSet<ImageRequest>,
 }
 impl LoadingCoordinator {
-    pub fn generation(&self) -> u64 {
+    pub fn generation(&self) -> Generation {
         self.generation
     }
     pub fn invalidate(&mut self) {
-        self.generation += 1;
+        self.generation = self.generation.next();
         self.wanted.clear();
     }
     pub fn request(&self, path: PathBuf, width: u32, height: u32) -> ImageRequest {

@@ -1,4 +1,4 @@
-use super::{TabKind, ViewerState};
+use super::{TabKind, ViewerState, tab_content::TabContent};
 use crate::application::{
     browsing::{BrowserState, FolderContents},
     navigation::Navigation,
@@ -11,11 +11,7 @@ pub(super) struct TabState {
     pub root: Option<PathBuf>,
     pub nav: Navigation,
     pub browser: BrowserState,
-    pub viewer: ViewerState,
-    pub document: Option<PathBuf>,
-    pub frames: usize,
-    pub media: Option<PathBuf>,
-    pub favorites_list: bool,
+    pub content: TabContent,
 }
 
 impl TabState {
@@ -23,35 +19,25 @@ impl TabState {
         self.nav.history.current().map(|entry| &entry.folder)
     }
     pub fn reset_root(&mut self, root: PathBuf) {
-        self.favorites_list = false;
+        self.content = TabContent::List;
         self.root = Some(root);
         self.browser.reset();
         self.nav.history = Default::default();
     }
     pub fn arrive(&mut self, folder: PathBuf, contents: FolderContents) {
-        self.favorites_list = false;
+        self.content = TabContent::List;
         self.browser.selection = self.nav.arrived(folder.clone(), &contents);
         self.browser.accept(self.browser.epoch, folder, contents);
-        self.viewer = ViewerState::default();
-        self.document = None;
-        self.frames = 0;
-        self.media = None;
     }
     pub(super) fn current(&self) -> Option<&Arc<FolderContents>> {
         self.browser.contents.get(self.folder()?)
     }
     pub(super) fn image(&self) -> Option<&PathBuf> {
-        if self.viewer.viewing
-            && let Some(path) = &self.document
-        {
-            return Some(path);
+        match &self.content {
+            TabContent::Document { path, .. } | TabContent::Media { path } => Some(path),
+            TabContent::Image(viewer) => Some(&self.current()?.images.get(viewer.selected?)?.path),
+            TabContent::List | TabContent::Favorites => None,
         }
-        if self.viewer.viewing
-            && let Some(path) = &self.media
-        {
-            return Some(path);
-        }
-        Some(&self.current()?.images.get(self.viewer.selected?)?.path)
     }
     pub(super) fn record_image(&mut self) {
         if let Some(path) = self.image().cloned() {
@@ -73,14 +59,11 @@ impl TabState {
             .history
             .remember(Some(image.path.clone()), self.nav.offset);
         self.nav.history.commit(folder, None);
-        self.document = None;
-        self.frames = 0;
-        self.media = None;
-        self.viewer = ViewerState {
+        self.content = TabContent::Image(ViewerState {
             viewing: true,
             selected: Some(index),
             ..Default::default()
-        };
+        });
         self.record_image();
     }
     pub(super) fn show_document(&mut self, path: PathBuf, from_list: bool) {
@@ -97,13 +80,14 @@ impl TabState {
                 .remember(Some(path.clone()), self.nav.offset);
             self.nav.history.commit(folder, None);
         }
-        self.document = Some(path);
-        self.frames = 0;
-        self.media = None;
-        self.viewer = ViewerState {
-            viewing: true,
-            selected: Some(0),
-            ..Default::default()
+        self.content = TabContent::Document {
+            path,
+            frames: 0,
+            viewer: ViewerState {
+                viewing: true,
+                selected: Some(0),
+                ..Default::default()
+            },
         };
         self.record_image();
     }
@@ -121,40 +105,30 @@ impl TabState {
                 .remember(Some(path.clone()), self.nav.offset);
             self.nav.history.commit(folder, None);
         }
-        self.document = None;
-        self.frames = 0;
-        self.media = Some(path);
-        self.viewer = ViewerState {
-            viewing: true,
-            selected: Some(0),
-            ..Default::default()
-        };
+        self.content = TabContent::Media { path };
         self.record_image();
     }
     pub(super) fn kind(&self) -> TabKind {
-        if self.favorites_list {
-            TabKind::FavoritesList
-        } else if !self.viewer.viewing {
-            TabKind::Folder
-        } else if self.document.is_some() {
-            TabKind::Document
-        } else if self.media.is_some() {
-            TabKind::Media
-        } else if self.image().is_some() {
-            TabKind::Image
-        } else {
-            TabKind::Folder
+        match &self.content {
+            TabContent::Favorites => TabKind::FavoritesList,
+            TabContent::List => TabKind::Folder,
+            TabContent::Document { .. } => TabKind::Document,
+            TabContent::Media { .. } => TabKind::Media,
+            TabContent::Image(_) if self.image().is_some() => TabKind::Image,
+            TabContent::Image(_) => TabKind::Folder,
         }
     }
     pub(super) fn progress(&self) -> Option<(usize, usize)> {
-        if self.document.is_some() {
-            let selected = self.viewer.selected?;
-            return (self.frames > 0).then_some((selected + 1, self.frames));
+        match &self.content {
+            TabContent::Document { frames, viewer, .. } => {
+                let selected = viewer.selected?;
+                (*frames > 0).then_some((selected + 1, *frames))
+            }
+            TabContent::Image(viewer) => {
+                Some((viewer.selected? + 1, self.current()?.images.len()))
+            }
+            TabContent::List | TabContent::Favorites | TabContent::Media { .. } => None,
         }
-        if self.media.is_some() {
-            return None;
-        }
-        Some((self.viewer.selected? + 1, self.current()?.images.len()))
     }
     pub(super) fn tip_path(&self) -> Option<&PathBuf> {
         match self.kind() {
@@ -164,9 +138,9 @@ impl TabState {
         }
     }
     pub(super) fn preview_target(&self) -> Option<TabPreviewTarget> {
-        let frame = match self.kind() {
-            TabKind::Image => None,
-            TabKind::Document => Some(self.viewer.selected.unwrap_or(0) as u32),
+        let frame = match &self.content {
+            TabContent::Image(_) if self.image().is_some() => None,
+            TabContent::Document { viewer, .. } => Some(viewer.selected.unwrap_or(0) as u32),
             _ => return None,
         };
         Some(TabPreviewTarget {
@@ -176,9 +150,7 @@ impl TabState {
         })
     }
     pub(super) fn clear_open(&mut self) {
-        self.document = None;
-        self.frames = 0;
-        self.media = None;
+        self.content = TabContent::List;
     }
 }
 
@@ -194,8 +166,11 @@ mod tests {
         a.arrive("root/ab/c".into(), Default::default());
         a.nav.offset = 240.;
         a.browser.selection = Some(2);
-        a.viewer.viewing = true;
-        a.viewer.selected = Some(1);
+        a.content = TabContent::Image(ViewerState {
+            viewing: true,
+            selected: Some(1),
+            ..Default::default()
+        });
         b.reset_root("other".into());
         b.arrive("other".into(), Default::default());
         assert_eq!(a.folder().unwrap(), std::path::Path::new("root/ab/c"));
@@ -213,8 +188,8 @@ mod tests {
         );
         assert_eq!(b.browser.selection, None);
         assert_eq!(b.nav.offset, 0.);
-        assert!(!b.viewer.viewing);
-        assert_eq!(b.viewer.selected, None);
-        assert_eq!(a.viewer.selected, Some(1));
+        assert!(!b.content.is_viewing());
+        assert_eq!(b.content.viewer().and_then(|v| v.selected), None);
+        assert_eq!(a.content.viewer().and_then(|v| v.selected), Some(1));
     }
 }

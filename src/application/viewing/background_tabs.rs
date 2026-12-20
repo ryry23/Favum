@@ -10,7 +10,7 @@ pub(super) struct PendingOpen {
 }
 
 #[derive(Default)]
-pub(super) struct BackgroundTabs {
+pub(super) struct Tabs {
     // The selected tab lives in ViewerService.tab. Others stay in display order.
     pub(super) tabs: Vec<TabState>,
     pub(super) queue: VecDeque<PendingOpen>,

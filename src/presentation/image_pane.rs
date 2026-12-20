@@ -159,7 +159,8 @@ impl Viewer {
         self.image_cache.present(&[], &[]);
         self.service.request_images(&[], &[], Vec::new());
         let media = self.service.media().clone();
-        if let Some(error) = media.error.as_deref().or(self.service.error()) {
+        let media_error = media.error.as_ref().map(|e| e.to_string());
+        if let Some(error) = media_error.as_deref().or(self.service.error()) {
             return root.child(
                 div()
                     .absolute()

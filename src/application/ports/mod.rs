@@ -2,6 +2,8 @@ use super::navigation::{Destination, Visit};
 use crate::{
     application::{
         browsing::FolderContents,
+        error::ViewerError,
+        ids::Generation,
         loading::{DecodedImage, ImageRequest, ImageResult},
         settings::AppSettings,
     },
@@ -11,7 +13,7 @@ use std::{path::PathBuf, sync::Arc};
 
 #[derive(Clone)]
 pub(crate) struct MediaSnapshot {
-    pub generation: u64,
+    pub generation: Generation,
     pub path: PathBuf,
     pub duration: f64,
     pub position: f64,
@@ -21,14 +23,14 @@ pub(crate) struct MediaSnapshot {
     pub height: u32,
     pub bgra: Option<Arc<Vec<u8>>>,
     pub frame_id: u64,
-    pub error: Option<String>,
+    pub error: Option<ViewerError>,
     pub ready: bool,
     pub volume: f32,
 }
 impl Default for MediaSnapshot {
     fn default() -> Self {
         Self {
-            generation: 0,
+            generation: Generation::default(),
             path: PathBuf::new(),
             duration: 0.,
             position: 0.,
@@ -63,13 +65,13 @@ pub(crate) struct TabPreviewRequest {
 pub(crate) enum BackgroundEvent {
     TabPreview {
         id: u64,
-        result: Result<DecodedImage, String>,
+        result: Result<DecodedImage, ViewerError>,
     },
     Visited {
         id: u64,
-        result: Result<Visit, String>,
+        result: Result<Visit, ViewerError>,
     },
-    ExplorerOpened(Result<(), String>),
+    ExplorerOpened(Result<(), ViewerError>),
     Picked(Option<PathBuf>),
     Folder {
         epoch: u64,
@@ -89,13 +91,13 @@ pub(crate) enum BackgroundEvent {
         folders: Vec<PathBuf>,
     },
     Metadata {
-        generation: u64,
+        generation: Generation,
         images: Vec<ImageMetadata>,
     },
     Frames {
-        generation: u64,
+        generation: Generation,
         path: PathBuf,
-        result: Result<Vec<ImageMetadata>, String>,
+        result: Result<Vec<ImageMetadata>, ViewerError>,
     },
     Image(ImageResult),
 }
@@ -114,12 +116,12 @@ pub(crate) trait BackgroundPort {
     fn scan_folder(&mut self, epoch: u64, path: PathBuf);
     fn scan_cover(&mut self, epoch: u64, path: PathBuf);
     fn scan_tree(&mut self, epoch: u64, path: PathBuf);
-    fn read_metadata(&mut self, generation: u64, images: ImageList);
-    fn read_frames(&mut self, generation: u64, path: PathBuf);
-    fn set_generation(&mut self, generation: u64);
+    fn read_metadata(&mut self, generation: Generation, images: ImageList);
+    fn read_frames(&mut self, generation: Generation, path: PathBuf);
+    fn set_generation(&mut self, generation: Generation);
     /// Replaces queued decodes. `display` never waits behind `prefetch`; each list is in priority order.
     fn replace_images(&mut self, display: Vec<ImageRequest>, prefetch: Vec<ImageRequest>);
-    fn open_media(&mut self, generation: u64, path: PathBuf);
+    fn open_media(&mut self, generation: Generation, path: PathBuf);
     fn play_media(&mut self);
     fn pause_media(&mut self);
     fn seek_media(&mut self, seconds: f64);
@@ -129,6 +131,6 @@ pub(crate) trait BackgroundPort {
     fn poll(&mut self) -> Vec<BackgroundEvent>;
 }
 pub(crate) trait SettingsStore {
-    fn load(&mut self) -> Result<AppSettings, String>;
-    fn save(&mut self, settings: &AppSettings) -> Result<(), String>;
+    fn load(&mut self) -> Result<AppSettings, ViewerError>;
+    fn save(&mut self, settings: &AppSettings) -> Result<(), ViewerError>;
 }
