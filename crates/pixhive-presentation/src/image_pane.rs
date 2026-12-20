@@ -1,4 +1,14 @@
 use super::*;
+use pixhive_application::loading::{AnimationFrame, ImageRequest};
+use std::time::Duration;
+
+struct SlotAnimation {
+    request: ImageRequest,
+    frames: Arc<Vec<AnimationFrame>>,
+    index: usize,
+    next_at: Instant,
+    current_image: Option<Arc<RenderImage>>,
+}
 
 pub(super) struct ImagePane {
     pub clicks: window::ImageClicks,
@@ -8,6 +18,9 @@ pub(super) struct ImagePane {
     pub wheel_sum: f32,
     pub media_frame: Option<MediaFrame>,
     pub media_click: bool,
+    animations: Vec<SlotAnimation>,
+    anim_task: Option<Task<()>>,
+    anim_wake_at: Option<Instant>,
 }
 
 impl Default for ImagePane {
@@ -20,7 +33,28 @@ impl Default for ImagePane {
             wheel_sum: 0.,
             media_frame: None,
             media_click: false,
+            animations: Vec::new(),
+            anim_task: None,
+            anim_wake_at: None,
         }
+    }
+}
+
+impl ImagePane {
+    pub fn clear_animations(&mut self, window: &mut Window) {
+        self.anim_task = None;
+        self.anim_wake_at = None;
+        for slot in self.animations.drain(..) {
+            if let Some(image) = slot.current_image {
+                let _ = window.drop_image(image);
+            }
+        }
+    }
+
+    pub fn stop_animations_without_window(&mut self) {
+        self.anim_task = None;
+        self.anim_wake_at = None;
+        self.animations.clear();
     }
 }
 
@@ -29,6 +63,8 @@ impl EventEmitter<ViewerCommand> for ImagePane {}
 impl Viewer {
     pub(super) fn release_view_for_list(&mut self, cx: &mut Context<Self>) {
         if !self.service.view_model().state().viewing {
+            self.image_pane
+                .update(cx, |p, _| p.stop_animations_without_window());
             self.image_cache
                 .update(cx, |cache, _| cache.present(&[], &[]));
         }
@@ -141,12 +177,100 @@ impl Viewer {
             });
             self.service.request_images(&retained, &current, missing);
         }
-        let cache = self.image_cache.read(cx);
-        let (displayed, displayed_ratios) = cache.displayed();
+        let (displayed, displayed_ratios, displayed_animations) = {
+            let cache = self.image_cache.read(cx);
+            let (displayed, displayed_ratios) = cache.displayed();
+            let displayed = displayed.to_vec();
+            let displayed_ratios = displayed_ratios.to_vec();
+            let displayed_animations: Vec<_> = displayed
+                .iter()
+                .filter_map(|req| cache.animation(req).map(|frames| (req.clone(), frames)))
+                .collect();
+            (displayed, displayed_ratios, displayed_animations)
+        };
+        let now = Instant::now();
+        let mut animated_images: Vec<(ImageRequest, Arc<RenderImage>)> = Vec::new();
+        let earliest_next = self.image_pane.update(cx, |pane, _| {
+            // Drop slots that are no longer displayed and release their GPU atlases.
+            let mut i = 0;
+            while i < pane.animations.len() {
+                if !displayed.contains(&pane.animations[i].request) {
+                    let removed = pane.animations.swap_remove(i);
+                    if let Some(image) = removed.current_image {
+                        let _ = window.drop_image(image);
+                    }
+                } else {
+                    i += 1;
+                }
+            }
+            // Register newly displayed animated GIFs.
+            for (request, frames) in displayed_animations {
+                if pane.animations.iter().any(|s| s.request == request) {
+                    continue;
+                }
+                if frames.len() > 1 {
+                    let delay = Duration::from_millis(frames[0].delay_ms.max(20) as u64);
+                    pane.animations.push(SlotAnimation {
+                        request,
+                        frames,
+                        index: 0,
+                        next_at: now + delay,
+                        current_image: None,
+                    });
+                }
+            }
+            // Advance any slots whose deadline has arrived.
+            for slot in &mut pane.animations {
+                if now >= slot.next_at {
+                    slot.index = (slot.index + 1) % slot.frames.len();
+                    let frame = &slot.frames[slot.index];
+                    let delay = Duration::from_millis(frame.delay_ms.max(20) as u64);
+                    slot.next_at = now + delay;
+                    if let Some(buffer) = image::RgbaImage::from_raw(
+                        frame.size[0] as u32,
+                        frame.size[1] as u32,
+                        frame.rgba.clone(),
+                    ) {
+                        let next_img = Arc::new(RenderImage::new(vec![image::Frame::new(buffer)]));
+                        if let Some(old) = slot.current_image.replace(next_img) {
+                            let _ = window.drop_image(old);
+                        }
+                    }
+                }
+                if let Some(img) = &slot.current_image {
+                    animated_images.push((slot.request.clone(), img.clone()));
+                }
+            }
+            pane.animations.iter().map(|s| s.next_at).min()
+        });
+        // Schedule a single async timer for the nearest next frame instant (no idle polling).
+        if let Some(wake_at) = earliest_next {
+            let need_timer = self
+                .image_pane
+                .read(cx)
+                .anim_wake_at
+                .is_none_or(|prev| prev != wake_at);
+            if need_timer {
+                let wait = wake_at.saturating_duration_since(now);
+                let task = cx.spawn(async move |view, cx| {
+                    cx.background_executor().timer(wait).await;
+                    let _ = view.update(cx, |_, cx| cx.notify());
+                });
+                self.image_pane.update(cx, |pane, _| {
+                    pane.anim_wake_at = Some(wake_at);
+                    pane.anim_task = Some(task);
+                });
+            }
+        } else {
+            self.image_pane.update(cx, |pane, _| {
+                pane.anim_wake_at = None;
+                pane.anim_task = None;
+            });
+        }
         let rects = layout::placed(
             width - left,
             height - top,
-            displayed_ratios,
+            &displayed_ratios,
             self.service.view_model().display_mode() == DisplayMode::ToRight,
         );
         if let Some(error) = error_text.filter(|_| displayed.is_empty()) {
@@ -158,8 +282,13 @@ impl Viewer {
                     .child(error.to_string()),
             );
         }
+        let cache = self.image_cache.read(cx);
         for (request, rect) in displayed.iter().zip(rects) {
-            if let Some(image) = cache.get(request) {
+            let animated = animated_images
+                .iter()
+                .find(|(req, _)| req == request)
+                .map(|(_, img)| img.clone());
+            if let Some(image) = animated.or_else(|| cache.get(request)) {
                 root = root.child(
                     img(image)
                         .absolute()
@@ -192,6 +321,8 @@ impl Viewer {
         height: f32,
         cx: &mut Context<Self>,
     ) -> Stateful<Div> {
+        self.image_pane
+            .update(cx, |pane, _| pane.clear_animations(window));
         self.image_cache
             .update(cx, |cache, _| cache.present(&[], &[]));
         self.service.request_images(&[], &[], Vec::new());

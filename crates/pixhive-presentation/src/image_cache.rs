@@ -1,5 +1,7 @@
 use gpui::RenderImage;
-use pixhive_application::loading::{ImageRequest, ImageResult, frame_long_side, max_rgba_bytes};
+use pixhive_application::loading::{
+    AnimationFrame, ImageRequest, ImageResult, frame_long_side, max_rgba_bytes,
+};
 use std::{
     collections::{HashMap, HashSet},
     sync::Arc,
@@ -14,6 +16,7 @@ type ResolveKey = (
 #[derive(Default)]
 pub(super) struct ImageCache {
     ready: HashMap<ImageRequest, Arc<RenderImage>>,
+    animations: HashMap<ImageRequest, Arc<Vec<AnimationFrame>>>,
     ready_by_asset: HashMap<ResolveKey, Vec<ImageRequest>>,
     errors: HashSet<ImageRequest>,
     previous_frame: Vec<ImageRequest>,
@@ -69,6 +72,11 @@ impl ImageCache {
                             result.request.frame,
                         );
                         let req = result.request.clone();
+                        if !image.frames.is_empty() {
+                            self.animations.insert(req.clone(), Arc::new(image.frames));
+                        } else {
+                            self.animations.remove(&req);
+                        }
                         self.ready.insert(
                             result.request,
                             Arc::new(RenderImage::new(vec![image::Frame::new(buffer)])),
@@ -89,6 +97,9 @@ impl ImageCache {
     }
     pub fn get(&self, r: &ImageRequest) -> Option<Arc<RenderImage>> {
         self.ready.get(r).cloned()
+    }
+    pub fn animation(&self, r: &ImageRequest) -> Option<Arc<Vec<AnimationFrame>>> {
+        self.animations.get(r).cloned()
     }
     pub fn failed(&self, r: &ImageRequest) -> bool {
         self.errors.contains(r)
@@ -145,7 +156,14 @@ impl ImageCache {
         }
         self.ready.get(r).map_or_else(
             || max_rgba_bytes(r.width, r.height),
-            |image| image.as_bytes(0).unwrap().len() as u64,
+            |image| {
+                let base = image.as_bytes(0).unwrap().len() as u64;
+                let extra = self
+                    .animations
+                    .get(r)
+                    .map_or(0, |frames| frames.iter().map(|f| f.rgba.len() as u64).sum());
+                base.saturating_add(extra)
+            },
         )
     }
     fn fit_groups(
@@ -212,6 +230,7 @@ impl ImageCache {
             if retained_set.contains(r) || displayed_set.contains(r) {
                 true
             } else {
+                self.animations.remove(r);
                 retire(image.clone());
                 false
             }

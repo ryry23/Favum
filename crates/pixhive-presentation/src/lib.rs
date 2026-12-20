@@ -51,6 +51,7 @@ impl Viewer {
         window
             .observe_release(&cx.entity(), cx, |v, window, cx| {
                 v.title_bar.update(cx, |t, _| t.preview.clear(window));
+                v.image_pane.update(cx, |p, _| p.clear_animations(window));
             })
             .detach();
         let focus = cx.focus_handle();

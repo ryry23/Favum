@@ -88,12 +88,18 @@ fn orient(image: DecodedImage, orientation: Orientation) -> DecodedImage {
     if orientation == Orientation::NoTransforms {
         return image;
     }
-    let DecodedImage { size, rgba, order } = image;
+    let DecodedImage {
+        size,
+        rgba,
+        order,
+        frames,
+    } = image;
     let Some(buffer) = image::RgbaImage::from_raw(size[0] as u32, size[1] as u32, rgba) else {
         return DecodedImage {
             size,
             rgba: Vec::new(),
             order,
+            frames,
         };
     };
     let mut oriented = image::DynamicImage::ImageRgba8(buffer);
@@ -103,6 +109,7 @@ fn orient(image: DecodedImage, orientation: Orientation) -> DecodedImage {
         size: [rgba.width() as usize, rgba.height() as usize],
         rgba: rgba.into_raw(),
         order,
+        frames,
     }
 }
 

@@ -43,10 +43,18 @@ pub enum PixelOrder {
     Rgba,
     Bgra,
 }
+pub struct AnimationFrame {
+    pub size: [usize; 2],
+    pub rgba: Vec<u8>,
+    pub delay_ms: u32,
+}
 pub struct DecodedImage {
     pub size: [usize; 2],
     pub rgba: Vec<u8>,
     pub order: PixelOrder,
+    /// Multi-frame animation data (populated only for animated GIF display requests).
+    /// When non-empty, contains all frames including frame 0 with their normalized delays.
+    pub frames: Vec<AnimationFrame>,
 }
 impl DecodedImage {
     pub fn rgba(size: [usize; 2], rgba: Vec<u8>) -> Self {
@@ -54,6 +62,7 @@ impl DecodedImage {
             size,
             rgba,
             order: PixelOrder::Rgba,
+            frames: Vec::new(),
         }
     }
     /// Swap channels on the calling thread. The composition root asks for BGRA.
@@ -61,6 +70,11 @@ impl DecodedImage {
         if self.order != order {
             for pixel in self.rgba.as_chunks_mut::<4>().0 {
                 pixel.swap(0, 2);
+            }
+            for frame in &mut self.frames {
+                for pixel in frame.rgba.as_chunks_mut::<4>().0 {
+                    pixel.swap(0, 2);
+                }
             }
             self.order = order;
         }

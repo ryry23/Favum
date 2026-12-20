@@ -57,12 +57,15 @@ fn decode_scoped(
     frame: Option<u32>,
     width: u32,
     height: u32,
+    animate: bool,
 ) -> Result<DecodedImage, String> {
     if !super::filesystem::valid(root, path) {
         return Err("画像を開けません".into());
     }
     if let Some(frame) = frame {
         super::document::decode_frame(path, frame, width, height)
+    } else if animate {
+        super::imaging::decode_display(path, width, height)
     } else {
         super::imaging::decode(path, width, height)
     }
@@ -84,6 +87,7 @@ fn preview_worker(
                 target.frame,
                 request.edge,
                 request.edge,
+                false,
             )
             .map(|image| image.in_order(order));
             if receiver.is_closed() {
@@ -133,6 +137,7 @@ impl WorkerBackend {
                     request.frame,
                     request.width,
                     request.height,
+                    request.frame.is_none(),
                 )
             });
         backend.scope = scope;
