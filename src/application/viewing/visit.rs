@@ -136,15 +136,16 @@ impl ViewerService {
         let generation = self.loading.generation();
         self.tab.browser.epoch = Epoch::following(generation);
         self.tab.browser.pending.clear();
-        self.backend.set_generation(generation);
-        self.backend.replace_images(Vec::new(), Vec::new());
-        self.backend.stop_media();
+        self.effects
+            .push(crate::application::effect::Effect::Activate {
+                generation,
+                scope: self.tab.root.clone().unwrap_or_default(),
+            });
         self.media = Default::default();
         self.media.volume = self.volume;
         self.autoplay = false;
         self.media_request = None;
-        self.backend
-            .set_scope(self.tab.root.clone().unwrap_or_default());
+        self.flush_effects();
         if matches!(
             self.tab.content,
             super::tab_content::TabContent::Document { frames: 0, .. }
@@ -187,10 +188,13 @@ impl ViewerService {
             return;
         }
         if self.nav_pending.insert(folder.clone()) {
-            self.backend.set_scope(origin);
-            self.backend.scan_tree(self.tab.browser.epoch.get(), folder);
-            self.backend
-                .set_scope(self.tab.root.clone().unwrap_or_default());
+            self.effects
+                .push(crate::application::effect::Effect::ScanTree {
+                    epoch: self.tab.browser.epoch,
+                    scope: origin,
+                    path: folder,
+                });
+            self.flush_effects();
         }
     }
     pub(super) fn adopt(&mut self, event: BackgroundEvent) {
