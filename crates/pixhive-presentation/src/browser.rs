@@ -719,36 +719,33 @@ impl Viewer {
                                         .h(px(rect[3]))
                                         .object_fit(ObjectFit::Contain),
                                 ),
+                            )
+                            .child(
+                                div()
+                                    .h(px(28.))
+                                    .w_full()
+                                    .flex()
+                                    .items_center()
+                                    .gap_1()
+                                    .px_1()
+                                    .child(sidebar::folder_icon(false, false))
+                                    .child(div().flex_1().truncate().child(label)),
                             );
                     } else {
-                        body = body.child(
-                            div()
-                                .flex_1()
-                                .w_full()
-                                .flex()
-                                .items_center()
-                                .justify_center()
-                                .child(sidebar::folder_icon(true, false)),
-                        );
+                        body = body
+                            .items_center()
+                            .justify_center()
+                            .gap_3()
+                            .px_2()
+                            .child(sidebar::folder_icon(true, false))
+                            .child(div().w_full().text_center().truncate().child(label));
                     }
                     if let Some(request) =
                         cover.filter(|request| !self.image_cache.read(cx).failed(request))
                     {
                         cover_wanted.push(request);
                     }
-                    grid = grid.child(
-                        body.child(
-                            div()
-                                .h(px(28.))
-                                .w_full()
-                                .flex()
-                                .items_center()
-                                .gap_1()
-                                .px_1()
-                                .child(sidebar::folder_icon(false, false))
-                                .child(div().flex_1().truncate().child(label)),
-                        ),
-                    );
+                    grid = grid.child(body);
                     continue;
                 }
                 if let Some(index) = c.document_index(i) {
