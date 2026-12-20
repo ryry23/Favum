@@ -20,7 +20,7 @@ fn decoder_count() -> usize {
     thread::available_parallelism()
         .map(|count| count.get())
         .unwrap_or(2)
-        .clamp(2, 4)
+        .clamp(2, 8)
 }
 struct Queue {
     display: VecDeque<ImageRequest>,
