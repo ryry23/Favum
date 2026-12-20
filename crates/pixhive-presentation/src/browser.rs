@@ -295,17 +295,6 @@ impl Viewer {
                 .w(px(1.))
                 .bg(rgb(sidebar::rule_color(group))),
         );
-        if depth >= 1 {
-            row = row.child(
-                div()
-                    .absolute()
-                    .left(px(sidebar::ROOT_INDENT + 7.))
-                    .top_0()
-                    .bottom_0()
-                    .w(px(1.))
-                    .bg(rgb(sidebar::rule_color(group))),
-            );
-        }
         if pending {
             row = row.child(div().w(px(23.)).flex().justify_center().child("…"));
         } else if known_empty {
