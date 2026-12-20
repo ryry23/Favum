@@ -44,6 +44,19 @@ impl ViewerService {
     pub fn can_step_media(&self, direction: Direction) -> bool {
         self.viewing_media() && self.media_neighbor(direction).is_some()
     }
+    pub(super) fn step_media(&mut self, direction: Direction, autoplay: bool) -> bool {
+        let Some(path) = self.media_neighbor(direction).cloned() else {
+            return false;
+        };
+        self.suspend();
+        self.tab.browser.selection = self.tab.current().and_then(|c| c.index_of(&path));
+        self.tab.show_media(path, false);
+        self.activate();
+        self.error = None;
+        self.media_state.autoplay = autoplay;
+        self.save();
+        true
+    }
     pub(super) fn change_volume(&mut self, next: f32) {
         let next = volume(next);
         if next == self.volume {
@@ -72,7 +85,12 @@ impl ViewerService {
             self.error = Some(error.to_string());
             self.media_state.autoplay = false;
         }
+        let was_playing = self.media.playing;
+        let ended = snapshot.error.is_none() && was_playing && snapshot.ended;
         self.media = snapshot;
+        if ended && self.step_media(Direction::Next, true) {
+            return;
+        }
         if self.media.ready && self.media_state.autoplay {
             self.media_state.autoplay = false;
             self.effects.push(Effect::Media(MediaEffect::Play));

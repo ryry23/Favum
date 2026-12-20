@@ -249,16 +249,8 @@ impl ViewerService {
                 }
             }
             ViewerCommand::StepMedia(direction) if self.viewing_media() => {
-                if let Some(path) = self.media_neighbor(direction).cloned() {
-                    let playing = self.media.playing || self.media_state.autoplay;
-                    self.suspend();
-                    self.tab.browser.selection = self.tab.current().and_then(|c| c.index_of(&path));
-                    self.tab.show_media(path, false);
-                    self.activate();
-                    self.error = None;
-                    self.media_state.autoplay = playing;
-                    self.save();
-                }
+                let playing = self.media.playing || self.media_state.autoplay;
+                self.step_media(direction, playing);
             }
             ViewerCommand::ToggleMute if self.viewing_media() => {
                 self.change_volume(if self.volume > 0. {

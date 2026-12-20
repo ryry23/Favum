@@ -1987,3 +1987,129 @@ mod error_table {
         }
     }
 }
+
+#[test]
+fn media_auto_next_on_natural_end_only() {
+    let open_two_media = || {
+        let (mut s, io, _) = setup();
+        s.execute(ViewerCommand::OpenRoot("r".into()));
+        s.poll();
+        folder(&io, s.generation(), "r", 0);
+        if let BackgroundEvent::Folder { contents, .. } = &mut io.borrow_mut().events[0] {
+            contents.media.push("r/a.mp4".into());
+            contents.media.push("r/b.mp4".into());
+        }
+        s.poll();
+        s.execute(ViewerCommand::OpenItem(0));
+        s.poll();
+        (s, io)
+    };
+
+    // 1. Playing file ends -> moves to next file and autoplays when ready.
+    {
+        let (mut s, io) = open_two_media();
+        {
+            let mut b = io.borrow_mut();
+            b.media.generation = crate::ids::Generation::new(s.generation());
+            b.media.path = "r/a.mp4".into();
+            b.media.ready = true;
+            b.media.duration = 10.;
+            b.media.playing = true;
+        }
+        s.poll();
+        assert_eq!(s.media_path(), Some(&PathBuf::from("r/a.mp4")));
+        assert!(s.media().playing);
+
+        {
+            let mut b = io.borrow_mut();
+            b.media.position = 10.;
+            b.media.playing = false;
+            b.media.ended = true;
+        }
+        s.poll();
+        assert_eq!(s.media_path(), Some(&PathBuf::from("r/b.mp4")));
+
+        {
+            let mut b = io.borrow_mut();
+            b.media.generation = crate::ids::Generation::new(s.generation());
+            b.media.path = "r/b.mp4".into();
+            b.media.ready = true;
+            b.media.duration = 12.;
+            b.media.position = 0.;
+            b.media.playing = false;
+            b.media.ended = false;
+        }
+        s.poll();
+        assert!(s.media().playing);
+    }
+
+    // 2. Last file ends -> stays on last file and stops.
+    {
+        let (mut s, io) = open_two_media();
+        s.execute(ViewerCommand::StepMedia(
+            pixhive_domain::viewing::Direction::Next,
+        ));
+        s.poll();
+        assert_eq!(s.media_path(), Some(&PathBuf::from("r/b.mp4")));
+        {
+            let mut b = io.borrow_mut();
+            b.media.generation = crate::ids::Generation::new(s.generation());
+            b.media.path = "r/b.mp4".into();
+            b.media.ready = true;
+            b.media.duration = 12.;
+            b.media.playing = true;
+        }
+        s.poll();
+        {
+            let mut b = io.borrow_mut();
+            b.media.position = 12.;
+            b.media.playing = false;
+            b.media.ended = true;
+        }
+        s.poll();
+        assert_eq!(s.media_path(), Some(&PathBuf::from("r/b.mp4")));
+        assert!(!s.media().playing);
+    }
+
+    // 3. Paused file reporting ended=true -> does not advance.
+    {
+        let (mut s, io) = open_two_media();
+        {
+            let mut b = io.borrow_mut();
+            b.media.generation = crate::ids::Generation::new(s.generation());
+            b.media.path = "r/a.mp4".into();
+            b.media.ready = true;
+            b.media.duration = 10.;
+            b.media.playing = false;
+            b.media.ended = true;
+        }
+        s.poll();
+        assert_eq!(s.media_path(), Some(&PathBuf::from("r/a.mp4")));
+        assert!(!s.media().playing);
+    }
+
+    // 4. Error with ended=true -> does not advance.
+    {
+        let (mut s, io) = open_two_media();
+        {
+            let mut b = io.borrow_mut();
+            b.media.generation = crate::ids::Generation::new(s.generation());
+            b.media.path = "r/a.mp4".into();
+            b.media.ready = true;
+            b.media.duration = 10.;
+            b.media.playing = true;
+        }
+        s.poll();
+        {
+            let mut b = io.borrow_mut();
+            b.media.position = 10.;
+            b.media.playing = false;
+            b.media.ended = true;
+            b.media.error = Some(crate::error::ViewerError::PlaybackUnavailable);
+        }
+        s.poll();
+        assert_eq!(s.media_path(), Some(&PathBuf::from("r/a.mp4")));
+        assert!(!s.media().playing);
+        assert_eq!(s.error(), Some("再生できません。"));
+    }
+}

@@ -243,6 +243,7 @@ impl Session {
             duration: self.duration,
             position: self.position.min(self.duration.max(0.)),
             playing: self.playing,
+            ended: self.ended(),
             has_video: self.has_video,
             width: self.width,
             height: self.height,
