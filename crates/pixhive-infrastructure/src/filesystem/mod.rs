@@ -431,7 +431,7 @@ mod tests {
         let opened = visit(Destination::Root(base.join("root"))).unwrap();
         let folder = opened.root.join("child");
         let contents = scan(&opened.root, &folder);
-        assert_eq!(contents.media.len(), 3);
+        assert_eq!(contents.media.len(), 4);
         assert_eq!(contents.images.len(), 1);
         assert_eq!(
             first_image(&opened.root, &folder)

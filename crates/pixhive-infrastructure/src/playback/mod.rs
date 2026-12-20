@@ -74,7 +74,7 @@ impl Drop for MediaPlayer {
 }
 
 const MEDIA_EXT: &[&str] = &[
-    "mp3", "wav", "wma", "m4a", "aac", "mp4", "m4v", "mov", "wmv", "avi", "3gp",
+    "mp3", "wav", "wma", "m4a", "aac", "mp4", "m4v", "mov", "wmv", "avi", "3gp", "mkv",
 ];
 
 pub(super) fn is_media(path: &Path) -> bool {
@@ -1065,11 +1065,10 @@ mod tests {
     fn supported_media_extensions_are_listed() {
         for name in [
             "a.MP3", "b.mp4", "c.wav", "d.WMA", "e.m4a", "f.aac", "g.m4v", "h.mov", "i.wmv",
-            "j.avi", "k.3gp",
+            "j.avi", "k.3gp", "l.mkv", "m.MKV",
         ] {
             assert!(is_media(Path::new(name)), "{name}");
         }
-        assert!(!is_media(Path::new("c.mkv")));
         assert!(!is_media(Path::new("d.png")));
         assert!(!is_media(Path::new("e.webm")));
     }
