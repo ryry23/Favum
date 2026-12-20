@@ -4,6 +4,7 @@ mod media;
 mod modal;
 mod model;
 mod preview;
+mod queries;
 mod restore;
 mod service;
 mod state;
@@ -11,6 +12,7 @@ mod tab;
 mod tab_content;
 mod tabs;
 mod tree;
+mod update;
 mod visit;
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum TabKind {

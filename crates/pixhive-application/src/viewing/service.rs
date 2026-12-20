@@ -1,21 +1,17 @@
-﻿use super::ViewerState;
-use crate::{
-    browsing::FolderContents,
+﻿use crate::{
+    effect::{Effect, MediaEffect},
     ids::VisitId,
-    loading::{ImageRequest, ImageResult},
+    loading::ImageResult,
     navigation::Destination,
-    ports::{BackgroundEvent, MediaSnapshot, SettingsStore},
-    settings::{AppSettings, NavGroup, thumbnail_edge, thumbnail_pitch, volume},
+    ports::{BackgroundEvent, EffectRunner, MediaSnapshot, SettingsStore},
+    settings::{AppSettings, NavGroup, thumbnail_edge, volume},
 };
 use pixhive_domain::{
     library::Library,
-    navigation::{Step, contains},
+    navigation::Step,
     viewing::{Direction, DisplayMode},
 };
-use std::{
-    path::{Path, PathBuf},
-    sync::Arc,
-};
+use std::path::PathBuf;
 
 #[derive(Debug, PartialEq)]
 pub enum ViewerCommand {
@@ -58,105 +54,28 @@ pub enum ViewerCommand {
     SeekMedia(f64),
     SetVolume(f32),
 }
+
 pub struct ViewerService {
     pub(super) model: super::model::Model,
-    pub(super) runner: Box<dyn crate::ports::EffectRunner>,
+    pub(super) runner: Box<dyn EffectRunner>,
     pub(super) store: Box<dyn SettingsStore>,
 }
+
 impl std::ops::Deref for ViewerService {
     type Target = super::model::Model;
     fn deref(&self) -> &Self::Target {
         &self.model
     }
 }
+
 impl std::ops::DerefMut for ViewerService {
     fn deref_mut(&mut self) -> &mut Self::Target {
         &mut self.model
     }
 }
-static EMPTY_VIEWER: ViewerState = ViewerState {
-    selected: None,
-    viewing: false,
-    units: None,
-    metadata_pending: false,
-    metadata: Vec::new(),
-};
-static MEDIA_VIEWER: ViewerState = ViewerState {
-    selected: Some(0),
-    viewing: true,
-    units: None,
-    metadata_pending: false,
-    metadata: Vec::new(),
-};
+
 impl ViewerService {
-    pub fn state(&self) -> &ViewerState {
-        match &self.tab.content {
-            super::tab_content::TabContent::Image(v)
-            | super::tab_content::TabContent::Document { viewer: v, .. } => v,
-            super::tab_content::TabContent::Media { .. } => &MEDIA_VIEWER,
-            super::tab_content::TabContent::List
-            | super::tab_content::TabContent::Favorites
-            | super::tab_content::TabContent::Opened => &EMPTY_VIEWER,
-        }
-    }
-    pub(super) fn state_mut(&mut self) -> &mut ViewerState {
-        self.tab
-            .content
-            .viewer_mut()
-            .expect("viewer state mut requires Image or Document tab content")
-    }
-    pub fn folder(&self) -> Option<&PathBuf> {
-        self.tab.folder()
-    }
-    pub fn root(&self) -> Option<&PathBuf> {
-        self.tab.root.as_ref()
-    }
-    pub fn favorites(&self) -> impl Iterator<Item = &PathBuf> {
-        self.library.favorites().iter()
-    }
-    pub fn opened(&self) -> impl Iterator<Item = &PathBuf> {
-        self.library.opened().iter()
-    }
-    pub fn recent(&self) -> impl Iterator<Item = &PathBuf> {
-        self.library.recent().iter()
-    }
-    pub fn tree_open(&self) -> Option<&PathBuf> {
-        self.nav.expanded_root(NavGroup::Opened)
-    }
-    pub fn group_open(&self, group: NavGroup) -> bool {
-        self.nav.group_open(group)
-    }
-    pub fn is_expanded(&self, group: NavGroup, origin: &Path, path: &Path) -> bool {
-        self.nav.is_expanded(group, origin, path)
-    }
-    pub fn favorites_list(&self) -> bool {
-        self.tab.content.is_favorites()
-    }
-    pub fn opened_list(&self) -> bool {
-        self.tab.content.is_opened()
-    }
-    pub fn tree_pending(&self, path: &Path) -> bool {
-        self.tree.is_pending(path)
-    }
-    pub fn tree_known(&self, path: &Path) -> bool {
-        self.contents(&path.to_path_buf()).is_some() || self.tree.contains(path)
-    }
-    pub fn display_mode(&self) -> DisplayMode {
-        self.display_mode
-    }
-    pub fn thumbnail_edge(&self) -> u32 {
-        self.thumbnail_edge
-    }
-    pub fn is_picking(&self) -> bool {
-        self.picking
-    }
-    pub fn error(&self) -> Option<&str> {
-        self.error.as_deref()
-    }
-    pub fn new(
-        runner: Box<dyn crate::ports::EffectRunner>,
-        mut store: Box<dyn SettingsStore>,
-    ) -> Self {
+    pub fn new(runner: Box<dyn EffectRunner>, mut store: Box<dyn SettingsStore>) -> Self {
         let (mut settings, error) = match store.load() {
             Ok(s) => (s, None),
             Err(e) => (AppSettings::default(), Some(e)),
@@ -193,466 +112,36 @@ impl ViewerService {
             store,
         };
         let initial_volume = service.volume;
-        service.effects.push(crate::effect::Effect::Media(
-            crate::effect::MediaEffect::SetVolume(initial_volume),
-        ));
+        service
+            .effects
+            .push(Effect::Media(MediaEffect::SetVolume(initial_volume)));
         service.flush_effects();
         if let Some(root) = restored {
             service.start(Destination::Restore(root, folder), None);
         }
         service
     }
-    pub fn generation(&self) -> u64 {
-        self.loading.generation().get()
-    }
+
     #[allow(dead_code)]
     pub fn view_model(&self) -> crate::view_model::ViewModel<'_> {
         crate::view_model::ViewModel::new(self)
     }
-    pub fn contents(&self, folder: &PathBuf) -> Option<Arc<FolderContents>> {
-        self.tab.browser.contents.get(folder).cloned()
-    }
-    pub fn current_contents(&self) -> Option<Arc<FolderContents>> {
-        if self.tab.content.is_favorites() {
-            return Some(Arc::new(FolderContents {
-                folders: self.library.favorites().to_vec(),
-                ..Default::default()
-            }));
-        }
-        if self.tab.content.is_opened() {
-            return Some(Arc::new(FolderContents {
-                folders: self.library.opened().to_vec(),
-                ..Default::default()
-            }));
-        }
-        self.folder().and_then(|p| self.contents(p))
-    }
-    pub fn request(&self, path: PathBuf, width: u32, height: u32) -> ImageRequest {
-        self.loading.request(path, width, height)
-    }
-    pub fn request_frame(
-        &self,
-        path: PathBuf,
-        frame: u32,
-        width: u32,
-        height: u32,
-    ) -> ImageRequest {
-        let mut request = self.loading.request(path, width, height);
-        request.frame = Some(frame);
-        request
-    }
-    pub fn view_count(&self) -> usize {
-        match &self.tab.content {
-            super::tab_content::TabContent::Media { .. } => 0,
-            super::tab_content::TabContent::Document { frames, .. } => *frames,
-            _ => self.current_contents().map(|c| c.images.len()).unwrap_or(0),
-        }
-    }
-    pub fn document_path(&self) -> Option<&PathBuf> {
-        self.tab.content.document_path()
-    }
-    fn media_neighbor(&self, direction: Direction) -> Option<&PathBuf> {
-        let media = &self.tab.current()?.media;
-        let path = self.tab.content.media_path()?;
-        let index = media.iter().position(|p| p == path)?;
-        media.get(match direction {
-            Direction::Previous => index.checked_sub(1)?,
-            Direction::Next => index + 1,
-        })
-    }
-    pub fn can_step_media(&self, direction: Direction) -> bool {
-        self.viewing_media() && self.media_neighbor(direction).is_some()
-    }
-    fn change_volume(&mut self, next: f32) {
-        let next = volume(next);
-        if next == self.volume {
-            return;
-        }
-        if next == 0. {
-            self.media_state.volume_before_mute = Some(self.volume);
-        }
-        self.volume = next;
-        self.effects.push(crate::effect::Effect::Media(
-            crate::effect::MediaEffect::SetVolume(next),
-        ));
-        self.media.volume = next;
-        self.flush_effects();
-        self.save();
-    }
-    pub fn media_path(&self) -> Option<&PathBuf> {
-        self.tab.content.media_path()
-    }
-    pub fn media(&self) -> &MediaSnapshot {
-        &self.media
-    }
-    pub fn viewing_media(&self) -> bool {
-        self.tab.content.media_path().is_some()
-    }
-    pub fn viewing_path(&self) -> Option<&PathBuf> {
-        self.tab
-            .content
-            .is_viewing()
-            .then(|| self.tab.image())
-            .flatten()
-    }
-    pub fn cover_image(&self, folder: &PathBuf) -> Option<PathBuf> {
-        if let Some(contents) = self.contents(folder) {
-            return contents.images.first().map(|image| image.path.clone());
-        }
-        self.tab.browser.covers.get(folder).cloned().flatten()
-    }
-    pub fn tree_folders(&self, folder: &PathBuf) -> Vec<PathBuf> {
-        if let Some(contents) = self.contents(folder) {
-            return contents.folders.clone();
-        }
-        if let Some(folders) = self.tree.branches.get(folder) {
-            return folders.clone();
-        }
-        self.tab
-            .browser
-            .branches
-            .get(folder)
-            .cloned()
-            .unwrap_or_default()
-    }
-    pub fn request_cover(&mut self, folder: PathBuf) {
-        if self.contents(&folder).is_some()
-            || self.tab.browser.covers.contains_key(&folder)
-            || !self.tab.browser.pending.is_empty()
-            || !self.tree.pending.is_empty()
-        {
-            return;
-        }
-        let origin = self
-            .library
-            .favorites()
-            .iter()
-            .find(|favorite| *favorite == &folder)
-            .cloned()
-            .or_else(|| {
-                self.tab
-                    .root
-                    .as_ref()
-                    .filter(|root| contains(root, &folder))
-                    .cloned()
-            });
-        let Some(origin) = origin else {
-            return;
-        };
-        if self.tab.browser.pending.insert(folder.clone()) {
-            let epoch = self.tab.browser.epoch;
-            self.effects.push(crate::effect::Effect::ScanCover {
-                epoch,
-                scope: origin,
-                path: folder,
-            });
-            self.flush_effects();
-        }
-    }
-    fn refresh_folder(&mut self) {
-        let Some(folder) = self.folder().cloned() else {
-            return;
-        };
-        if self.tab.browser.pending.insert(folder.clone()) {
-            let scope = self.tab.root.clone().unwrap_or_default();
-            let epoch = self.tab.browser.epoch;
-            self.effects.push(crate::effect::Effect::ScanFolder {
-                epoch,
-                scope,
-                path: folder,
-            });
-            self.flush_effects();
-        }
-    }
-    /// `current` is the display unit or visible thumbnails; other missing images are prefetch.
+
     pub(super) fn flush_effects(&mut self) {
         let effects = std::mem::take(&mut self.effects).into_vec();
         if !effects.is_empty() {
             self.runner.run(effects);
         }
     }
-    pub fn request_images(
-        &mut self,
-        wanted: &[ImageRequest],
-        current: &[ImageRequest],
-        missing: Vec<ImageRequest>,
-    ) {
-        let (display, prefetch): (Vec<_>, Vec<_>) =
-            missing.into_iter().partition(|r| current.contains(r));
-        self.loading.replace(wanted);
-        if self
-            .posted
-            .as_ref()
-            .is_some_and(|(sent_display, sent_prefetch)| {
-                sent_display == &display && sent_prefetch == &prefetch
-            })
-        {
-            return;
-        }
-        self.posted = Some((display.clone(), prefetch.clone()));
-        self.effects
-            .push(crate::effect::Effect::ReplaceImages { display, prefetch });
-        self.flush_effects();
-    }
-    pub fn save(&mut self) {
-        if self.restoring.is_some() {
-            return;
-        }
-        self.error = self
-            .store
-            .save(&AppSettings {
-                tabs: Some(self.snapshot()),
-                active: self.active,
-                favorites: self.library.favorites().to_vec(),
-                opened: self.library.opened().to_vec(),
-                recent: self.library.recent().to_vec(),
-                root: self.tab.root.clone(),
-                folder: self.folder().cloned(),
-                display_mode: self.display_mode,
-                thumbnail_edge: self.thumbnail_edge,
-                nav: self.nav.clone(),
-                volume: self.volume,
-            })
-            .err()
-            .map(|e| e.to_string());
-    }
-    pub fn remember_offset(&mut self, offset: f32) {
-        self.tab.nav.offset = offset;
-    }
-    pub fn restore_position(&self) -> (f32, bool) {
-        (self.tab.nav.offset, self.tab.nav.reveal)
-    }
-    fn showing_image(&self) -> bool {
-        matches!(self.tab.content, super::tab_content::TabContent::Image(_))
-    }
-    pub fn can_navigate(&self, step: Step) -> bool {
-        if self.picking {
-            return false;
-        }
-        if step == Step::Up && self.showing_image() && self.folder().is_some() {
-            return true;
-        }
-        self.tab
-            .root
-            .as_ref()
-            .and_then(|r| self.tab.nav.target(r, step))
-            .is_some()
-    }
-    pub fn active_index(&self) -> usize {
-        self.active
-    }
-    pub fn list_selection(&self) -> Option<usize> {
-        self.tab.browser.selection
-    }
-    fn move_selection(&mut self, delta: isize, count: usize) {
-        if count > 0 {
-            self.tab.browser.selection = Some(
-                self.tab
-                    .browser
-                    .selection
-                    .unwrap_or(0)
-                    .saturating_add_signed(delta)
-                    .min(count - 1),
-            );
-        }
-    }
+
     pub fn execute(&mut self, command: ViewerCommand) {
         if self.picking && !super::modal::Modal::PickingFolder.allows(&command) {
             return;
         }
-        match command {
-            ViewerCommand::OpenRoot(path) => self.open_registered(path),
-            ViewerCommand::OpenRecent(path) => {
-                self.queue_own_root(path, true);
-            }
-            ViewerCommand::OpenFavorite(path) | ViewerCommand::OpenOpened(path) => {
-                self.open_nav(path)
-            }
-            ViewerCommand::BackgroundFavorite(path) | ViewerCommand::BackgroundOpened(path) => {
-                self.queue_own_root(path, false)
-            }
-            ViewerCommand::Navigate(step) if self.can_navigate(step) => {
-                if step == Step::Up && self.showing_image() {
-                    self.show_image_folder();
-                } else if let Some(path) = self
-                    .tab
-                    .root
-                    .as_ref()
-                    .and_then(|r| self.tab.nav.target(r, step))
-                {
-                    self.go_to(path.to_owned(), Some(step));
-                }
-            }
-            ViewerCommand::OpenInExplorer(path) if self.can_explore(&path) => {
-                let scope = self.tab.root.clone().unwrap_or_default();
-                self.effects
-                    .push(crate::effect::Effect::OpenInExplorer { scope, path });
-            }
-            ViewerCommand::AddFavorite(path)
-                if self.root().is_some_and(|root| contains(root, &path)) =>
-            {
-                self.add_favorite(path);
-            }
-            ViewerCommand::RemoveFavorite(path) => self.remove_favorite(path),
-            ViewerCommand::RemoveOpened(path) => self.remove_opened(path),
-            ViewerCommand::CollapseTree => {
-                self.nav.collapse_root(NavGroup::Opened);
-                self.save();
-            }
-            ViewerCommand::ToggleGroup(group) => {
-                self.nav.toggle_group(group);
-                self.save();
-            }
-            ViewerCommand::OpenFavoritesIndex => self.open_favorites_index(),
-            ViewerCommand::OpenOpenedIndex => self.open_opened_index(),
-            ViewerCommand::ToggleFavorite(path)
-                if self
-                    .library
-                    .favorites()
-                    .iter()
-                    .any(|favorite| favorite == &path)
-                    || self.root().is_some_and(|root| contains(root, &path))
-                    || self
-                        .library
-                        .opened()
-                        .iter()
-                        .any(|opened| contains(opened, &path)) =>
-            {
-                if self
-                    .library
-                    .favorites()
-                    .iter()
-                    .any(|favorite| favorite == &path)
-                {
-                    self.remove_favorite(path);
-                } else {
-                    self.add_favorite(path);
-                }
-            }
-            ViewerCommand::ToggleBranch { group, path } => {
-                self.toggle_nav(group, path);
-            }
-            ViewerCommand::OpenFolder(path) => {
-                if self.root().is_some_and(|root| contains(root, &path)) {
-                    self.go_to(path, None);
-                } else {
-                    self.open_nav(path);
-                }
-            }
-            ViewerCommand::MoveTab(from, to) => self.move_tab(from, to),
-            ViewerCommand::SelectTab(i) => self.select_tab(i),
-            ViewerCommand::CloseTab(i) => self.close_tab(i),
-            ViewerCommand::PickFolder => {
-                self.picking = true;
-                self.effects.push(crate::effect::Effect::PickFolder);
-            }
-            ViewerCommand::BackgroundFolder(path) => self.queue_folder(path),
-            ViewerCommand::BackgroundItem(i) if !self.state().viewing => self.open_item(i, true),
-            ViewerCommand::OpenItem(i) if !self.state().viewing => self.open_item(i, false),
-
-            ViewerCommand::ShowList if self.state().viewing => self.local_step(Step::Back),
-            ViewerCommand::Next if !self.state().viewing => {
-                let items = self.current_contents().map_or(0, |c| c.item_count());
-                self.move_selection(1, items);
-            }
-            ViewerCommand::Previous if !self.state().viewing => {
-                let items = self.current_contents().map_or(0, |c| c.item_count());
-                self.move_selection(-1, items);
-            }
-            ViewerCommand::Next | ViewerCommand::Previous if !self.viewing_media() => {
-                let direction = if command == ViewerCommand::Next {
-                    Direction::Next
-                } else {
-                    Direction::Previous
-                };
-                let count = self.view_count();
-                let mode = self.display_mode;
-                if let Some(viewer) = self.tab.content.viewer_mut() {
-                    viewer.navigate(mode, count, direction);
-                }
-                self.tab.record_image();
-            }
-            ViewerCommand::Seek(index) if self.state().viewing && !self.viewing_media() => {
-                let count = self.view_count();
-                let mode = self.display_mode;
-                if self.state_mut().seek(mode, count, index) {
-                    self.tab.record_image();
-                }
-            }
-            ViewerCommand::StepMedia(direction) if self.viewing_media() => {
-                if let Some(path) = self.media_neighbor(direction).cloned() {
-                    let playing = self.media.playing || self.media_state.autoplay;
-                    self.suspend();
-                    self.tab.browser.selection = self.tab.current().and_then(|c| c.index_of(&path));
-                    self.tab.show_media(path, false);
-                    self.activate();
-                    self.error = None;
-                    self.media_state.autoplay = playing;
-                    self.save();
-                }
-            }
-            ViewerCommand::ToggleMute if self.viewing_media() => {
-                self.change_volume(if self.volume > 0. {
-                    0.
-                } else {
-                    self.media_state.volume_before_mute.unwrap_or(0.5)
-                });
-            }
-            ViewerCommand::TogglePlayback if self.viewing_media() => {
-                if !self.media.ready {
-                    self.media_state.autoplay = !self.media_state.autoplay;
-                    return;
-                }
-                if self.media.playing {
-                    self.effects.push(crate::effect::Effect::Media(
-                        crate::effect::MediaEffect::Pause,
-                    ));
-                    self.media.playing = false;
-                } else {
-                    self.effects.push(crate::effect::Effect::Media(
-                        crate::effect::MediaEffect::Play,
-                    ));
-                    self.media.playing = true;
-                }
-            }
-            ViewerCommand::SeekMedia(ratio) if self.viewing_media() => {
-                let seconds = ratio.clamp(0., 1.) * self.media.duration.max(0.);
-                self.effects.push(crate::effect::Effect::Media(
-                    crate::effect::MediaEffect::Seek(seconds),
-                ));
-                self.media.position = seconds;
-            }
-            ViewerCommand::SetVolume(next) if self.viewing_media() => {
-                self.change_volume(next);
-            }
-            ViewerCommand::MoveSelection(delta) => {
-                let items = self.current_contents().map_or(0, |c| c.item_count());
-                self.move_selection(delta, items);
-            }
-            ViewerCommand::RefreshFolder => self.refresh_folder(),
-            ViewerCommand::SetDisplayMode(mode) if !self.viewing_media() => {
-                self.display_mode = mode;
-                self.save();
-            }
-            ViewerCommand::SetThumbnailEdge(edge) => {
-                let edge = thumbnail_edge(edge);
-                if edge != self.thumbnail_edge {
-                    let factor = thumbnail_pitch(edge) / thumbnail_pitch(self.thumbnail_edge);
-                    self.thumbnail_edge = edge;
-                    self.tab.nav.scale_offsets(factor);
-                    for tab in &mut self.background_tabs.tabs {
-                        tab.nav.scale_offsets(factor);
-                    }
-                    if let Some(restoring) = &mut self.restoring {
-                        restoring.scale_offsets(factor);
-                    }
-                    self.save();
-                }
-            }
-            _ => {}
-        }
+        self.execute_command(command);
         self.flush_effects();
     }
+
     pub fn poll(&mut self) -> Vec<ImageResult> {
         let mut images = Vec::new();
         for event in self.runner.poll() {
@@ -679,30 +168,8 @@ impl ViewerService {
         self.flush_effects();
         images
     }
-    fn apply_media_snapshot(&mut self, snapshot: MediaSnapshot) {
-        if !self.viewing_media() {
-            return;
-        }
-        if snapshot.generation != self.loading.generation()
-            || self.tab.content.media_path() != Some(&snapshot.path)
-        {
-            return;
-        }
-        if let Some(error) = snapshot.error.clone() {
-            self.error = Some(error.to_string());
-            self.media_state.autoplay = false;
-        }
-        self.media = snapshot;
-        if self.media.ready && self.media_state.autoplay {
-            self.media_state.autoplay = false;
-            self.effects.push(crate::effect::Effect::Media(
-                crate::effect::MediaEffect::Play,
-            ));
-            self.media.playing = true;
-        }
-        self.media.volume = self.volume;
-    }
 }
+
 impl Drop for ViewerService {
     fn drop(&mut self) {
         if self.root().is_some()
