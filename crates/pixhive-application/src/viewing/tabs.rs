@@ -262,6 +262,15 @@ impl ViewerService {
         if self.tab.nav.history.target(step) != Some(folder.as_path()) {
             return;
         }
+        if step == Step::Forward
+            && let Some(target_image) = self.tab.nav.history.target_image(step)
+            && !c.images.iter().any(|img| img.path == target_image)
+            && !c.documents.iter().any(|item| item == target_image)
+            && !c.media.iter().any(|item| item == target_image)
+        {
+            self.tab.nav.history.skip(Step::Forward);
+            return;
+        }
         let selected = self.tab.content.viewer().and_then(|v| v.selected);
         let was_document =
             self.tab.content.document_path().is_some() || self.tab.content.media_path().is_some();
@@ -575,8 +584,36 @@ mod tests {
         assert!(!s.state().viewing);
         assert_eq!(s.restore_position().0, 150.);
         assert_eq!(s.folder().cloned(), Some("root/b".into()));
+        assert!(s.can_navigate(Step::Forward));
+        s.execute(Navigate(Step::Forward));
+        assert!(s.state().viewing);
+        assert_eq!(s.state().selected, Some(3));
+        s.execute(Navigate(Step::Back));
+        assert!(!s.state().viewing);
         s.execute(Navigate(Step::Back));
         s.poll();
+        assert_eq!(s.folder().cloned(), Some("root".into()));
+    }
+    #[test]
+    fn forward_to_missing_image_skips_history_and_stays_in_list() {
+        use ViewerCommand::*;
+        let (mut s, io, _) = setup();
+        s.execute(OpenRoot("root".into()));
+        s.poll();
+        folder(&io, s.generation(), "root", 5);
+        s.poll();
+        s.execute(OpenItem(1));
+        s.execute(Next);
+        s.execute(Navigate(Step::Back));
+        assert!(!s.state().viewing);
+        assert!(s.can_navigate(Step::Forward));
+        s.execute(RefreshFolder);
+        s.poll();
+        folder(&io, s.generation(), "root", 1);
+        s.poll();
+        s.execute(Navigate(Step::Forward));
+        assert!(!s.state().viewing);
+        assert!(!s.can_navigate(Step::Forward));
         assert_eq!(s.folder().cloned(), Some("root".into()));
     }
     #[test]

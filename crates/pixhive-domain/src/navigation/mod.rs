@@ -60,6 +60,17 @@ impl NavigationHistory {
             Step::Up => current.folder.parent(),
         }
     }
+    pub fn target_image(&self, step: Step) -> Option<&Path> {
+        match step {
+            Step::Back => self
+                .entries
+                .get(self.cursor.checked_sub(1)?)?
+                .image
+                .as_deref(),
+            Step::Forward => self.entries.get(self.cursor + 1)?.image.as_deref(),
+            Step::Up => None,
+        }
+    }
     pub fn skip(&mut self, step: Step) {
         match step {
             Step::Back if self.cursor > 0 => {
