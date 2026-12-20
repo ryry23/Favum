@@ -6,9 +6,15 @@ use std::{
 };
 
 const CACHE_BYTES: u64 = 1024 * 1024 * 1024;
+type ResolveKey = (
+    pixhive_application::ids::Generation,
+    std::path::PathBuf,
+    Option<u32>,
+);
 #[derive(Default)]
 pub(super) struct ImageCache {
     ready: HashMap<ImageRequest, Arc<RenderImage>>,
+    ready_by_asset: HashMap<ResolveKey, Vec<ImageRequest>>,
     errors: HashSet<ImageRequest>,
     previous_frame: Vec<ImageRequest>,
     displayed: Vec<ImageRequest>,
@@ -57,10 +63,20 @@ impl ImageCache {
                         image.size[1] as u32,
                         image.rgba,
                     ) {
+                        let key = (
+                            result.request.generation,
+                            result.request.path.clone(),
+                            result.request.frame,
+                        );
+                        let req = result.request.clone();
                         self.ready.insert(
                             result.request,
                             Arc::new(RenderImage::new(vec![image::Frame::new(buffer)])),
                         );
+                        let entries = self.ready_by_asset.entry(key).or_default();
+                        if !entries.contains(&req) {
+                            entries.push(req);
+                        }
                     } else {
                         self.errors.insert(result.request);
                     }
@@ -83,15 +99,16 @@ impl ImageCache {
         if self.ready.contains_key(request) || self.errors.contains(request) {
             return request.clone();
         }
+        let key = (request.generation, request.path.clone(), request.frame);
+        let Some(candidates) = self.ready_by_asset.get(&key) else {
+            return request.clone();
+        };
         let mut native = None;
         let mut scaled: Option<(&ImageRequest, u32)> = None;
-        for (cached, image) in &self.ready {
-            if cached.path != request.path
-                || cached.generation != request.generation
-                || cached.frame != request.frame
-            {
+        for cached in candidates {
+            let Some(image) = self.ready.get(cached) else {
                 continue;
-            }
+            };
             let size = image.size(0);
             let (width, height) = (size.width.0 as u32, size.height.0 as u32);
             if u64::from(width) + 1 < u64::from(cached.width)
@@ -196,6 +213,10 @@ impl ImageCache {
                 retire(image.clone());
                 false
             }
+        });
+        self.ready_by_asset.retain(|_, entries| {
+            entries.retain(|r| self.ready.contains_key(r));
+            !entries.is_empty()
         });
         self.errors
             .retain(|r| retained_set.contains(r) || displayed_set.contains(r));
