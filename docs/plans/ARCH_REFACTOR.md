@@ -4,6 +4,18 @@
 
 2026-12-20 合意。操作と保存形式は変えない構成変更。各段階は単独でマージできる。仕様（`docs/SPEC.md` 配下）は触らない。
 
+## 現在の進捗（2026-12-20）
+
+`e1d3f5f`〜`452db37` の10コミットで、`verify.ps1 -Scope All`（154テスト・リリースビルド）通過済み。
+
+- **段階1（一部完了）**: `ids.rs`（`VisitId` / `PreviewId` / `OpenId` / `Epoch` を適用済み）、`error.rs`（`ViewerError`）、`window_state.rs`（`main.rs` から移行・単体テスト済み）。残り: `Generation` と `ViewerError` の各ポート・呼び出し元置換
+- **段階2（基盤・一部移行済み）**: `tab_content.rs` 追加、`TabState::kind` / `progress` / `tip_path` / `preview_target` 切り出し。残り: `TabState` 内部フラグの `TabContent` 化、`BackgroundTabs` → `Tabs` 化
+- **段階3（完了）**: `domain/library.rs` の `Library` を `ViewerService` に本移行（`eea5fae`）
+- **段階4（基盤済み）**: `effect.rs` / `EffectRunner` トレイト追加。残り: `Runtime` 実装と `BackgroundPort` 置換
+- **段階5（一部完了）**: `viewing/service.rs` の `#[path]` 4件を通常モジュール化（`ada4911`）。残り: `Model` の機能モジュール分割
+- **段階6（基盤済み）**: `view_model.rs` / `presentation/text.rs`（単体テスト済み）追加。残り: Presentation 接続、`keymap.rs`、子 Entity 化
+- **段階7（未着手）**: Cargo workspace 化（`scripts/verification-plan.ps1` の更新箇所を確認済み）
+
 - **段階1の `window.ron`（`WindowStateStore`）で必ず含める単体テスト一覧**: 往復、壊れた値、非有限値（NaN、無限大）、範囲外（幅360未満、32768超、高さ240未満、32768超）、ファイルなし、親フォルダなしのパス、最大化フラグ。
 
 ## 決定事項
