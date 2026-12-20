@@ -1,5 +1,43 @@
 use super::*;
+use crate::application::viewing::TabKind;
 use std::time::Duration;
+const TAB_PAD: f32 = 9.;
+const TAB_ICON: f32 = 14.;
+const TAB_GAP: f32 = 6.;
+const PREVIEW_WIDTH: f32 = 200.;
+const PREVIEW_HEIGHT: f32 = 150.;
+#[derive(Default)]
+pub(super) struct TabPreview {
+    id: Option<u64>,
+    image: Option<Arc<RenderImage>>,
+}
+impl TabPreview {
+    pub fn clear(&mut self, window: &mut Window) {
+        if let Some(image) = self.image.take() {
+            let _ = window.drop_image(image);
+        }
+        self.id = None;
+    }
+}
+fn tab_icon(kind: TabKind, active: bool, icon_size: f32) -> Div {
+    let glyph = match kind {
+        TabKind::FavoritesList => "\u{e735}",
+        TabKind::Folder => return sidebar::folder_icon(false, active).w(px(icon_size)),
+        TabKind::Image => "\u{eb9f}",
+        TabKind::Document => "\u{e736}",
+        TabKind::Media => "\u{e768}",
+    };
+    div()
+        .flex_none()
+        .font_family("Segoe MDL2 Assets")
+        .text_size(px(icon_size))
+        .text_color(rgb(if active { 0xffffff } else { 0x9fa3aa }))
+        .child(glyph)
+}
+fn tip_bounds(width: f32, origin: f32) -> (f32, f32) {
+    let limit = (width - 12.).clamp(1., 640.);
+    (origin.min(width - limit - 6.).max(0.), limit)
+}
 
 const TAB_TIP_DELAY: Duration = Duration::from_millis(400);
 
@@ -88,20 +126,39 @@ impl Viewer {
         cx.notify();
     }
 
+    pub(super) fn sync_tab_preview(&mut self, window: &mut Window, fullscreen: bool) {
+        if fullscreen || self.menu.is_some() || self.tab_drag.is_some() || self.service.is_picking()
+        {
+            self.hover_tab = None;
+            self.tab_tip_at = None;
+        }
+        let index = self
+            .hover_tab
+            .filter(|_| tab_tip_ready(self.tab_tip_at, Instant::now()));
+        let edge = layout::thumbnail_request(PREVIEW_WIDTH, window.scale_factor()).min(512);
+        let id = self.service.update_tab_preview(index, edge);
+        if self.tab_preview.id != id {
+            self.tab_preview.clear(window);
+            self.tab_preview.id = id;
+        }
+        if let Some(image) = self.service.take_tab_preview()
+            && image.size.iter().all(|&n| n > 0 && n <= edge as usize)
+            && let Some(buffer) =
+                image::RgbaImage::from_raw(image.size[0] as u32, image.size[1] as u32, image.rgba)
+        {
+            self.tab_preview.image =
+                Some(Arc::new(RenderImage::new(vec![image::Frame::new(buffer)])));
+        }
+    }
     fn tab_button(&self, index: usize, width: f32, cx: &mut Context<Self>) -> Stateful<Div> {
         let active = index == self.service.active_index();
-        let label = if self.service.tab_favorites_list(index) {
-            "お気に入り".to_string()
+        let label = self.service.tab_label(index);
+        let kind = self.service.tab_kind(index);
+        let compact = width < 60.;
+        let icon_size = if compact {
+            12f32.min((width - 4.).max(1.))
         } else {
-            self.service
-                .tab_folder(index)
-                .map(|path| {
-                    path.file_name()
-                        .unwrap_or(path.as_os_str())
-                        .to_string_lossy()
-                        .into_owned()
-                })
-                .unwrap_or_else(|| "一覧".to_string())
+            TAB_ICON
         };
         let mut tab = div()
             .id(("tab", index))
@@ -116,7 +173,7 @@ impl Viewer {
             .bg(rgb(if active { 0x353940 } else { 0x242528 }))
             .text_color(rgb(if active { 0xffffff } else { 0xbfc3c9 }))
             .on_hover(cx.listener(move |v, over: &bool, _, cx| {
-                if *over {
+                if *over && v.tab_drag.is_none() && v.menu.is_none() && !v.service.is_picking() {
                     if v.hover_tab != Some(index) {
                         v.hover_tab = Some(index);
                         v.tab_tip_at = Some(Instant::now());
@@ -167,6 +224,8 @@ impl Viewer {
             .flex()
             .w_full()
             .items_center()
+            .gap(px(if compact { 2. } else { TAB_GAP }))
+            .child(tab_icon(kind, active, icon_size))
             .child(div().flex_1().min_w_0().text_sm().truncate().child(label));
         tab = tab.child(
             div()
@@ -176,7 +235,7 @@ impl Viewer {
                 .min_w_0()
                 .flex()
                 .items_center()
-                .pl(px(if width >= 60. { 10. } else { 2. }))
+                .pl(px(if compact { 2. } else { TAB_PAD }))
                 .cursor_pointer()
                 .child(content)
                 .on_mouse_down(
@@ -201,9 +260,9 @@ impl Viewer {
                 div()
                     .id(("tab-close", index))
                     .flex_none()
-                    .w(px(22.))
+                    .w(px(if compact { 16. } else { 22. }))
                     .h(px(22.))
-                    .mr(px(3.))
+                    .mr(px(if compact { 1. } else { 3. }))
                     .flex()
                     .items_center()
                     .justify_center()
@@ -297,32 +356,79 @@ impl Viewer {
                     && self.hover_tab == Some(index)
                     && tab_tip_ready(self.tab_tip_at, Instant::now())
                     && self.menu.is_none()
-                    && let Some(path) = self
-                        .service
-                        .tab_image_path(index)
-                        .or_else(|| self.service.tab_folder(index))
+                    && self.service.tab_kind(index) != TabKind::FavoritesList
                 {
-                    let limit = (width - 12.).clamp(1., 640.);
-                    let left = (split + size * index as f32).min(width - limit - 6.);
-                    let label = dunce::simplified(path)
-                        .to_string_lossy()
-                        .replace(['\\', '/'], std::path::MAIN_SEPARATOR_STR);
-                    let label = label.replace(
-                        std::path::MAIN_SEPARATOR,
-                        &format!("{}\u{200b}", std::path::MAIN_SEPARATOR),
-                    );
+                    let (left, limit) = tip_bounds(width, split + size * index as f32);
+                    let kind = self.service.tab_kind(index);
+                    let name = self.service.tab_label(index);
+                    let progress = self.service.tab_progress(index).map(|(cur, total)| {
+                        if kind == TabKind::Document {
+                            format!("{cur}/{total}p")
+                        } else {
+                            format!("{cur}/{total}")
+                        }
+                    });
+                    let preview = self.tab_preview.id.map(|_| {
+                        let w = PREVIEW_WIDTH.min((limit - 16.).max(1.));
+                        let h = PREVIEW_HEIGHT
+                            .min((f32::from(window.viewport_size().height) - HEIGHT - 72.).max(1.));
+                        div()
+                            .relative()
+                            .flex_none()
+                            .w(px(w))
+                            .h(px(h))
+                            .overflow_hidden()
+                            .rounded(px(4.))
+                            .bg(rgb(0x181818))
+                            .children(self.tab_preview.image.as_ref().map(|data| {
+                                img(data.clone())
+                                    .absolute()
+                                    .left_0()
+                                    .top_0()
+                                    .w(px(w))
+                                    .h(px(h))
+                                    .object_fit(ObjectFit::Contain)
+                            }))
+                    });
+                    let footer =
+                        div()
+                            .w_full()
+                            .flex()
+                            .items_center()
+                            .justify_between()
+                            .gap_3()
+                            .text_xs()
+                            .child(
+                                div()
+                                    .min_w_0()
+                                    .truncate()
+                                    .text_color(rgb(0xffffff))
+                                    .child(name),
+                            )
+                            .children(progress.map(|text| {
+                                div().flex_none().text_color(rgb(0x9fa3aa)).child(text)
+                            }));
+                    let card_width = if preview.is_some() {
+                        PREVIEW_WIDTH.min((limit - 16.).max(1.)) + 12.
+                    } else {
+                        limit
+                    };
                     tip = Some(
                         div()
                             .absolute()
-                            .top(px(HEIGHT + 3.))
+                            .top(px(HEIGHT + 4.))
                             .left(px(left))
-                            .max_w(px(limit))
-                            .text_sm()
-                            .text_color(rgb(0xffffff))
-                            .px_2()
-                            .py_1()
-                            .bg(rgb(0x34363b))
-                            .child(label),
+                            .max_w(px(card_width))
+                            .p(px(6.))
+                            .bg(rgb(0x202226))
+                            .border_1()
+                            .border_color(rgb(0x3a3d45))
+                            .rounded(px(6.))
+                            .flex()
+                            .flex_col()
+                            .gap(px(6.))
+                            .children(preview)
+                            .child(footer),
                     );
                 }
                 bar = bar.child(self.tab_button(index, size, cx));
@@ -394,6 +500,11 @@ impl Viewer {
 mod tests {
     use super::{CONTROLS, DRAG, split_width, tab_tip_ready, tab_width};
     use std::time::{Duration, Instant};
+    #[test]
+    fn tab_tip_fits_narrow_windows_and_the_last_tab() {
+        assert_eq!(super::tip_bounds(480., 400.), (6., 468.));
+        assert_eq!(super::tip_bounds(1100., 900.), (454., 640.));
+    }
     #[test]
     fn tab_path_waits_before_it_appears() {
         let start = Instant::now();

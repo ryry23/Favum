@@ -2,8 +2,10 @@ use super::ViewerService;
 use crate::{
     application::{
         browsing::FolderContents,
+        loading::DecodedImage,
         navigation::{Destination, Visit},
-        viewing::{ViewerState, tab::TabState},
+        ports::{TabPreviewRequest, TabPreviewTarget},
+        viewing::{TabKind, ViewerState, tab::TabState},
     },
     domain::navigation::{Step, contains},
 };
@@ -14,8 +16,81 @@ impl ViewerService {
         self.background_tabs.tabs.len()
             + usize::from(self.folder().is_some() || self.tab.favorites_list)
     }
-    pub fn tab_favorites_list(&self, i: usize) -> bool {
-        self.tab_at(i).is_some_and(|tab| tab.favorites_list)
+    pub fn tab_kind(&self, i: usize) -> TabKind {
+        let Some(tab) = self.tab_at(i) else {
+            return TabKind::Folder;
+        };
+        if tab.favorites_list {
+            TabKind::FavoritesList
+        } else if !tab.viewer.viewing {
+            TabKind::Folder
+        } else if tab.document.is_some() {
+            TabKind::Document
+        } else if tab.media.is_some() {
+            TabKind::Media
+        } else if tab.image().is_some() {
+            TabKind::Image
+        } else {
+            TabKind::Folder
+        }
+    }
+    pub fn tab_tip_path(&self, i: usize) -> Option<&PathBuf> {
+        match self.tab_kind(i) {
+            TabKind::FavoritesList => None,
+            TabKind::Folder => self.tab_folder(i),
+            _ => self.tab_at(i)?.image(),
+        }
+    }
+    pub fn tab_label(&self, i: usize) -> String {
+        let path = match self.tab_kind(i) {
+            TabKind::FavoritesList => return "お気に入り".into(),
+            TabKind::Document | TabKind::Media => self.tab_tip_path(i),
+            _ => self.tab_folder(i),
+        };
+        path.map(|p| {
+            p.file_name()
+                .unwrap_or(p.as_os_str())
+                .to_string_lossy()
+                .into_owned()
+        })
+        .unwrap_or_else(|| "一覧".into())
+    }
+    fn tab_preview_target(&self, i: usize) -> Option<TabPreviewTarget> {
+        let tab = self.tab_at(i)?;
+        let frame = match self.tab_kind(i) {
+            TabKind::Image => None,
+            TabKind::Document => Some(tab.viewer.selected.unwrap_or(0) as u32),
+            _ => return None,
+        };
+        Some(TabPreviewTarget {
+            root: tab.root.clone()?,
+            path: tab.image()?.clone(),
+            frame,
+        })
+    }
+    pub fn update_tab_preview(&mut self, index: Option<usize>, edge: u32) -> Option<u64> {
+        let target = index.and_then(|i| self.tab_preview_target(i));
+        let edge = edge.clamp(1, 512);
+        if let Some(request) = &self.preview_request {
+            if Some(&request.target) == target.as_ref() && request.edge == edge {
+                return Some(request.id);
+            }
+        } else if target.is_none() {
+            return None;
+        }
+        self.preview_id = self.preview_id.wrapping_add(1);
+        self.preview_result = None;
+        self.preview_request = target.map(|target| TabPreviewRequest {
+            id: self.preview_id,
+            target,
+            edge,
+        });
+        self.backend
+            .request_tab_preview(self.preview_request.clone());
+        self.preview_request.as_ref().map(|r| r.id)
+    }
+    pub fn take_tab_preview(&mut self) -> Option<DecodedImage> {
+        self.preview_result.take()
     }
     pub(super) fn tab_at(&self, i: usize) -> Option<&TabState> {
         if i >= self.tab_count() {
@@ -32,10 +107,6 @@ impl ViewerService {
     pub fn tab_folder(&self, i: usize) -> Option<&PathBuf> {
         self.tab_at(i)?.folder()
     }
-    pub fn tab_image_path(&self, i: usize) -> Option<&PathBuf> {
-        self.tab_at(i)?.image()
-    }
-    #[cfg(test)]
     pub fn tab_progress(&self, i: usize) -> Option<(usize, usize)> {
         let tab = self.tab_at(i)?;
         if tab.document.is_some() {
@@ -398,6 +469,45 @@ mod tests {
     use crate::{application::viewing::ViewerCommand, domain::navigation::Step};
     use std::path::PathBuf;
     #[test]
+    fn preview_tracks_only_latest_hover_and_uses_background_root() {
+        use crate::application::{loading::DecodedImage, ports::BackgroundEvent, viewing::TabKind};
+        use ViewerCommand::*;
+        let (mut s, io, _) = setup();
+        s.execute(OpenRoot("r".into()));
+        s.poll();
+        folder(&io, s.generation(), "r", 2);
+        s.poll();
+        assert_eq!(s.tab_kind(0), TabKind::Folder);
+        assert_eq!(s.update_tab_preview(Some(0), 256), None);
+        s.execute(BackgroundItem(0));
+        s.execute(BackgroundItem(1));
+        assert_eq!(s.tab_kind(1), TabKind::Image);
+        assert_eq!(s.tab_label(1), "r");
+        s.execute(OpenRoot("elsewhere".into()));
+        s.poll();
+        let a = s.update_tab_preview(Some(1), 256).unwrap();
+        assert_eq!(s.update_tab_preview(Some(1), 256), Some(a));
+        assert_eq!(io.borrow().previews.len(), 1);
+        assert_eq!(
+            io.borrow().previews[0].as_ref().unwrap().target.root,
+            PathBuf::from("r")
+        );
+        assert_ne!(s.root(), Some(&PathBuf::from("r")));
+        let b = s.update_tab_preview(Some(2), 1024).unwrap();
+        assert_eq!(io.borrow().previews[1].as_ref().unwrap().edge, 512);
+        let result = |id, byte| BackgroundEvent::TabPreview {
+            id,
+            result: Ok(DecodedImage::rgba([1, 1], vec![byte; 4])),
+        };
+        io.borrow_mut().events.extend([result(b, 2), result(a, 1)]);
+        s.poll();
+        assert_eq!(s.take_tab_preview().unwrap().rgba, vec![2; 4]);
+        s.update_tab_preview(None, 256);
+        io.borrow_mut().events.push(result(b, 3));
+        s.poll();
+        assert!(s.take_tab_preview().is_none());
+    }
+    #[test]
     fn tab_history_tracks_the_open_image_and_truncates_on_branch() {
         use ViewerCommand::*;
         let (mut s, io, _) = setup();
@@ -559,6 +669,11 @@ mod tests {
         s.poll();
         s.execute(OpenItem(1));
         assert!(s.state().viewing);
+        assert_eq!(s.tab_label(s.active_index()), "story.epub");
+        assert_eq!(
+            s.tab_preview_target(s.active_index()).unwrap().frame,
+            Some(0)
+        );
         assert_eq!(s.document_path(), Some(&PathBuf::from("r/story.epub")));
         assert_eq!(s.view_count(), 0);
         s.poll();
@@ -581,6 +696,10 @@ mod tests {
         assert_eq!(s.view_count(), 2);
         s.execute(Next);
         assert_eq!(s.state().selected, Some(1));
+        assert_eq!(
+            s.tab_preview_target(s.active_index()).unwrap().frame,
+            Some(1)
+        );
         assert_eq!(s.document_path(), Some(&PathBuf::from("r/story.epub")));
         s.execute(ShowList);
         assert!(!s.state().viewing);
@@ -605,6 +724,8 @@ mod tests {
         s.poll();
         s.execute(OpenItem(0));
         assert!(s.state().viewing);
+        assert_eq!(s.tab_label(s.active_index()), "clip.mp4");
+        assert!(s.tab_preview_target(s.active_index()).is_none());
         assert_eq!(s.media_path(), Some(&PathBuf::from("r/clip.mp4")));
         assert_eq!(s.view_count(), 0);
         s.poll();

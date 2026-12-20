@@ -2,9 +2,9 @@ use super::{ViewerState, tab::TabState};
 use crate::{
     application::{
         browsing::FolderContents,
-        loading::{ImageRequest, ImageResult, LoadingCoordinator},
+        loading::{DecodedImage, ImageRequest, ImageResult, LoadingCoordinator},
         navigation::Destination,
-        ports::{BackgroundEvent, BackgroundPort, MediaSnapshot, SettingsStore},
+        ports::{BackgroundEvent, BackgroundPort, MediaSnapshot, SettingsStore, TabPreviewRequest},
         settings::{AppSettings, NavExpand, NavGroup, thumbnail_edge, thumbnail_pitch, volume},
     },
     domain::navigation::{Step, contains},
@@ -86,6 +86,9 @@ pub(crate) struct ViewerService {
     volume: f32,
     autoplay: bool,
     volume_before_mute: Option<f32>,
+    preview_id: u64,
+    preview_request: Option<TabPreviewRequest>,
+    preview_result: Option<DecodedImage>,
     media_request: Option<(u64, PathBuf)>,
     backend: Box<dyn BackgroundPort>,
     store: Box<dyn SettingsStore>,
@@ -186,6 +189,9 @@ impl ViewerService {
             volume: volume(settings.volume),
             autoplay: false,
             volume_before_mute: None,
+            preview_id: 0,
+            preview_request: None,
+            preview_result: None,
             media_request: None,
             backend,
             store,
@@ -773,6 +779,11 @@ impl ViewerService {
         let mut images = Vec::new();
         for event in self.backend.poll() {
             match event {
+                BackgroundEvent::TabPreview { id, result } => {
+                    if self.preview_request.as_ref().is_some_and(|r| r.id == id) {
+                        self.preview_result = result.ok();
+                    }
+                }
                 BackgroundEvent::Image(result) if self.loading.accepts(&result.request) => {
                     images.push(result)
                 }

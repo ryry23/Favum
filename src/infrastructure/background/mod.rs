@@ -2,7 +2,7 @@ use crate::application::navigation::Destination;
 use crate::{
     application::{
         loading::{DecodedImage, ImageRequest, ImageResult, PixelOrder},
-        ports::{BackgroundEvent, BackgroundPort, MediaSnapshot},
+        ports::{BackgroundEvent, BackgroundPort, MediaSnapshot, TabPreviewRequest},
     },
     domain::image::{ImageList, ImageMetadata},
 };
@@ -52,7 +52,63 @@ impl Queue {
 #[cfg(test)]
 mod tests;
 
+fn decode_scoped(
+    root: &std::path::Path,
+    path: &std::path::Path,
+    frame: Option<u32>,
+    width: u32,
+    height: u32,
+) -> Result<DecodedImage, String> {
+    if !super::filesystem::valid(root, path) {
+        return Err("画像を開けません".into());
+    }
+    if let Some(frame) = frame {
+        super::document::decode_frame(path, frame, width, height)
+    } else {
+        super::imaging::decode(path, width, height)
+    }
+}
+// Keep only the latest waiting hover. A running decode can finish independently.
+fn preview_worker(
+    tx: mpsc::Sender<BackgroundEvent>,
+    wake: Wake,
+    order: PixelOrder,
+) -> async_channel::Sender<Option<TabPreviewRequest>> {
+    let (sender, receiver) = async_channel::bounded::<Option<TabPreviewRequest>>(1);
+    thread::spawn(move || {
+        while let Ok(job) = receiver.recv_blocking() {
+            let Some(request) = job else { continue };
+            let target = request.target;
+            let result = decode_scoped(
+                &target.root,
+                &target.path,
+                target.frame,
+                request.edge,
+                request.edge,
+            )
+            .map(|image| image.in_order(order));
+            if receiver.is_closed() {
+                break;
+            }
+            if receiver.is_empty() {
+                if tx
+                    .send(BackgroundEvent::TabPreview {
+                        id: request.id,
+                        result,
+                    })
+                    .is_err()
+                {
+                    break;
+                }
+                wake();
+            }
+        }
+    });
+    sender
+}
+
 pub(crate) struct WorkerBackend {
+    preview: async_channel::Sender<Option<TabPreviewRequest>>,
     scope: Arc<Mutex<PathBuf>>,
     queue: Arc<(Mutex<Queue>, Condvar)>,
     generation: Arc<AtomicU64>,
@@ -71,19 +127,13 @@ impl WorkerBackend {
         let mut backend =
             Self::with_loader(wake, PixelOrder::Bgra, decoder_count(), move |request| {
                 let root = current.lock().unwrap().clone();
-                if !super::filesystem::valid(&root, &request.path) {
-                    return Err("画像を開けません".into());
-                }
-                if let Some(frame) = request.frame {
-                    super::document::decode_frame(
-                        &request.path,
-                        frame,
-                        request.width,
-                        request.height,
-                    )
-                } else {
-                    super::imaging::decode(&request.path, request.width, request.height)
-                }
+                decode_scoped(
+                    &root,
+                    &request.path,
+                    request.frame,
+                    request.width,
+                    request.height,
+                )
             });
         backend.scope = scope;
         backend
@@ -159,6 +209,7 @@ impl WorkerBackend {
             });
         }
         Self {
+            preview: preview_worker(tx.clone(), wake.clone(), order),
             scope: Default::default(),
             queue,
             generation,
@@ -181,6 +232,9 @@ impl WorkerBackend {
     }
 }
 impl BackgroundPort for WorkerBackend {
+    fn request_tab_preview(&mut self, request: Option<TabPreviewRequest>) {
+        let _ = self.preview.force_send(request);
+    }
     fn visit(&mut self, id: u64, destination: Destination) {
         self.spawn(move || BackgroundEvent::Visited {
             id,
@@ -329,6 +383,7 @@ impl BackgroundPort for WorkerBackend {
 }
 impl Drop for WorkerBackend {
     fn drop(&mut self) {
+        self.preview.close();
         self.stopped.store(true, Ordering::Relaxed);
         self.player.stop();
         let (lock, wake) = &*self.queue;

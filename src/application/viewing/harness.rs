@@ -4,7 +4,7 @@ use crate::{
         browsing::FolderContents,
         loading::ImageRequest,
         navigation::{Destination, Visit},
-        ports::{BackgroundEvent, BackgroundPort, MediaSnapshot, SettingsStore},
+        ports::{BackgroundEvent, BackgroundPort, MediaSnapshot, SettingsStore, TabPreviewRequest},
         settings::AppSettings,
     },
     domain::image::{Image, ImageList},
@@ -22,6 +22,7 @@ pub(super) struct FakeIo {
     pub(super) cover_scans: Vec<(u64, PathBuf)>,
     pub(super) tree_scans: Vec<(u64, PathBuf)>,
     pub(super) outlines: Vec<(u64, PathBuf)>,
+    pub(super) previews: Vec<Option<TabPreviewRequest>>,
     pub(super) media_opens: Vec<(u64, PathBuf)>,
     pub(super) media_playing: bool,
     pub(super) delay_media: bool,
@@ -29,6 +30,9 @@ pub(super) struct FakeIo {
 }
 pub(super) struct FakeBackend(pub(super) Rc<RefCell<FakeIo>>);
 impl BackgroundPort for FakeBackend {
+    fn request_tab_preview(&mut self, request: Option<TabPreviewRequest>) {
+        self.0.borrow_mut().previews.push(request);
+    }
     fn visit(&mut self, id: u64, d: Destination) {
         let (root, folder) = match d {
             Destination::Root(p) => (p.clone(), p),

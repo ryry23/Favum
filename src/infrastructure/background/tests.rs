@@ -278,3 +278,38 @@ fn spread_headers_keep_source_order() {
     token.store(8, Ordering::Relaxed);
     assert!(super::header_list(images, 7, &token, &stopped).is_none());
 }
+
+#[test]
+fn tab_preview_checks_its_own_scope_and_does_not_use_display_queue() {
+    use crate::application::ports::TabPreviewTarget;
+    let root = std::fs::canonicalize("assets").unwrap();
+    let path = root.join("pixhive-64.png");
+    let unrelated = std::fs::canonicalize("src").unwrap();
+    let mut worker = WorkerBackend::new(Arc::new(|| {}));
+    worker.set_scope(unrelated.clone());
+    for (id, scope) in [(1, root), (2, unrelated)] {
+        worker.request_tab_preview(Some(TabPreviewRequest {
+            id,
+            target: TabPreviewTarget {
+                root: scope,
+                path: path.clone(),
+                frame: None,
+            },
+            edge: 256,
+        }));
+        let BackgroundEvent::TabPreview {
+            id: returned,
+            result,
+        } = receive(&worker.rx)
+        else {
+            panic!()
+        };
+        assert_eq!(returned, id);
+        if id == 1 {
+            assert_eq!(result.unwrap().order, PixelOrder::Bgra);
+        } else {
+            assert!(result.is_err());
+        }
+    }
+    assert!(worker.queue.0.lock().unwrap().in_flight.is_empty());
+}

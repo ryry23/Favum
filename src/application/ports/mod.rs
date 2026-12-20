@@ -2,7 +2,7 @@ use super::navigation::{Destination, Visit};
 use crate::{
     application::{
         browsing::FolderContents,
-        loading::{ImageRequest, ImageResult},
+        loading::{DecodedImage, ImageRequest, ImageResult},
         settings::AppSettings,
     },
     domain::image::{ImageList, ImageMetadata},
@@ -48,7 +48,23 @@ pub(crate) fn clamp_volume(volume: f32) -> f32 {
     volume.clamp(0., 1.)
 }
 
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub(crate) struct TabPreviewTarget {
+    pub root: PathBuf,
+    pub path: PathBuf,
+    pub frame: Option<u32>,
+}
+#[derive(Clone, Debug)]
+pub(crate) struct TabPreviewRequest {
+    pub id: u64,
+    pub target: TabPreviewTarget,
+    pub edge: u32,
+}
 pub(crate) enum BackgroundEvent {
+    TabPreview {
+        id: u64,
+        result: Result<DecodedImage, String>,
+    },
     Visited {
         id: u64,
         result: Result<Visit, String>,
@@ -85,6 +101,7 @@ pub(crate) enum BackgroundEvent {
 }
 /// Asynchronous IO boundary. Implementations schedule work and publish completions.
 pub(crate) trait BackgroundPort {
+    fn request_tab_preview(&mut self, request: Option<TabPreviewRequest>);
     fn visit(&mut self, id: u64, destination: Destination);
     fn set_scope(&mut self, root: PathBuf);
     fn open_in_explorer(&mut self, path: PathBuf);

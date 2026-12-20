@@ -29,6 +29,7 @@ pub(crate) struct Viewer {
     menu: Option<menus::Popup>,
     tab_drag: Option<title_bar::TabDrag>,
     hover_tab: Option<usize>,
+    tab_preview: title_bar::TabPreview,
     tab_tip_at: Option<Instant>,
     hover_favorite: Option<std::path::PathBuf>,
     hover_nav: Option<usize>,
@@ -61,6 +62,9 @@ impl Viewer {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) -> Self {
+        window
+            .observe_release(&cx.entity(), cx, |v, window, _| v.tab_preview.clear(window))
+            .detach();
         let focus = cx.focus_handle();
         window.focus(&focus, cx);
         let wake = cx.spawn(async move |view, cx| {
@@ -77,6 +81,7 @@ impl Viewer {
             menu: None,
             tab_drag: None,
             hover_tab: None,
+            tab_preview: Default::default(),
             tab_tip_at: None,
             hover_favorite: None,
             hover_nav: None,
@@ -209,6 +214,14 @@ impl Viewer {
         if matches!(
             command,
             ViewerCommand::MoveTab(..)
+                | ViewerCommand::SelectTab(_)
+                | ViewerCommand::BackgroundItem(_)
+                | ViewerCommand::BackgroundFolder(_)
+                | ViewerCommand::BackgroundFavorite(_)
+                | ViewerCommand::BackgroundOpened(_)
+                | ViewerCommand::OpenRoot(_)
+                | ViewerCommand::OpenRecent(_)
+                | ViewerCommand::OpenFavoritesIndex
                 | ViewerCommand::CloseTab(_)
                 | ViewerCommand::ShowList
                 | ViewerCommand::OpenItem(_)
@@ -257,6 +270,7 @@ impl Render for Viewer {
         let width = f32::from(viewport.width);
         let height = f32::from(viewport.height);
         let fullscreen = window.is_fullscreen();
+        self.sync_tab_preview(window, fullscreen);
         let top = if fullscreen { 0. } else { title_bar::HEIGHT };
         let left = if !fullscreen {
             title_bar::split_width(width, self.navigation_width) + 5.
