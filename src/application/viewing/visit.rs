@@ -1,6 +1,7 @@
 use super::{ViewerCommand, ViewerService};
 use crate::{
     application::{
+        ids::{Epoch, Generation},
         navigation::{Destination, Visit},
         ports::BackgroundEvent,
     },
@@ -127,7 +128,7 @@ impl ViewerService {
     pub(super) fn activate(&mut self) {
         self.loading.invalidate();
         let generation = self.loading.generation();
-        self.tab.browser.epoch = generation;
+        self.tab.browser.epoch = Epoch::following(Generation::new(generation));
         self.tab.browser.pending.clear();
         self.backend.set_generation(generation);
         self.backend.replace_images(Vec::new(), Vec::new());
@@ -149,7 +150,8 @@ impl ViewerService {
         if !self.tab.browser.contents.contains_key(&folder)
             && self.tab.browser.pending.insert(folder.clone())
         {
-            self.backend.scan_folder(self.tab.browser.epoch, folder);
+            self.backend
+                .scan_folder(self.tab.browser.epoch.get(), folder);
         }
     }
     /// Child names for an expanded tree node. A folder that already has contents is reused.
@@ -175,7 +177,7 @@ impl ViewerService {
         }
         if self.nav_pending.insert(folder.clone()) {
             self.backend.set_scope(origin);
-            self.backend.scan_tree(self.tab.browser.epoch, folder);
+            self.backend.scan_tree(self.tab.browser.epoch.get(), folder);
             self.backend
                 .set_scope(self.tab.root.clone().unwrap_or_default());
         }
@@ -191,7 +193,9 @@ impl ViewerService {
             }
             BackgroundEvent::Visited { id, result } => self.background_visit(id, result),
             BackgroundEvent::Cover { epoch, path, image } => {
-                self.tab.browser.accept_cover(epoch, path, image);
+                self.tab
+                    .browser
+                    .accept_cover(Epoch::new(epoch), path, image);
             }
             BackgroundEvent::Tree {
                 epoch,
@@ -199,9 +203,11 @@ impl ViewerService {
                 folders,
             } => {
                 self.nav_pending.remove(&path);
-                if epoch == self.tab.browser.epoch {
+                if Epoch::new(epoch) == self.tab.browser.epoch {
                     self.nav_branches.insert(path.clone(), folders.clone());
-                    self.tab.browser.accept_branch(epoch, path, folders);
+                    self.tab
+                        .browser
+                        .accept_branch(Epoch::new(epoch), path, folders);
                 }
             }
             BackgroundEvent::Folder {
@@ -219,7 +225,7 @@ impl ViewerService {
                     .flatten();
                 let viewing = current && self.state().viewing;
                 let image = viewing.then(|| self.tab.image().cloned()).flatten();
-                self.tab.browser.accept(epoch, path, contents);
+                self.tab.browser.accept(Epoch::new(epoch), path, contents);
                 if current {
                     self.retarget(selected, image, viewing);
                 }

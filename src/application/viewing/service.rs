@@ -326,7 +326,8 @@ impl ViewerService {
         };
         if self.tab.browser.pending.insert(folder.clone()) {
             self.backend.set_scope(origin);
-            self.backend.scan_cover(self.tab.browser.epoch, folder);
+            self.backend
+                .scan_cover(self.tab.browser.epoch.get(), folder);
             self.backend
                 .set_scope(self.tab.root.clone().unwrap_or_default());
         }
@@ -336,7 +337,8 @@ impl ViewerService {
             return;
         };
         if self.tab.browser.pending.insert(folder.clone()) {
-            self.backend.scan_folder(self.tab.browser.epoch, folder);
+            self.backend
+                .scan_folder(self.tab.browser.epoch.get(), folder);
         }
     }
     /// `current` is the display unit or visible thumbnails; other missing images are prefetch.

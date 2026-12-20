@@ -1,3 +1,4 @@
+use crate::application::ids::Epoch;
 use crate::domain::image::ImageList;
 use std::{
     collections::{HashMap, HashSet},
@@ -75,7 +76,7 @@ impl FolderContents {
 #[derive(Default)]
 pub(crate) struct BrowserState {
     pub selection: Option<usize>,
-    pub epoch: u64,
+    pub epoch: Epoch,
     pub contents: HashMap<PathBuf, Arc<FolderContents>>,
     /// First image path found for a child folder that has not been fully scanned.
     pub covers: HashMap<PathBuf, Option<PathBuf>>,
@@ -85,26 +86,26 @@ pub(crate) struct BrowserState {
 }
 impl BrowserState {
     pub fn reset(&mut self) {
-        self.epoch += 1;
+        self.epoch = self.epoch.next();
         self.contents.clear();
         self.covers.clear();
         self.branches.clear();
         self.pending.clear();
     }
-    pub fn accept(&mut self, epoch: u64, folder: PathBuf, contents: FolderContents) {
+    pub fn accept(&mut self, epoch: Epoch, folder: PathBuf, contents: FolderContents) {
         if epoch == self.epoch {
             self.pending.remove(&folder);
             self.branches.remove(&folder);
             self.contents.insert(folder, Arc::new(contents));
         }
     }
-    pub fn accept_cover(&mut self, epoch: u64, folder: PathBuf, image: Option<PathBuf>) {
+    pub fn accept_cover(&mut self, epoch: Epoch, folder: PathBuf, image: Option<PathBuf>) {
         if epoch == self.epoch {
             self.pending.remove(&folder);
             self.covers.insert(folder, image);
         }
     }
-    pub fn accept_branch(&mut self, epoch: u64, folder: PathBuf, folders: Vec<PathBuf>) {
+    pub fn accept_branch(&mut self, epoch: Epoch, folder: PathBuf, folders: Vec<PathBuf>) {
         if epoch == self.epoch {
             self.pending.remove(&folder);
             self.branches.insert(folder, folders);
