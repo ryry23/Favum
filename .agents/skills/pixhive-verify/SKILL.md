@@ -10,5 +10,7 @@ description: >-
 
 - 開発ツールは PATH に入れない。`cargo` が無いときは `./scripts/setup-toolchain.ps1`。
 - 変更後は `./verify.ps1`。ドキュメントだけならビルドしない。リリース前は `./verify.ps1 -Scope All`。
+  - `-Scope`: `Auto`（既定）/ `All` / `Presentation` / `Infrastructure` / `Docs`
+  - 主なスイッチ: `-PlanOnly`、`-SkipBuild`、`-Fast`、`-ReleaseFast`
 - 報告は範囲、Rust テスト件数、ビルドの有無、未確認事項だけ。詳細ログは会話へ貼らない。
 - `dist/PixHive.exe` は残す。実行中の `PixHive.exe` が実装・ビルドの阻害になる場合はタスクキルしてよい。

@@ -42,9 +42,14 @@ function Invoke-Check([string]$Name, [string]$Executable, [string[]]$Arguments, 
 Push-Location $PSScriptRoot
 try {
     New-Item -ItemType Directory -Force $logDir | Out-Null
-    $paths = @(git -c core.safecrlf=false diff --name-only --no-renames $BaseRef -- 2> "$logDir/discovery.log")
+    $gitExe = (Get-Command git -ErrorAction SilentlyContinue).Source
+    if (-not $gitExe -and (Test-Path 'C:\Program Files\Git\cmd\git.exe')) {
+        $gitExe = 'C:\Program Files\Git\cmd\git.exe'
+    }
+    if (-not $gitExe) { throw 'git not found in PATH or C:\Program Files\Git\cmd\git.exe' }
+    $paths = @(& $gitExe -c core.safecrlf=false diff --name-only --no-renames $BaseRef -- 2> "$logDir/discovery.log")
     if ($LASTEXITCODE -ne 0) { throw "Cannot compare with $BaseRef" }
-    $paths += @(git ls-files --others --exclude-standard 2>> "$logDir/discovery.log")
+    $paths += @(& $gitExe ls-files --others --exclude-standard 2>> "$logDir/discovery.log")
     if ($LASTEXITCODE -ne 0) { throw 'Cannot list untracked files' }
     if ($Scope -eq 'Auto') { $Scope = Get-VerificationScope $paths }
     if ($PlanOnly) {
@@ -53,7 +58,7 @@ try {
         Write-Output 'Real GUI: required only for changed visuals/native integration; see docs/TESTING.md.'
         exit 0
     }
-    Invoke-Check 'diff' 'git' @('diff', '--check', $BaseRef, '--')
+    Invoke-Check 'diff' $gitExe @('diff', '--check', $BaseRef, '--')
     $shell = (Get-Process -Id $PID).Path
     Invoke-Check 'selection' $shell @('-NoProfile', '-File', "$PSScriptRoot/scripts/test-verification-plan.ps1")
     if ($Scope -ne 'Docs') {

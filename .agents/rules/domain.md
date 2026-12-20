@@ -1,7 +1,7 @@
 ---
 trigger: glob
-description: Domain は表示ルールだけを持つ。src/domain を編集するときに使う。
-globs: "**/src/domain/**/*.rs"
+description: Domain は表示ルールだけを持つ。crates/pixhive-domain を編集するときに使う。
+globs: "**/crates/pixhive-domain/src/**/*.rs"
 ---
 
 # Domain
@@ -10,7 +10,7 @@ globs: "**/src/domain/**/*.rs"
 
 置いてよい依存は、標準ライブラリのパスと比較だけ。次を書かない。
 
-- `crate::application`、`crate::infrastructure`、`crate::presentation`
+- `pixhive_application`、`pixhive_infrastructure`、`pixhive_presentation`
 - `gpui`、`eframe`、`egui`、`rfd`、`image::ImageReader`
 - `std::fs`、`std::thread`
 

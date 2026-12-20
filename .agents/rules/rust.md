@@ -1,6 +1,6 @@
 ---
 trigger: glob
-description: Rust の整形と、このリポジトリの命名。src の Rust を編集するときに使う。
+description: Rust の整形と、このリポジトリの命名。Rust ファイルを編集するときに使う。
 globs: "**/*.rs"
 ---
 
