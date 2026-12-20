@@ -181,9 +181,11 @@ impl ImageCache {
     ) -> (Vec<ImageRequest>, Vec<ImageRequest>) {
         let next = self.fit_groups(current, groups, CACHE_BYTES);
         // Keep CPU buffers on backtracking, but release the old GPU atlas entries.
+        let displayed_set: HashSet<&ImageRequest> = self.displayed.iter().collect();
+        let next_set: HashSet<&ImageRequest> = next.iter().collect();
         for r in &self.previous_frame {
-            if !self.displayed.contains(r)
-                && next.contains(r)
+            if !displayed_set.contains(r)
+                && next_set.contains(r)
                 && let Some(image) = self.get(r)
             {
                 retire(image);
