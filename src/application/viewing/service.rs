@@ -2,6 +2,7 @@ use super::{ViewerState, tab::TabState};
 use crate::{
     application::{
         browsing::FolderContents,
+        ids::{PreviewId, VisitId},
         loading::{DecodedImage, ImageRequest, ImageResult, LoadingCoordinator},
         navigation::Destination,
         ports::{BackgroundEvent, BackgroundPort, MediaSnapshot, SettingsStore, TabPreviewRequest},
@@ -76,7 +77,7 @@ pub(crate) struct ViewerService {
     background_tabs: background_tabs::BackgroundTabs,
     restoring: Option<restore::Restore>,
     active: usize,
-    visit_id: u64,
+    visit_id: VisitId,
     display_mode: DisplayMode,
     thumbnail_edge: u32,
     picking: bool,
@@ -87,7 +88,7 @@ pub(crate) struct ViewerService {
     volume: f32,
     autoplay: bool,
     volume_before_mute: Option<f32>,
-    preview_id: u64,
+    preview_id: PreviewId,
     preview_request: Option<TabPreviewRequest>,
     preview_result: Option<DecodedImage>,
     media_request: Option<(u64, PathBuf)>,
@@ -177,7 +178,7 @@ impl ViewerService {
                 .take()
                 .map(|tabs| restore::Restore::new(tabs, settings.active)),
             active: 0,
-            visit_id: 0,
+            visit_id: VisitId::default(),
             display_mode: settings.display_mode,
             thumbnail_edge: thumbnail_edge(settings.thumbnail_edge),
             error,
@@ -188,7 +189,7 @@ impl ViewerService {
             volume: volume(settings.volume),
             autoplay: false,
             volume_before_mute: None,
-            preview_id: 0,
+            preview_id: PreviewId::default(),
             preview_request: None,
             preview_result: None,
             media_request: None,

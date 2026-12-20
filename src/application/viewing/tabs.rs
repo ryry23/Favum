@@ -49,10 +49,10 @@ impl ViewerService {
         } else if target.is_none() {
             return None;
         }
-        self.preview_id = self.preview_id.wrapping_add(1);
+        self.preview_id = self.preview_id.next();
         self.preview_result = None;
         self.preview_request = target.map(|target| TabPreviewRequest {
-            id: self.preview_id,
+            id: self.preview_id.get(),
             target,
             edge,
         });

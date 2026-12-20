@@ -105,7 +105,7 @@ impl ViewerService {
         if let Some((scan_root, path)) = state.pending.pop() {
             self.restoring = Some(state);
             self.backend
-                .visit(self.visit_id, Destination::Folder(scan_root, path));
+                .visit(self.visit_id.get(), Destination::Folder(scan_root, path));
             return;
         }
         let mut tabs = Vec::new();

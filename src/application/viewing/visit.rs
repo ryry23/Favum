@@ -14,10 +14,10 @@ impl ViewerService {
         if !matches!(destination, Destination::Restore(..)) {
             self.restoring = None;
         }
-        self.visit_id += 1;
+        self.visit_id = self.visit_id.next();
         self.tab.nav.pending = Some(destination.clone());
         self.tab.nav.step = step;
-        self.backend.visit(self.visit_id, destination);
+        self.backend.visit(self.visit_id.get(), destination);
     }
     pub(super) fn go_to(&mut self, path: PathBuf, step: Option<Step>) {
         let Some(root) = self.tab.root.clone() else {
@@ -121,7 +121,7 @@ impl ViewerService {
         tab.nav.reveal = false;
         tab.browser.pending.clear();
         self.state_mut().metadata_pending = false;
-        self.visit_id += 1;
+        self.visit_id = self.visit_id.next();
     }
     // One backend serves the active tab. Never reuse generations across tabs.
     pub(super) fn activate(&mut self) {
@@ -182,7 +182,7 @@ impl ViewerService {
     }
     pub(super) fn adopt(&mut self, event: BackgroundEvent) {
         match event {
-            BackgroundEvent::Visited { id, result } if id == self.visit_id => {
+            BackgroundEvent::Visited { id, result } if id == self.visit_id.get() => {
                 if self.restoring.is_some() {
                     self.restore_next(result)
                 } else {
