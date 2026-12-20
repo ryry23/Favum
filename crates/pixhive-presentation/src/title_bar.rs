@@ -146,7 +146,7 @@ impl Viewer {
             return;
         };
         let width = f32::from(window.viewport_size().width);
-        let split = split_width(width, self.navigation_width);
+        let split = split_width(width, self.sidebar.read(cx).width);
         let count = self.service.view_model().tab_count();
         let x = f32::from(p.x);
         let y = f32::from(p.y);
@@ -426,7 +426,7 @@ impl Viewer {
         let count = self.service.view_model().tab_count();
         if count > 0 {
             let width = f32::from(window.viewport_size().width);
-            let split = split_width(width, self.navigation_width);
+            let split = split_width(width, self.sidebar.read(cx).width);
             let used = 4. * 38.;
             bar = bar.child(drag(split - used));
             let margin = tab_margin(width, split, count);

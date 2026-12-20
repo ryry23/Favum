@@ -33,13 +33,11 @@ pub struct Viewer {
     hover_tab: Option<usize>,
     tab_preview: title_bar::TabPreview,
     tab_tip_at: Option<Instant>,
-    hover_favorite: Option<(pixhive_application::viewing::NavGroup, std::path::PathBuf)>,
+    sidebar: Entity<sidebar::Sidebar>,
     hover_nav: Option<usize>,
     image_clicks: window::ImageClicks,
     submenu_open: bool,
     browser: browser::Browser,
-    navigation_width: f32,
-    resizing_navigation: bool,
     direction: Direction,
     wheel_step: Option<Instant>,
     wheel_input: Option<Instant>,
@@ -71,6 +69,11 @@ impl Viewer {
                 }
             }
         });
+        let sidebar = cx.new(|_| sidebar::Sidebar::default());
+        cx.subscribe(&sidebar, |viewer, _, command: &ViewerCommand, cx| {
+            viewer.command(command.clone(), cx);
+        })
+        .detach();
         let seek = cx.new(|_| seek_bar::SeekBar::default());
         cx.subscribe(&seek, |viewer, _, command: &ViewerCommand, cx| {
             viewer.command(command.clone(), cx);
@@ -90,13 +93,11 @@ impl Viewer {
             hover_tab: None,
             tab_preview: Default::default(),
             tab_tip_at: None,
-            hover_favorite: None,
+            sidebar,
             hover_nav: None,
             image_clicks: Default::default(),
             submenu_open: false,
             browser: Default::default(),
-            navigation_width: 220.,
-            resizing_navigation: false,
             direction: Direction::Next,
             wheel_step: None,
             wheel_input: None,
@@ -114,7 +115,7 @@ impl Viewer {
         self.hover_nav = None;
         self.hover_tab = None;
         self.tab_tip_at = None;
-        self.resizing_navigation = false;
+        self.sidebar.update(cx, |s, _| s.resizing = false);
         self.image_clicks = Default::default();
         self.hide_volume(cx);
         self.clear_seek(cx);
@@ -271,7 +272,8 @@ impl Viewer {
 impl Render for Viewer {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let results = self.service.poll();
-        self.image_cache.update(cx, |cache, _| cache.accept(results));
+        self.image_cache
+            .update(cx, |cache, _| cache.accept(results));
         let viewport = window.viewport_size();
         let width = f32::from(viewport.width);
         let height = f32::from(viewport.height);
@@ -279,7 +281,7 @@ impl Render for Viewer {
         self.sync_tab_preview(window, fullscreen);
         let top = if fullscreen { 0. } else { title_bar::HEIGHT };
         let left = if !fullscreen {
-            title_bar::split_width(width, self.navigation_width) + 5.
+            title_bar::split_width(width, self.sidebar.read(cx).width) + 5.
         } else {
             0.
         };
@@ -357,10 +359,16 @@ impl Render for Viewer {
                         cx.notify();
                     }
                 }
-                if this.resizing_navigation {
-                    this.resizing_navigation = e.pressed_button == Some(MouseButton::Left);
-                    if this.resizing_navigation {
-                        this.navigation_width = f32::from(e.position.x);
+                if this.sidebar.read(cx).resizing {
+                    let still_resizing = e.pressed_button == Some(MouseButton::Left);
+                    let x = f32::from(e.position.x);
+                    this.sidebar.update(cx, |s, _| {
+                        s.resizing = still_resizing;
+                        if still_resizing {
+                            s.width = x;
+                        }
+                    });
+                    if still_resizing {
                         cx.notify();
                     }
                 }
@@ -382,7 +390,7 @@ impl Render for Viewer {
                         this.command(ViewerCommand::SetVolume(m.volume_at(y)), cx);
                         return;
                     }
-                    this.resizing_navigation = false;
+                    this.sidebar.update(cx, |s, _| s.resizing = false);
                     this.track_tab(e.position, window, true, cx);
                     this.seek.update(cx, |s, _| {
                         s.x = f32::from(e.position.x);
@@ -498,9 +506,9 @@ impl Render for Viewer {
                     return;
                 }
                 if this.service.view_model().viewing_media() {
-                    let steps = this
-                        .volume
-                        .update(cx, |v, _| layout::thumbnail_scroll_steps(&mut v.wheel, y, precise));
+                    let steps = this.volume.update(cx, |v, _| {
+                        layout::thumbnail_scroll_steps(&mut v.wheel, y, precise)
+                    });
                     if steps == 0 {
                         return;
                     }

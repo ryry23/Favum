@@ -2,6 +2,24 @@ use super::*;
 use pixhive_application::viewing::NavGroup;
 use std::path::{Path, PathBuf};
 
+pub(super) struct Sidebar {
+    pub hover_favorite: Option<(NavGroup, PathBuf)>,
+    pub width: f32,
+    pub resizing: bool,
+}
+
+impl Default for Sidebar {
+    fn default() -> Self {
+        Self {
+            hover_favorite: None,
+            width: 220.,
+            resizing: false,
+        }
+    }
+}
+
+impl EventEmitter<ViewerCommand> for Sidebar {}
+
 #[derive(Clone, Copy)]
 struct NavSpec {
     star: bool,
@@ -285,11 +303,13 @@ impl Viewer {
             .on_hover(cx.listener({
                 let target = (spec.group, path.clone());
                 move |v, over: &bool, _, cx| {
-                    if *over {
-                        v.hover_favorite = Some(target.clone());
-                    } else if v.hover_favorite.as_ref() == Some(&target) {
-                        v.hover_favorite = None;
-                    }
+                    v.sidebar.update(cx, |s, _| {
+                        if *over {
+                            s.hover_favorite = Some(target.clone());
+                        } else if s.hover_favorite.as_ref() == Some(&target) {
+                            s.hover_favorite = None;
+                        }
+                    });
                     cx.notify();
                 }
             }))

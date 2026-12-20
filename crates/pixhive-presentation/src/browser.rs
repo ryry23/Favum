@@ -451,7 +451,7 @@ impl Viewer {
                 );
                 top += height;
             }
-            split = title_bar::split_width(w, self.navigation_width);
+            split = title_bar::split_width(w, self.sidebar.read(cx).width);
             pane = pane
                 .child(
                     div()
@@ -486,7 +486,9 @@ impl Viewer {
                         .cursor_col_resize()
                         .on_mouse_down(
                             MouseButton::Left,
-                            cx.listener(|v, _, _, _| v.resizing_navigation = true),
+                            cx.listener(|v, _, _, cx| {
+                                v.sidebar.update(cx, |s, _| s.resizing = true);
+                            }),
                         ),
                 );
             split += 5.;
@@ -718,7 +720,8 @@ impl Viewer {
                                 .child(sidebar::folder_icon(true, false)),
                         );
                     }
-                    if let Some(request) = cover.filter(|request| !self.image_cache.read(cx).failed(request))
+                    if let Some(request) =
+                        cover.filter(|request| !self.image_cache.read(cx).failed(request))
                     {
                         cover_wanted.push(request);
                     }
