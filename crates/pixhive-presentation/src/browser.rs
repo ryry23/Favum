@@ -75,6 +75,7 @@ pub(super) struct Browser {
     reveal_tree: bool,
     pub(super) offset: f32,
     pub(super) list_width: f32,
+    pub(super) thumbnail_wheel: f32,
     generation: Option<u64>,
 }
 impl Default for Browser {
@@ -86,10 +87,12 @@ impl Default for Browser {
             reveal_tree: false,
             offset: 0.,
             list_width: 0.,
+            thumbnail_wheel: 0.,
             generation: None,
         }
     }
 }
+impl EventEmitter<ViewerCommand> for Browser {}
 fn visible(
     count: usize,
     columns: usize,
@@ -369,18 +372,20 @@ impl Viewer {
             pane = pane.bg(rgb(0x101010));
         }
         let generation = self.service.view_model().generation();
-        if self.browser.generation != Some(generation) {
-            self.browser.generation = Some(generation);
-            (self.browser.offset, self.browser.reveal) =
-                self.service.view_model().restore_position();
-            self.browser.reveal_tree = true;
-        }
+        let (restore_offset, restore_reveal) = self.service.view_model().restore_position();
+        self.browser.update(cx, |b, _| {
+            if b.generation != Some(generation) {
+                b.generation = Some(generation);
+                (b.offset, b.reveal) = (restore_offset, restore_reveal);
+                b.reveal_tree = true;
+            }
+        });
         let mut split = 0.;
         let nav = self.nav_rows();
         if !nav.is_empty() {
             let nav_height = (h - title_bar::HEIGHT).max(0.);
             let heights: Vec<_> = nav.iter().map(NavRow::height).collect();
-            if self.browser.reveal_tree {
+            if self.browser.read(cx).reveal_tree {
                 if let Some((active_group, active_origin, active_folder)) = self.active_nav_target()
                 {
                     let mut y = 0.;
@@ -404,21 +409,26 @@ impl Viewer {
                             _ => false,
                         };
                         if hit {
-                            self.browser.tree_offset = reveal_nav_offset(
-                                self.browser.tree_offset,
-                                y,
-                                row.height(),
-                                nav_height,
-                            );
+                            self.browser.update(cx, |b, _| {
+                                b.tree_offset = reveal_nav_offset(
+                                    b.tree_offset,
+                                    y,
+                                    row.height(),
+                                    nav_height,
+                                );
+                            });
                             break;
                         }
                         y += row.height();
                     }
                 }
-                self.browser.reveal_tree = false;
+                self.browser.update(cx, |b, _| b.reveal_tree = false);
             }
-            let range = visible_nav(&heights, nav_height, &mut self.browser.tree_offset);
-            let mut top = heights.iter().take(range.start).sum::<f32>() - self.browser.tree_offset;
+            let range = self
+                .browser
+                .update(cx, |b, _| visible_nav(&heights, nav_height, &mut b.tree_offset));
+            let tree_offset = self.browser.read(cx).tree_offset;
+            let mut top = heights.iter().take(range.start).sum::<f32>() - tree_offset;
             let mut drawn = Vec::new();
             for row in nav.into_iter().skip(range.start).take(range.len()) {
                 let height = row.height();
@@ -467,7 +477,8 @@ impl Viewer {
                             if v.menu.is_some() {
                                 return;
                             }
-                            v.browser.tree_offset -= f32::from(e.delta.pixel_delta(px(28.)).y);
+                            let delta = f32::from(e.delta.pixel_delta(px(28.)).y);
+                            v.browser.update(cx, |b, _| b.tree_offset -= delta);
                             cx.notify();
                         }))
                         .children(drawn),
@@ -502,18 +513,20 @@ impl Viewer {
         let pitch = pixhive_application::settings::thumbnail_pitch(edge);
         let drawn = (width - 12.).clamp(1., edge as f32);
         let request_edge = layout::thumbnail_request(edge as f32, window.scale_factor());
-        self.browser.list_width = width;
         let columns = ((width / pitch).floor() as usize).max(1);
-        self.browser.columns = columns;
         let contents = self.service.view_model().current_contents();
         let count = contents.as_ref().map_or(0, |c| c.item_count());
         let selected = self.service.view_model().list_selection();
-        if self.browser.reveal {
-            self.browser.reveal = false;
-            let y = (selected.unwrap_or(0) / columns) as f32 * pitch;
-            self.browser.offset = self.browser.offset.min(y).max(y + pitch - height);
-        }
-        let range = visible(count, columns, height, pitch, &mut self.browser.offset);
+        let range = self.browser.update(cx, |b, _| {
+            b.list_width = width;
+            b.columns = columns;
+            if b.reveal {
+                b.reveal = false;
+                let y = (selected.unwrap_or(0) / columns) as f32 * pitch;
+                b.offset = b.offset.min(y).max(y + pitch - height);
+            }
+            visible(count, columns, height, pitch, &mut b.offset)
+        });
         let mut grid = div()
             .absolute()
             .left(px(split))
@@ -526,7 +539,7 @@ impl Viewer {
                     return;
                 }
                 if !v.service.view_model().is_picking()
-                    && let Some(steps) = v.thumbnail_wheel_steps(e)
+                    && let Some(steps) = v.thumbnail_wheel_steps(e, cx)
                 {
                     if steps != 0 {
                         v.step_thumbnails(steps, cx);
@@ -535,7 +548,8 @@ impl Viewer {
                     cx.notify();
                     return;
                 }
-                v.browser.offset -= f32::from(e.delta.pixel_delta(px(44.)).y);
+                let delta = f32::from(e.delta.pixel_delta(px(44.)).y);
+                v.browser.update(cx, |b, _| b.offset -= delta);
                 cx.notify();
             }));
         let gutter = ((width - columns as f32 * pitch) / 2.).max(0.);
@@ -607,7 +621,7 @@ impl Viewer {
                     .absolute()
                     .left(px(gutter + (i % columns) as f32 * pitch + inset))
                     .top(px(
-                        (i / columns) as f32 * pitch + inset - self.browser.offset
+                        (i / columns) as f32 * pitch + inset - self.browser.read(cx).offset
                     ))
                     .size(px(drawn))
                     .border_1()
@@ -676,7 +690,7 @@ impl Viewer {
                             .absolute()
                             .left(px(gutter + (i % columns) as f32 * pitch + inset))
                             .top(px(
-                                (i / columns) as f32 * pitch + inset - self.browser.offset
+                                (i / columns) as f32 * pitch + inset - self.browser.read(cx).offset
                             ))
                             .size(px(drawn))
                             .border_1()
@@ -827,7 +841,7 @@ impl Viewer {
             );
         }
         pane = pane.child(grid);
-        self.service.remember_offset(self.browser.offset);
+        self.service.remember_offset(self.browser.read(cx).offset);
         pane
     }
     fn open_list_menu(&mut self, index: usize, position: Point<Pixels>, cx: &mut Context<Self>) {

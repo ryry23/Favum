@@ -37,12 +37,11 @@ pub struct Viewer {
     hover_nav: Option<usize>,
     image_clicks: window::ImageClicks,
     submenu_open: bool,
-    browser: browser::Browser,
+    browser: Entity<browser::Browser>,
     direction: Direction,
     wheel_step: Option<Instant>,
     wheel_input: Option<Instant>,
     wheel_sum: f32,
-    thumbnail_wheel: f32,
     seek: Entity<seek_bar::SeekBar>,
     media_frame: Option<MediaFrame>,
     media_click: bool,
@@ -74,6 +73,11 @@ impl Viewer {
             viewer.command(command.clone(), cx);
         })
         .detach();
+        let browser = cx.new(|_| browser::Browser::default());
+        cx.subscribe(&browser, |viewer, _, command: &ViewerCommand, cx| {
+            viewer.command(command.clone(), cx);
+        })
+        .detach();
         let seek = cx.new(|_| seek_bar::SeekBar::default());
         cx.subscribe(&seek, |viewer, _, command: &ViewerCommand, cx| {
             viewer.command(command.clone(), cx);
@@ -97,12 +101,11 @@ impl Viewer {
             hover_nav: None,
             image_clicks: Default::default(),
             submenu_open: false,
-            browser: Default::default(),
+            browser,
             direction: Direction::Next,
             wheel_step: None,
             wheel_input: None,
             wheel_sum: 0.,
-            thumbnail_wheel: 0.,
             seek,
             media_frame: None,
             media_click: false,
@@ -150,13 +153,15 @@ impl Viewer {
         if edge == old {
             return;
         }
-        self.browser.offset = layout::anchored_offset(
-            self.browser.offset,
-            self.browser.columns,
-            thumbnail_pitch(old),
-            thumbnail_pitch(edge),
-            self.browser.list_width,
-        );
+        self.browser.update(cx, |b, _| {
+            b.offset = layout::anchored_offset(
+                b.offset,
+                b.columns,
+                thumbnail_pitch(old),
+                thumbnail_pitch(edge),
+                b.list_width,
+            );
+        });
         self.command(ViewerCommand::SetThumbnailEdge(edge), cx);
     }
     fn step_thumbnails(&mut self, delta: i32, cx: &mut Context<Self>) {
@@ -166,7 +171,7 @@ impl Viewer {
         );
     }
     /// `Some` consumes the scroll so the list does not move. `None` leaves it alone.
-    fn thumbnail_wheel_steps(&mut self, event: &ScrollEvent) -> Option<i32> {
+    fn thumbnail_wheel_steps(&mut self, event: &ScrollEvent, cx: &mut Context<Self>) -> Option<i32> {
         if !Self::control_only(event.modifiers) || self.service.view_model().state().viewing {
             return None;
         }
@@ -177,11 +182,9 @@ impl Viewer {
         if y == 0. || x.abs() > y.abs() {
             return Some(0);
         }
-        Some(layout::thumbnail_scroll_steps(
-            &mut self.thumbnail_wheel,
-            y,
-            precise,
-        ))
+        Some(self.browser.update(cx, |b, _| {
+            layout::thumbnail_scroll_steps(&mut b.thumbnail_wheel, y, precise)
+        }))
     }
     fn command(&mut self, command: ViewerCommand, cx: &mut Context<Self>) {
         if self.service.view_model().is_picking() {
@@ -429,7 +432,7 @@ impl Render for Viewer {
                         tab_count: this.service.view_model().tab_count(),
                         active_index: this.service.view_model().active_index(),
                         list_selection: this.service.view_model().list_selection(),
-                        list_columns: this.browser.columns,
+                        list_columns: this.browser.read(cx).columns,
                     },
                 );
                 match action {
@@ -446,11 +449,13 @@ impl Render for Viewer {
                         reveal_list,
                     }) => {
                         if reveal_list {
-                            this.browser.reveal = true;
+                            this.browser.update(cx, |b, _| b.reveal = true);
                         }
                         this.command(command, cx);
                     }
-                    Some(keymap::KeyAction::RevealListOnly) => this.browser.reveal = true,
+                    Some(keymap::KeyAction::RevealListOnly) => {
+                        this.browser.update(cx, |b, _| b.reveal = true);
+                    }
                     None => {}
                 }
             }))
