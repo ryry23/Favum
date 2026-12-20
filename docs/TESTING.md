@@ -10,6 +10,7 @@
 ./verify.ps1                # 整形・Clippy・テスト・依存方向・releaseビルド・差分検査
 ./verify.ps1 -Scope All     # 全件確認、リリース前
 ./verify.ps1 -SkipBuild     # 開発中の反復用。納品前はビルドも行う
+./verify.ps1 -Fast          # 開発中の高速反復用（devプロファイル、ビルドなし）
 ./build.ps1
 ```
 

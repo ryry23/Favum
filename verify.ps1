@@ -3,7 +3,8 @@ param(
     [string]$Scope = 'Auto',
     [string]$BaseRef = 'HEAD',
     [switch]$PlanOnly,
-    [switch]$SkipBuild
+    [switch]$SkipBuild,
+    [switch]$Fast
 )
 $ErrorActionPreference = 'Stop'
 $PSNativeCommandUseErrorActionPreference = $false
@@ -15,13 +16,14 @@ $passed = 0
 
 function Invoke-Check([string]$Name, [string]$Executable, [string[]]$Arguments, [switch]$Tests) {
     $log = Join-Path $logDir "$Name.log"
+    $stepTimer = [Diagnostics.Stopwatch]::StartNew()
     # Windows PowerShell 5 turns a native program's stderr into a terminating error.
     $preference = $ErrorActionPreference
     $ErrorActionPreference = 'Continue'
     & $Executable @Arguments *> $log
     $code = $LASTEXITCODE
     $ErrorActionPreference = $preference
-    $steps.Add(@{ name = $Name; exitCode = $code; log = $log })
+    $steps.Add(@{ name = $Name; exitCode = $code; seconds = [math]::Round($stepTimer.Elapsed.TotalSeconds, 2); log = $log })
     if ($code -ne 0) {
         Get-Content -LiteralPath $log -Tail 25 | Write-Output
         throw "$Name failed (exit $code)"
@@ -45,7 +47,8 @@ try {
     if ($LASTEXITCODE -ne 0) { throw 'Cannot list untracked files' }
     if ($Scope -eq 'Auto') { $Scope = Get-VerificationScope $paths }
     if ($PlanOnly) {
-        Write-Output "Scope: $Scope; release build: $($Scope -ne 'Docs' -and -not $SkipBuild)"
+        $willBuild = $Scope -ne 'Docs' -and -not $SkipBuild -and -not $Fast
+        Write-Output "Scope: $Scope; fast: $($Fast.IsPresent); release build: $willBuild"
         Write-Output 'Real GUI: required only for changed visuals/native integration; see docs/TESTING.md.'
         exit 0
     }
@@ -56,22 +59,23 @@ try {
         . "$PSScriptRoot/scripts/toolchain.ps1"
         Use-PixHiveToolchain | Out-Null
         Invoke-Check 'format' 'cargo' @('fmt', '--', '--check')
-        $testArgs = @('test', '--release', '--locked', '--workspace', '--lib')
-        $buildArgs = @('-NoProfile', '-File', "$PSScriptRoot/build.ps1")
-        if ($Scope -eq 'Presentation') { $testArgs = @('test', '--release', '--locked', '-p', 'pixhive-presentation') }
+        $profileArgs = if ($Fast) { @() } else { @('--release') }
+        $testArgs = @('test') + $profileArgs + @('--locked', '--workspace', '--lib')
+        if ($Scope -eq 'Presentation') { $testArgs = @('test') + $profileArgs + @('--locked', '-p', 'pixhive-presentation') }
         if ($Scope -eq 'Infrastructure') {
-            $testArgs = @('test', '--release', '--locked', '-p', 'pixhive-infrastructure', '-p', 'pixhive-application')
+            $testArgs = @('test') + $profileArgs + @('--locked', '-p', 'pixhive-infrastructure', '-p', 'pixhive-application')
         }
         Invoke-Check 'unit' 'cargo' $testArgs -Tests
-        Invoke-Check 'architecture' 'cargo' @('test', '--release', '--locked', '--test', 'architecture') -Tests
-        Invoke-Check 'clippy' 'cargo' @('clippy', '--release', '--locked', '--workspace', '--all-targets', '--no-deps', '--', '-D', 'warnings')
-        if (-not $SkipBuild) {
-            Invoke-Check 'release' $shell $buildArgs
+        Invoke-Check 'architecture' 'cargo' (@('test') + $profileArgs + @('--locked', '--test', 'architecture')) -Tests
+        Invoke-Check 'clippy' 'cargo' (@('clippy') + $profileArgs + @('--locked', '--workspace', '--all-targets', '--no-deps', '--', '-D', 'warnings'))
+        if (-not $SkipBuild -and -not $Fast) {
+            Invoke-Check 'release' 'cargo' @('build', '--release', '--locked', '--manifest-path', "$PSScriptRoot/Cargo.toml")
         }
     }
-    @{ status = 'passed'; scope = $Scope; testsPassed = $passed; buildSkipped = ($SkipBuild.IsPresent -or $Scope -eq 'Docs'); seconds = $timer.Elapsed.TotalSeconds; steps = $steps } |
+    $buildSkipped = ($SkipBuild.IsPresent -or $Fast.IsPresent -or $Scope -eq 'Docs')
+    @{ status = 'passed'; scope = $Scope; fast = $Fast.IsPresent; testsPassed = $passed; buildSkipped = $buildSkipped; seconds = [math]::Round($timer.Elapsed.TotalSeconds, 2); steps = $steps } |
         ConvertTo-Json -Depth 5 | Set-Content -LiteralPath "$logDir/summary.json" -Encoding utf8
-    Write-Output "PASS: scope=$Scope; Rust tests=$passed; release=$($Scope -ne 'Docs' -and -not $SkipBuild); elapsed=$([math]::Round($timer.Elapsed.TotalSeconds, 1))s"
+    Write-Output "PASS: scope=$Scope; fast=$($Fast.IsPresent); Rust tests=$passed; release=$(-not $buildSkipped); elapsed=$([math]::Round($timer.Elapsed.TotalSeconds, 1))s"
     Write-Output "Logs: $logDir"
 } catch {
     if (Test-Path $logDir) {
