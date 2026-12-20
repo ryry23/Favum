@@ -18,8 +18,6 @@ pub struct Model {
     pub(super) tab: TabState,
     pub(super) background_tabs: Tabs,
     pub(super) restoring: Option<Restore>,
-    pub(super) active: usize,
-    pub(super) mru: Vec<usize>,
     pub(super) visit_id: VisitId,
     pub(super) display_mode: DisplayMode,
     pub(super) thumbnail_edge: u32,

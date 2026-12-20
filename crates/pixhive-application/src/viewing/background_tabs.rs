@@ -9,10 +9,408 @@ pub(super) struct PendingOpen {
     pub(super) own_root: bool,
 }
 
+pub(super) enum Closed {
+    OutOfRange,
+    Background,
+    SwitchTo(Box<TabState>),
+    LastOne,
+}
+
 #[derive(Default)]
 pub(super) struct Tabs {
     // The selected tab lives in ViewerService.tab. Others stay in display order.
-    pub(super) tabs: Vec<TabState>,
-    pub(super) queue: VecDeque<PendingOpen>,
-    pub(super) sequence: OpenId,
+    tabs: Vec<TabState>,
+    active: usize,
+    mru: Vec<usize>,
+    queue: VecDeque<PendingOpen>,
+    sequence: OpenId,
+}
+
+impl Tabs {
+    /// Total number of tabs including the active tab.
+    pub(super) fn count(&self) -> usize {
+        self.tabs.len() + 1
+    }
+
+    pub(super) fn active(&self) -> usize {
+        self.active
+    }
+
+    /// Returns a background tab at display position `index`, or `None` for the active tab or out of range.
+    pub(super) fn get(&self, index: usize) -> Option<&TabState> {
+        if index == self.active || index >= self.count() {
+            return None;
+        }
+        self.tabs.get(index - usize::from(index > self.active))
+    }
+
+    pub(super) fn iter_background_mut(&mut self) -> impl Iterator<Item = &mut TabState> {
+        self.tabs.iter_mut()
+    }
+
+    pub(super) fn replace_restored(&mut self, tabs: Vec<TabState>, active: usize) {
+        self.tabs = tabs;
+        self.active = active;
+        self.mru.clear();
+    }
+
+    pub(super) fn clear_mru(&mut self) {
+        self.mru.clear();
+    }
+
+    /// Moves the tab at display position `from` to `to`, updating `active` and `mru`.
+    pub(super) fn reorder(&mut self, from: usize, to: usize) -> bool {
+        if from == to || from >= self.count() || to >= self.count() {
+            return false;
+        }
+        for i in &mut self.mru {
+            if *i == from {
+                *i = to;
+            } else if from < *i && *i <= to {
+                *i -= 1;
+            } else if to <= *i && *i < from {
+                *i += 1;
+            }
+        }
+        if from == self.active {
+            self.active = to;
+            return true;
+        }
+        let tab = self.tabs.remove(from - usize::from(from > self.active));
+        if from < self.active && self.active <= to {
+            self.active -= 1;
+        } else if to <= self.active && self.active < from {
+            self.active += 1;
+        }
+        self.tabs.insert(to - usize::from(to > self.active), tab);
+        true
+    }
+
+    /// Removes the tab at `index` to make it active. Must be paired with `put_back`.
+    pub(super) fn take_for_select(&mut self, index: usize) -> Option<TabState> {
+        if index == self.active || index >= self.count() {
+            return None;
+        }
+        let prev = self.active;
+        self.mru.retain(|&i| i != prev && i != index);
+        self.mru.push(prev);
+        Some(self.tabs.remove(index - usize::from(index > self.active)))
+    }
+
+    /// Inserts the previously active tab back into background storage after selecting `selected`.
+    pub(super) fn put_back(&mut self, old: TabState, selected: usize) {
+        let background_index = self.active - usize::from(selected < self.active);
+        self.tabs.insert(background_index, old);
+        self.active = selected;
+    }
+
+    /// Closes the tab at display position `index`.
+    pub(super) fn close(&mut self, index: usize) -> Closed {
+        if index >= self.count() {
+            return Closed::OutOfRange;
+        }
+        self.mru.retain(|&i| i != index);
+        for i in &mut self.mru {
+            if *i > index {
+                *i -= 1;
+            }
+        }
+        if index != self.active {
+            self.tabs.remove(index - usize::from(index > self.active));
+            if index < self.active {
+                self.active -= 1;
+            }
+            Closed::Background
+        } else if self.tabs.is_empty() {
+            Closed::LastOne
+        } else {
+            let next_active = self.mru.pop().filter(|&i| i < self.tabs.len());
+            self.active = next_active.unwrap_or_else(|| if index > 0 { index - 1 } else { 0 });
+            Closed::SwitchTo(Box::new(self.tabs.remove(self.active)))
+        }
+    }
+
+    /// Inserts `tab` immediately to the right of the active tab.
+    /// Returns the display index of the inserted tab.
+    pub(super) fn insert_beside(&mut self, tab: TabState) -> usize {
+        let index = self.active + 1;
+        for i in &mut self.mru {
+            if *i >= index {
+                *i += 1;
+            }
+        }
+        self.tabs.insert(self.active, tab);
+        index
+    }
+
+    /// Pushes `old` to the background at the current active index and moves `active` to the end.
+    pub(super) fn append_active(&mut self, old: TabState) {
+        let target = self.count();
+        let prev = self.active;
+        self.mru.retain(|&i| i != prev);
+        self.mru.push(prev);
+        self.tabs.insert(prev, old);
+        self.active = target;
+    }
+
+    pub(super) fn enqueue(
+        &mut self,
+        requested: PathBuf,
+        foreground: bool,
+        own_root: bool,
+    ) -> OpenId {
+        self.sequence = self.sequence.next();
+        let id = OpenId::new(u64::MAX - self.sequence.get());
+        self.queue.push_back(PendingOpen {
+            id,
+            requested,
+            result: None,
+            foreground,
+            own_root,
+        });
+        id
+    }
+
+    pub(super) fn complete_pending(
+        &mut self,
+        id: OpenId,
+        result: Result<Visit, ViewerError>,
+    ) -> bool {
+        let Some(entry) = self.queue.iter_mut().find(|e| e.id == id) else {
+            return false;
+        };
+        entry.result = Some(result);
+        true
+    }
+
+    pub(super) fn pop_ready(&mut self) -> Option<PendingOpen> {
+        self.queue
+            .front()
+            .is_some_and(|e| e.result.is_some())
+            .then(|| self.queue.pop_front().unwrap())
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn tab(name: &str) -> TabState {
+        TabState {
+            root: Some(PathBuf::from(name)),
+            ..Default::default()
+        }
+    }
+
+    fn tabs_with(names: &[&str], active: usize, mru: &[usize]) -> Tabs {
+        let mut tabs = Vec::new();
+        for (i, name) in names.iter().enumerate() {
+            if i != active {
+                tabs.push(tab(name));
+            }
+        }
+        Tabs {
+            tabs,
+            active,
+            mru: mru.to_vec(),
+            queue: VecDeque::new(),
+            sequence: OpenId::default(),
+        }
+    }
+
+    fn bg_names(t: &Tabs) -> Vec<String> {
+        (0..t.count())
+            .map(|i| match t.get(i) {
+                Some(s) => s.root.as_ref().unwrap().to_string_lossy().into_owned(),
+                None => "*".into(),
+            })
+            .collect()
+    }
+
+    #[test]
+    fn reorder_updates_active_mru_and_order() {
+        struct ReorderCase {
+            name: &'static str,
+            init: &'static [&'static str],
+            active: usize,
+            mru: &'static [usize],
+            from: usize,
+            to: usize,
+            exp_active: usize,
+            exp_mru: &'static [usize],
+            exp_order: &'static [&'static str],
+        }
+        let cases = [
+            ReorderCase {
+                name: "move active right",
+                init: &["a", "b", "c", "d"],
+                active: 1,
+                mru: &[0, 2, 3],
+                from: 1,
+                to: 3,
+                exp_active: 3,
+                exp_mru: &[0, 1, 2],
+                exp_order: &["a", "c", "d", "*"],
+            },
+            ReorderCase {
+                name: "move active left",
+                init: &["a", "b", "c", "d"],
+                active: 2,
+                mru: &[0, 1, 3],
+                from: 2,
+                to: 0,
+                exp_active: 0,
+                exp_mru: &[1, 2, 3],
+                exp_order: &["*", "a", "b", "d"],
+            },
+            ReorderCase {
+                name: "move background across active rightward",
+                init: &["a", "b", "c", "d"],
+                active: 2,
+                mru: &[0, 1, 3],
+                from: 0,
+                to: 3,
+                exp_active: 1,
+                exp_mru: &[3, 0, 2],
+                exp_order: &["b", "*", "d", "a"],
+            },
+            ReorderCase {
+                name: "move background across active leftward",
+                init: &["a", "b", "c", "d"],
+                active: 1,
+                mru: &[0, 2, 3],
+                from: 3,
+                to: 0,
+                exp_active: 2,
+                exp_mru: &[1, 3, 0],
+                exp_order: &["d", "a", "*", "c"],
+            },
+            ReorderCase {
+                name: "no-op when from equals to",
+                init: &["a", "b", "c"],
+                active: 1,
+                mru: &[0, 2],
+                from: 1,
+                to: 1,
+                exp_active: 1,
+                exp_mru: &[0, 2],
+                exp_order: &["a", "*", "c"],
+            },
+        ];
+
+        for c in cases {
+            let mut t = tabs_with(c.init, c.active, c.mru);
+            let changed = t.reorder(c.from, c.to);
+            assert_eq!(changed, c.from != c.to, "{}: changed", c.name);
+            assert_eq!(t.active(), c.exp_active, "{}: active", c.name);
+            assert_eq!(t.mru.as_slice(), c.exp_mru, "{}: mru", c.name);
+            assert_eq!(bg_names(&t), c.exp_order, "{}: order", c.name);
+        }
+    }
+
+    #[test]
+    fn select_swaps_active_and_updates_mru() {
+        struct SelectCase {
+            name: &'static str,
+            init: &'static [&'static str],
+            active: usize,
+            mru: &'static [usize],
+            target: usize,
+            exp_taken: &'static str,
+            exp_order: &'static [&'static str],
+            exp_mru: &'static [usize],
+        }
+        let cases = [
+            SelectCase {
+                name: "select right of active",
+                init: &["a", "b", "c"],
+                active: 0,
+                mru: &[],
+                target: 2,
+                exp_taken: "c",
+                exp_order: &["a", "b", "*"],
+                exp_mru: &[0],
+            },
+            SelectCase {
+                name: "select left of active",
+                init: &["a", "b", "c"],
+                active: 2,
+                mru: &[0, 1],
+                target: 0,
+                exp_taken: "a",
+                exp_order: &["*", "b", "c"],
+                exp_mru: &[1, 2],
+            },
+        ];
+
+        for c in cases {
+            let mut t = tabs_with(c.init, c.active, c.mru);
+            let old = tab(c.init[c.active]);
+            let next = t.take_for_select(c.target).expect(c.name);
+            assert_eq!(
+                next.root.as_ref().unwrap().to_string_lossy(),
+                c.exp_taken,
+                "{}",
+                c.name
+            );
+            t.put_back(old, c.target);
+            assert_eq!(t.active(), c.target, "{}: active", c.name);
+            assert_eq!(bg_names(&t), c.exp_order, "{}: order", c.name);
+            assert_eq!(t.mru.as_slice(), c.exp_mru, "{}: mru", c.name);
+        }
+    }
+
+    #[test]
+    fn close_handles_background_active_and_last_one() {
+        // Background left of active
+        let mut t = tabs_with(&["a", "b", "c"], 2, &[0, 1]);
+        assert!(matches!(t.close(0), Closed::Background));
+        assert_eq!(t.active(), 1);
+        assert_eq!(bg_names(&t), vec!["b", "*"]);
+        assert_eq!(t.mru, vec![0]);
+
+        // Background right of active
+        let mut t = tabs_with(&["a", "b", "c"], 0, &[2, 1]);
+        assert!(matches!(t.close(2), Closed::Background));
+        assert_eq!(t.active(), 0);
+        assert_eq!(bg_names(&t), vec!["*", "b"]);
+        assert_eq!(t.mru, vec![1]);
+
+        // Active switches to MRU
+        let mut t = tabs_with(&["a", "b", "c"], 1, &[0, 2]);
+        match t.close(1) {
+            Closed::SwitchTo(next) => {
+                assert_eq!(next.root.as_ref().unwrap().to_string_lossy(), "c");
+            }
+            _ => panic!("expected SwitchTo"),
+        }
+        assert_eq!(t.active(), 1);
+        assert_eq!(bg_names(&t), vec!["a", "*"]);
+        assert_eq!(t.mru, vec![0]);
+
+        // Active without MRU falls back to left neighbor
+        let mut t = tabs_with(&["a", "b", "c"], 2, &[]);
+        match t.close(2) {
+            Closed::SwitchTo(next) => {
+                assert_eq!(next.root.as_ref().unwrap().to_string_lossy(), "b");
+            }
+            _ => panic!("expected SwitchTo"),
+        }
+        assert_eq!(t.active(), 1);
+
+        // Last one
+        let mut t = tabs_with(&["a"], 0, &[]);
+        assert!(matches!(t.close(0), Closed::LastOne));
+        assert!(matches!(t.close(1), Closed::OutOfRange));
+    }
+
+    #[test]
+    fn insert_beside_shifts_mru() {
+        let mut t = tabs_with(&["a", "b", "c"], 0, &[2, 1]);
+        let idx = t.insert_beside(tab("x"));
+        assert_eq!(idx, 1);
+        assert_eq!(t.active(), 0);
+        assert_eq!(bg_names(&t), vec!["*", "x", "b", "c"]);
+        assert_eq!(t.mru, vec![3, 2]);
+    }
 }

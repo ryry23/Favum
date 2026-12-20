@@ -86,6 +86,6 @@ Presentation は GPUI のウィンドウから全画面状態を取得し、タ�
 
 ## 閲覧タブ
 
-ViewerService.tab に選択中の TabState、BackgroundTabs にその他のタブを表示順で保持する。ナビ開閉はタブではなく ViewerService が持ち、切り替え先にも同じ状態を使う。走査結果は切り替え先に引き継ぎ、非表示タブには現在フォルダのスナップショットを残す。中クリックによる新規タブは直接対象の履歴から始める。履歴は画像パスを保持し、デコード結果は保持しない。背面のフォルダ取得は通常移動と別の要求IDで管理し、起点変更時に待機中の要求を破棄する。
+ViewerService.model.tab に選択中の TabState、`background_tabs.rs` の Tabs に選択中以外のタブ（表示順）、選択中タブの位置（active）、選択履歴（mru）、背面で開く待ち行列を非公開フィールドとして保持する。ナビ開閉はタブではなく ViewerService が持ち、切り替え先にも同じ状態を使う。走査結果は `BrowserState::hand_over` で切り替え先に引き継ぎ、非表示タブには現在フォルダのスナップショットを残す。中クリックによる新規タブは直接対象の履歴から始める。履歴は画像パスを保持し、デコード結果は保持しない。背面のフォルダ取得は通常移動と別の要求IDで管理し、起点変更時に待機中の要求を破棄する。
 
-ViewerService（`viewing/service.rs`）は生成、保存、選択中タブの参照、コマンドの振り分けに限る。お気に入り・指定フォルダ・最近開いたフォルダは `domain/library.rs` の `Library` に保持する。要求 ID・一覧世代には `application/ids.rs` の newtype（`Epoch` / `VisitId` / `PreviewId` / `OpenId`）を使う。タブの列は `background_tabs.rs` の BackgroundTabs。タブの入れ替え・選択・閉じる・背面の待ち行列は `tabs.rs`。再起動時のスナップショットと復元は `restore.rs`。TabState の現在フォルダと画像表示の開始は `tab.rs`。いずれも `viewing/mod.rs` 配下の通常モジュール（`#[path]` 不使用）。
+ViewerService（`viewing/service.rs`）は生成、保存、選択中タブの参照、コマンドの振り分けに限る（`Deref` / `DerefMut` は付けない）。お気に入り・指定フォルダ・最近開いたフォルダは `domain/library.rs` の `Library` に保持する。要求 ID・一覧世代には `application/ids.rs` の newtype（`Epoch` / `VisitId` / `PreviewId` / `OpenId`）を使う。タブの添字補正・並べ替え・選択・閉じる・背面の待ち行列は `background_tabs.rs` の Tabs。`tabs.rs` は suspend → Tabs の操作 → activate／reveal_current／save の段取りだけを持つ。再起動時のスナップショットと復元は `restore.rs`。TabState の現在フォルダと画像表示の開始は `tab.rs`。いずれも `viewing/mod.rs` 配下の通常モジュール（`#[path]` 不使用）。

@@ -62,19 +62,6 @@ pub struct ViewerService {
     pub(super) store: Box<dyn SettingsStore>,
 }
 
-impl std::ops::Deref for ViewerService {
-    type Target = super::model::Model;
-    fn deref(&self) -> &Self::Target {
-        &self.model
-    }
-}
-
-impl std::ops::DerefMut for ViewerService {
-    fn deref_mut(&mut self) -> &mut Self::Target {
-        &mut self.model
-    }
-}
-
 impl ViewerService {
     pub fn new(runner: Box<dyn EffectRunner>, mut store: Box<dyn SettingsStore>) -> Self {
         let (mut settings, error) = match store.load() {
@@ -94,8 +81,6 @@ impl ViewerService {
                     .tabs
                     .take()
                     .map(|tabs| super::restore::Restore::new(tabs, settings.active)),
-                active: 0,
-                mru: Vec::new(),
                 visit_id: VisitId::default(),
                 display_mode: settings.display_mode,
                 thumbnail_edge: thumbnail_edge(settings.thumbnail_edge),
@@ -110,15 +95,16 @@ impl ViewerService {
             runner,
             store,
         };
-        let initial_volume = service.media_state.volume();
+        let initial_volume = service.model.media_state.volume();
         service
+            .model
             .effects
             .push(Effect::Media(MediaEffect::SetVolume(initial_volume)));
         service.flush_effects();
         if let Some(root) = restored {
             service.start(Destination::Restore(root, folder), None);
         } else {
-            service.tab.content = super::tab_content::TabContent::Home;
+            service.model.tab.content = super::tab_content::TabContent::Home;
         }
         service
     }
@@ -128,14 +114,14 @@ impl ViewerService {
     }
 
     pub(super) fn flush_effects(&mut self) {
-        let effects = std::mem::take(&mut self.effects).into_vec();
+        let effects = std::mem::take(&mut self.model.effects).into_vec();
         if !effects.is_empty() {
             self.runner.run(effects);
         }
     }
 
     pub fn execute(&mut self, command: ViewerCommand) {
-        if self.picking && !super::modal::Modal::PickingFolder.allows(&command) {
+        if self.model.picking && !super::modal::Modal::PickingFolder.allows(&command) {
             return;
         }
         self.execute_command(command);
@@ -147,20 +133,20 @@ impl ViewerService {
         for event in self.runner.poll() {
             match event {
                 BackgroundEvent::TabPreview { id, result } => {
-                    self.preview.accept(id, result);
+                    self.model.preview.accept(id, result);
                 }
-                BackgroundEvent::Image(result) if self.loading.accepts(&result.request) => {
+                BackgroundEvent::Image(result) if self.model.loading.accepts(&result.request) => {
                     images.push(result)
                 }
-                BackgroundEvent::ExplorerOpened(Err(error)) => self.error = Some(error),
+                BackgroundEvent::ExplorerOpened(Err(error)) => self.model.error = Some(error),
                 BackgroundEvent::Picked(path) => {
-                    self.picking = false;
+                    self.model.picking = false;
                     if let Some(path) = path {
                         self.execute(ViewerCommand::OpenRoot(path));
                     }
                 }
                 BackgroundEvent::Media(snapshot) => self.apply_media_snapshot(snapshot),
-                BackgroundEvent::SaveFailed(error) => self.error = Some(error),
+                BackgroundEvent::SaveFailed(error) => self.model.error = Some(error),
                 other => self.adopt(other),
             }
         }
@@ -173,8 +159,8 @@ impl ViewerService {
 impl Drop for ViewerService {
     fn drop(&mut self) {
         if self.root().is_some()
-            || self.tab.content.is_root_list()
-            || !self.library.opened().is_empty()
+            || self.model.tab.content.is_root_list()
+            || !self.model.library.opened().is_empty()
         {
             self.save();
         }

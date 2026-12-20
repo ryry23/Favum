@@ -11,12 +11,14 @@ use std::{path::PathBuf, sync::Arc};
 
 impl ViewerService {
     pub fn tab_count(&self) -> usize {
-        self.background_tabs.tabs.len()
-            + usize::from(
-                self.folder().is_some()
-                    || self.tab.content.is_root_list()
-                    || self.tab.content.is_home(),
-            )
+        if self.folder().is_some()
+            || self.model.tab.content.is_root_list()
+            || self.model.tab.content.is_home()
+        {
+            self.model.background_tabs.count()
+        } else {
+            self.model.background_tabs.count() - 1
+        }
     }
     pub fn tab_kind(&self, i: usize) -> TabKind {
         self.tab_at(i).map_or(TabKind::Folder, TabState::kind)
@@ -46,39 +48,38 @@ impl ViewerService {
     pub fn update_tab_preview(&mut self, index: Option<usize>, edge: u32) -> Option<u64> {
         let target = index.and_then(|i| self.tab_preview_target(i));
         let edge = edge.clamp(1, 512);
-        if let Some(request) = &self.preview.request {
+        if let Some(request) = &self.model.preview.request {
             if Some(&request.target) == target.as_ref() && request.edge == edge {
                 return Some(request.id.get());
             }
         } else if target.is_none() {
             return None;
         }
-        self.preview.id = self.preview.id.next();
-        self.preview.result = None;
-        self.preview.request = target.map(|target| TabPreviewRequest {
-            id: self.preview.id,
+        self.model.preview.id = self.model.preview.id.next();
+        self.model.preview.result = None;
+        self.model.preview.request = target.map(|target| TabPreviewRequest {
+            id: self.model.preview.id,
             target,
             edge,
         });
-        let request = self.preview.request.clone();
-        self.effects
+        let request = self.model.preview.request.clone();
+        self.model
+            .effects
             .push(crate::effect::Effect::TabPreview(request));
         self.flush_effects();
-        self.preview.request.as_ref().map(|r| r.id.get())
+        self.model.preview.request.as_ref().map(|r| r.id.get())
     }
     pub fn take_tab_preview(&mut self) -> Option<DecodedImage> {
-        self.preview.take_result()
+        self.model.preview.take_result()
     }
     pub(super) fn tab_at(&self, i: usize) -> Option<&TabState> {
         if i >= self.tab_count() {
             return None;
         }
-        if i == self.active {
-            Some(&self.tab)
+        if i == self.model.background_tabs.active() {
+            Some(&self.model.tab)
         } else {
-            self.background_tabs
-                .tabs
-                .get(i - usize::from(i > self.active))
+            self.model.background_tabs.get(i)
         }
     }
     pub fn tab_folder(&self, i: usize) -> Option<&PathBuf> {
@@ -89,88 +90,33 @@ impl ViewerService {
     }
     fn swap_tab(&mut self, next: TabState) -> TabState {
         self.suspend();
-        let mut old = std::mem::replace(&mut self.tab, next);
+        let mut old = std::mem::replace(&mut self.model.tab, next);
         // Share scanned tree nodes, retaining each background tab's own folder snapshot.
         let keep = old.folder().cloned();
-        for (path, contents) in std::mem::take(&mut old.browser.contents) {
-            if Some(&path) == keep.as_ref() {
-                old.browser.contents.insert(path.clone(), contents.clone());
-            }
-            self.tab.browser.contents.entry(path).or_insert(contents);
-        }
-        for (path, image) in std::mem::take(&mut old.browser.covers) {
-            if Some(&path) == keep.as_ref() {
-                old.browser.covers.insert(path.clone(), image.clone());
-            }
-            self.tab.browser.covers.entry(path).or_insert(image);
-        }
-        for (path, folders) in std::mem::take(&mut old.browser.branches) {
-            if Some(&path) == keep.as_ref() {
-                old.browser.branches.insert(path.clone(), folders.clone());
-            }
-            self.tab.browser.branches.entry(path).or_insert(folders);
-        }
+        self.model
+            .tab
+            .browser
+            .hand_over(&mut old.browser, keep.as_deref());
         self.activate();
         old
     }
     pub(super) fn move_tab(&mut self, from: usize, to: usize) {
-        if from == to || from >= self.tab_count() || to >= self.tab_count() {
-            return;
-        }
-        for i in &mut self.model.mru {
-            if *i == from {
-                *i = to;
-            } else if from < *i && *i <= to {
-                *i -= 1;
-            } else if to <= *i && *i < from {
-                *i += 1;
-            }
-        }
-        // The selected tab stays mounted. Only its position changes.
-        if from == self.active {
-            self.active = to;
+        if self.model.background_tabs.reorder(from, to) {
             self.save();
-            return;
         }
-        let tab = self
-            .model
-            .background_tabs
-            .tabs
-            .remove(from - usize::from(from > self.model.active));
-        if from < self.model.active && self.model.active <= to {
-            self.model.active -= 1;
-        } else if to <= self.model.active && self.model.active < from {
-            self.model.active += 1;
-        }
-        self.model
-            .background_tabs
-            .tabs
-            .insert(to - usize::from(to > self.model.active), tab);
-        self.save();
     }
     pub(super) fn select_tab(&mut self, index: usize) {
         self.select_tab_with(index, true);
     }
     pub(super) fn select_tab_with(&mut self, index: usize, reveal: bool) {
-        if index == self.active || index >= self.tab_count() {
+        if index >= self.tab_count() {
             return;
         }
-        let prev = self.model.active;
-        self.model.mru.retain(|&i| i != prev && i != index);
-        self.model.mru.push(prev);
-        let next = self
-            .model
-            .background_tabs
-            .tabs
-            .remove(index - usize::from(index > self.model.active));
+        let Some(next) = self.model.background_tabs.take_for_select(index) else {
+            return;
+        };
         let old = self.swap_tab(next);
-        // The selected tab is absent from the background tabs, shifting every tab to its right.
-        let background_index = self.model.active - usize::from(index < self.model.active);
-        self.model
-            .background_tabs
-            .tabs
-            .insert(background_index, old);
-        self.model.active = index;
+        self.model.background_tabs.put_back(old, index);
         if reveal {
             self.reveal_current();
         }
@@ -180,47 +126,31 @@ impl ViewerService {
         if index >= self.tab_count() {
             return;
         }
-        self.model.mru.retain(|&i| i != index);
-        for i in &mut self.model.mru {
-            if *i > index {
-                *i -= 1;
+        match self.model.background_tabs.close(index) {
+            super::background_tabs::Closed::OutOfRange => return,
+            super::background_tabs::Closed::Background => {}
+            super::background_tabs::Closed::LastOne => {
+                if self.model.tab.content.is_home() {
+                    return;
+                }
+                self.model.background_tabs.clear_mru();
+                self.suspend();
+                self.model.tab.root = None;
+                self.model.tab.nav = Default::default();
+                self.model.tab.content = super::tab_content::TabContent::Home;
+                self.model.tab.browser.selection = None;
+                self.activate();
             }
-        }
-        if index != self.model.active {
-            self.model
-                .background_tabs
-                .tabs
-                .remove(index - usize::from(index > self.model.active));
-            if index < self.model.active {
-                self.model.active -= 1;
+            super::background_tabs::Closed::SwitchTo(next) => {
+                self.swap_tab(*next);
+                self.reveal_current();
             }
-        } else if self.model.background_tabs.tabs.is_empty() {
-            if self.model.tab.content.is_home() {
-                return;
-            }
-            self.model.mru.clear();
-            self.suspend();
-            self.model.tab.root = None;
-            self.model.tab.nav = Default::default();
-            self.model.tab.content = super::tab_content::TabContent::Home;
-            self.model.tab.browser.selection = None;
-            self.activate();
-        } else {
-            let next_active = self
-                .model
-                .mru
-                .pop()
-                .filter(|&i| i < self.model.background_tabs.tabs.len());
-            self.model.active =
-                next_active.unwrap_or_else(|| if index > 0 { index - 1 } else { 0 });
-            let next = self.model.background_tabs.tabs.remove(self.model.active);
-            self.swap_tab(next);
-            self.reveal_current();
         }
         self.save();
     }
     pub(super) fn restore_image(&mut self) {
         let Some(path) = self
+            .model
             .tab
             .nav
             .history
@@ -229,11 +159,11 @@ impl ViewerService {
         else {
             return;
         };
-        let Some(contents) = self.tab.current() else {
+        let Some(contents) = self.model.tab.current() else {
             return;
         };
         if let Some(index) = contents.images.iter().position(|img| img.path == *path) {
-            self.tab.content = super::tab_content::TabContent::Image(ViewerState {
+            self.model.tab.content = super::tab_content::TabContent::Image(ViewerState {
                 viewing: true,
                 selected: Some(index),
                 ..Default::default()
@@ -241,7 +171,7 @@ impl ViewerService {
             return;
         }
         if contents.documents.iter().any(|item| item == path) {
-            self.tab.content = super::tab_content::TabContent::Document {
+            self.model.tab.content = super::tab_content::TabContent::Document {
                 path: path.clone(),
                 frames: 0,
                 viewer: ViewerState {
@@ -259,23 +189,24 @@ impl ViewerService {
         let Some(folder) = self.folder().cloned() else {
             return;
         };
-        if self.tab.nav.history.target(step) != Some(folder.as_path()) {
+        if self.model.tab.nav.history.target(step) != Some(folder.as_path()) {
             return;
         }
         if step == Step::Forward
-            && let Some(target_image) = self.tab.nav.history.target_image(step)
+            && let Some(target_image) = self.model.tab.nav.history.target_image(step)
             && !c.images.iter().any(|img| img.path == target_image)
             && !c.documents.iter().any(|item| item == target_image)
             && !c.media.iter().any(|item| item == target_image)
         {
-            self.tab.nav.history.skip(Step::Forward);
+            self.model.tab.nav.history.skip(Step::Forward);
             return;
         }
-        let selected = self.tab.content.viewer().and_then(|v| v.selected);
-        let was_document =
-            self.tab.content.document_path().is_some() || self.tab.content.media_path().is_some();
-        if !self.tab.content.is_viewing() {
+        let selected = self.model.tab.content.viewer().and_then(|v| v.selected);
+        let was_document = self.model.tab.content.document_path().is_some()
+            || self.model.tab.content.media_path().is_some();
+        if !self.model.tab.content.is_viewing() {
             let path = self
+                .model
                 .tab
                 .browser
                 .selection
@@ -287,15 +218,15 @@ impl ViewerService {
                 .remember(path, self.model.tab.nav.offset);
         }
         self.suspend();
-        self.tab.nav.step = Some(step);
-        self.tab.browser.selection = self.tab.nav.arrived(folder, &c);
-        self.tab.clear_open();
+        self.model.tab.nav.step = Some(step);
+        self.model.tab.browser.selection = self.model.tab.nav.arrived(folder, &c);
+        self.model.tab.clear_open();
         self.restore_image();
-        if !self.tab.content.is_viewing()
+        if !self.model.tab.content.is_viewing()
             && !was_document
             && let Some(i) = selected
         {
-            self.tab.browser.selection = c.image_item(i);
+            self.model.tab.browser.selection = c.image_item(i);
         }
         self.activate();
     }
@@ -304,7 +235,7 @@ impl ViewerService {
             return;
         };
         if let Some(folder) = c.folders.get(i) {
-            if self.tab.content.is_root_list() {
+            if self.model.tab.content.is_root_list() {
                 if background {
                     self.queue_own_root(folder.clone(), false);
                 } else {
@@ -313,7 +244,7 @@ impl ViewerService {
             } else if background {
                 self.queue_folder(folder.clone());
             } else {
-                self.tab.browser.selection = Some(i);
+                self.model.tab.browser.selection = Some(i);
                 self.go_to(folder.clone(), None);
             }
         } else if let Some(index) = c.document_index(i) {
@@ -332,7 +263,7 @@ impl ViewerService {
                 self.insert_beside(tab, false);
             } else {
                 self.suspend();
-                self.tab.show_document(path, true);
+                self.model.tab.show_document(path, true);
                 self.activate();
             }
             self.save();
@@ -352,7 +283,7 @@ impl ViewerService {
                 self.insert_beside(tab, false);
             } else {
                 self.suspend();
-                self.tab.show_media(path, true);
+                self.model.tab.show_media(path, true);
                 self.activate();
             }
             self.save();
@@ -361,7 +292,7 @@ impl ViewerService {
                 self.open_image_tab(c, index, true);
             } else {
                 self.suspend();
-                self.tab.view(index);
+                self.model.tab.view(index);
                 self.activate();
                 self.save();
             }
@@ -387,14 +318,17 @@ impl ViewerService {
         self.insert_beside(tab, !background);
     }
     pub(super) fn show_image_folder(&mut self) {
-        if !matches!(self.tab.content, super::tab_content::TabContent::Image(_)) {
+        if !matches!(
+            self.model.tab.content,
+            super::tab_content::TabContent::Image(_)
+        ) {
             return;
         }
-        let image = self.tab.image().cloned();
+        let image = self.model.tab.image().cloned();
         let contents = self.current_contents();
-        self.tab.clear_open();
+        self.model.tab.clear_open();
         if let (Some(contents), Some(image)) = (contents, image) {
-            self.tab.browser.selection = contents.index_of(&image);
+            self.model.tab.browser.selection = contents.index_of(&image);
         }
         self.activate();
         self.save();
@@ -416,18 +350,11 @@ impl ViewerService {
         foreground: bool,
         own_root: bool,
     ) {
-        self.background_tabs.sequence = self.background_tabs.sequence.next();
-        let id = crate::ids::OpenId::new(u64::MAX - self.background_tabs.sequence.get());
-        self.background_tabs
-            .queue
-            .push_back(super::background_tabs::PendingOpen {
-                id,
-                requested,
-                result: None,
-                foreground,
-                own_root,
-            });
-        self.effects.push(crate::effect::Effect::Visit {
+        let id = self
+            .model
+            .background_tabs
+            .enqueue(requested, foreground, own_root);
+        self.model.effects.push(crate::effect::Effect::Visit {
             id: crate::ids::VisitId::new(id.get()),
             destination,
         });
@@ -438,21 +365,14 @@ impl ViewerService {
         id: crate::ids::OpenId,
         result: Result<Visit, crate::error::ViewerError>,
     ) {
-        let Some(entry) = self.background_tabs.queue.iter_mut().find(|e| e.id == id) else {
+        if !self.model.background_tabs.complete_pending(id, result) {
             return;
-        };
-        entry.result = Some(result);
-        while self
-            .background_tabs
-            .queue
-            .front()
-            .is_some_and(|e| e.result.is_some())
-        {
-            let pending = self.background_tabs.queue.pop_front().unwrap();
+        }
+        while let Some(pending) = self.model.background_tabs.pop_ready() {
             let visit = match pending.result.unwrap() {
                 Ok(v) => v,
                 Err(e) => {
-                    self.error = Some(e);
+                    self.model.error = Some(e);
                     continue;
                 }
             };
@@ -480,7 +400,7 @@ impl ViewerService {
         }
     }
     pub(super) fn new_home_tab(&mut self) {
-        let mut tab = TabState {
+        let tab = TabState {
             content: super::tab_content::TabContent::Home,
             ..Default::default()
         };
@@ -489,14 +409,8 @@ impl ViewerService {
             self.save();
             return;
         }
-        let target = self.tab_count();
-        let prev = self.model.active;
-        self.model.mru.retain(|&i| i != prev);
-        self.model.mru.push(prev);
-        let old = self.swap_tab(std::mem::take(&mut tab));
-        let bg_index = self.model.active;
-        self.model.background_tabs.tabs.insert(bg_index, old);
-        self.model.active = target;
+        let old = self.swap_tab(tab);
+        self.model.background_tabs.append_active(old);
         self.save();
     }
     pub(super) fn insert_beside(&mut self, tab: TabState, foreground: bool) {
@@ -504,16 +418,7 @@ impl ViewerService {
             self.swap_tab(tab);
             return;
         }
-        let index = self.model.active + 1;
-        for i in &mut self.model.mru {
-            if *i >= index {
-                *i += 1;
-            }
-        }
-        self.model
-            .background_tabs
-            .tabs
-            .insert(self.model.active, tab);
+        let index = self.model.background_tabs.insert_beside(tab);
         if foreground {
             self.select_tab_with(index, false);
         } else {

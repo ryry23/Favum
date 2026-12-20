@@ -25,7 +25,7 @@ static MEDIA_VIEWER: ViewerState = ViewerState {
 
 impl ViewerService {
     pub fn state(&self) -> &ViewerState {
-        match &self.tab.content {
+        match &self.model.tab.content {
             TabContent::Image(v) | TabContent::Document { viewer: v, .. } => v,
             TabContent::Media { .. } => &MEDIA_VIEWER,
             TabContent::List | TabContent::Home | TabContent::Favorites | TabContent::Opened => {
@@ -34,85 +34,86 @@ impl ViewerService {
         }
     }
     pub(super) fn state_mut(&mut self) -> &mut ViewerState {
-        self.tab
+        self.model
+            .tab
             .content
             .viewer_mut()
             .expect("viewer state mut requires Image or Document tab content")
     }
     pub fn folder(&self) -> Option<&PathBuf> {
-        self.tab.folder()
+        self.model.tab.folder()
     }
     pub fn root(&self) -> Option<&PathBuf> {
-        self.tab.root.as_ref()
+        self.model.tab.root.as_ref()
     }
     pub fn favorites(&self) -> impl Iterator<Item = &PathBuf> {
-        self.library.favorites().iter()
+        self.model.library.favorites().iter()
     }
     pub fn opened(&self) -> impl Iterator<Item = &PathBuf> {
-        self.library.opened().iter()
+        self.model.library.opened().iter()
     }
     pub fn recent(&self) -> impl Iterator<Item = &PathBuf> {
-        self.library.recent().iter()
+        self.model.library.recent().iter()
     }
     pub fn tree_open(&self) -> Option<&PathBuf> {
-        self.nav.expanded_root(NavGroup::Opened)
+        self.model.nav.expanded_root(NavGroup::Opened)
     }
     pub fn group_open(&self, group: NavGroup) -> bool {
-        self.nav.group_open(group)
+        self.model.nav.group_open(group)
     }
     pub fn is_expanded(&self, group: NavGroup, origin: &Path, path: &Path) -> bool {
-        self.nav.is_expanded(group, origin, path)
+        self.model.nav.is_expanded(group, origin, path)
     }
     pub fn is_home(&self) -> bool {
-        self.tab.content.is_home()
+        self.model.tab.content.is_home()
     }
     pub fn favorites_list(&self) -> bool {
-        self.tab.content.is_favorites()
+        self.model.tab.content.is_favorites()
     }
     pub fn opened_list(&self) -> bool {
-        self.tab.content.is_opened()
+        self.model.tab.content.is_opened()
     }
     pub fn tree_pending(&self, path: &Path) -> bool {
-        self.tree.is_pending(path)
+        self.model.tree.is_pending(path)
     }
     pub fn tree_known(&self, path: &Path) -> bool {
-        self.contents(&path.to_path_buf()).is_some() || self.tree.contains(path)
+        self.contents(&path.to_path_buf()).is_some() || self.model.tree.contains(path)
     }
     pub fn display_mode(&self) -> DisplayMode {
-        self.display_mode
+        self.model.display_mode
     }
     pub fn thumbnail_edge(&self) -> u32 {
-        self.thumbnail_edge
+        self.model.thumbnail_edge
     }
     pub fn is_picking(&self) -> bool {
-        self.picking
+        self.model.picking
     }
     pub fn error(&self) -> Option<String> {
-        self.error.as_ref().map(ToString::to_string)
+        self.model.error.as_ref().map(ToString::to_string)
     }
     pub fn generation(&self) -> u64 {
-        self.loading.generation().get()
+        self.model.loading.generation().get()
     }
     pub fn contents(&self, folder: &PathBuf) -> Option<Arc<FolderContents>> {
-        self.tab.browser.contents.get(folder).cloned()
+        self.model.tab.browser.contents.get(folder).cloned()
     }
     pub fn current_contents(&self) -> Option<Arc<FolderContents>> {
-        if self.tab.content.is_favorites() {
+        if self.model.tab.content.is_favorites() {
             return Some(Arc::new(FolderContents {
-                folders: self.library.favorites().to_vec(),
+                folders: self.model.library.favorites().to_vec(),
                 ..Default::default()
             }));
         }
-        if self.tab.content.is_opened() {
+        if self.model.tab.content.is_opened() {
             return Some(Arc::new(FolderContents {
-                folders: self.library.opened().to_vec(),
+                folders: self.model.library.opened().to_vec(),
                 ..Default::default()
             }));
         }
         self.folder().and_then(|p| self.contents(p))
     }
     pub fn request(&self, path: PathBuf, width: u32, height: u32) -> ImageRequest {
-        self.loading.request(path, width, height)
+        self.model.loading.request(path, width, height)
     }
     pub fn request_frame(
         &self,
@@ -121,34 +122,35 @@ impl ViewerService {
         width: u32,
         height: u32,
     ) -> ImageRequest {
-        let mut request = self.loading.request(path, width, height);
+        let mut request = self.model.loading.request(path, width, height);
         request.frame = Some(frame);
         request
     }
     pub fn view_count(&self) -> usize {
-        match &self.tab.content {
+        match &self.model.tab.content {
             TabContent::Media { .. } => 0,
             TabContent::Document { frames, .. } => *frames,
             _ => self.current_contents().map(|c| c.images.len()).unwrap_or(0),
         }
     }
     pub fn document_path(&self) -> Option<&PathBuf> {
-        self.tab.content.document_path()
+        self.model.tab.content.document_path()
     }
     pub fn media_path(&self) -> Option<&PathBuf> {
-        self.tab.content.media_path()
+        self.model.tab.content.media_path()
     }
     pub fn media(&self) -> &MediaSnapshot {
-        self.media_state.snapshot()
+        self.model.media_state.snapshot()
     }
     pub fn viewing_media(&self) -> bool {
-        self.tab.content.media_path().is_some()
+        self.model.tab.content.media_path().is_some()
     }
     pub fn viewing_path(&self) -> Option<&PathBuf> {
-        self.tab
+        self.model
+            .tab
             .content
             .is_viewing()
-            .then(|| self.tab.image())
+            .then(|| self.model.tab.image())
             .flatten()
     }
     pub fn cover_image(&self, folder: &PathBuf) -> Option<PathBuf> {
@@ -157,16 +159,17 @@ impl ViewerService {
         {
             return Some(image.path.clone());
         }
-        self.tab.browser.covers.get(folder).cloned().flatten()
+        self.model.tab.browser.covers.get(folder).cloned().flatten()
     }
     pub fn tree_folders(&self, folder: &PathBuf) -> Vec<PathBuf> {
         if let Some(contents) = self.contents(folder) {
             return contents.folders.clone();
         }
-        if let Some(folders) = self.tree.branches.get(folder) {
+        if let Some(folders) = self.model.tree.branches.get(folder) {
             return folders.clone();
         }
-        self.tab
+        self.model
+            .tab
             .browser
             .branches
             .get(folder)
@@ -174,31 +177,32 @@ impl ViewerService {
             .unwrap_or_default()
     }
     pub fn restore_position(&self) -> (f32, bool) {
-        (self.tab.nav.offset, self.tab.nav.reveal)
+        (self.model.tab.nav.offset, self.model.tab.nav.reveal)
     }
     pub(super) fn showing_image(&self) -> bool {
-        matches!(self.tab.content, TabContent::Image(_))
+        matches!(self.model.tab.content, TabContent::Image(_))
     }
     pub fn can_navigate(&self, step: Step) -> bool {
-        if self.picking {
+        if self.model.picking {
             return false;
         }
-        if step == Step::Back && self.tab.home_back && self.tab.content.is_root_list() {
+        if step == Step::Back && self.model.tab.home_back && self.model.tab.content.is_root_list() {
             return true;
         }
         if step == Step::Up && self.showing_image() && self.folder().is_some() {
             return true;
         }
-        self.tab
+        self.model
+            .tab
             .root
             .as_ref()
-            .and_then(|r| self.tab.nav.target(r, step))
+            .and_then(|r| self.model.tab.nav.target(r, step))
             .is_some()
     }
     pub fn active_index(&self) -> usize {
-        self.active
+        self.model.background_tabs.active()
     }
     pub fn list_selection(&self) -> Option<usize> {
-        self.tab.browser.selection
+        self.model.tab.browser.selection
     }
 }

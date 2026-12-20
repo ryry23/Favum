@@ -84,7 +84,7 @@ impl ViewerService {
     // Reuse the validated folder visitor. Scan each distinct directory once,
     // with just one outstanding request even for many saved tabs.
     pub(super) fn restore_next(&mut self, result: Result<Visit, crate::error::ViewerError>) {
-        let Some(mut state) = self.restoring.take() else {
+        let Some(mut state) = self.model.restoring.take() else {
             return;
         };
         if state.root.is_none() {
@@ -121,9 +121,9 @@ impl ViewerService {
         }
         let _root = state.root.as_ref().unwrap().clone();
         if let Some((scan_root, path)) = state.pending.pop() {
-            self.restoring = Some(state);
-            let id = self.visit_id;
-            self.effects.push(crate::effect::Effect::Visit {
+            self.model.restoring = Some(state);
+            let id = self.model.visit_id;
+            self.model.effects.push(crate::effect::Effect::Visit {
                 id,
                 destination: Destination::Folder(scan_root, path),
             });
@@ -205,7 +205,7 @@ impl ViewerService {
             }
             tabs.push(tab);
         }
-        self.tab = if tabs.is_empty() {
+        self.model.tab = if tabs.is_empty() {
             TabState {
                 content: super::tab_content::TabContent::Home,
                 ..Default::default()
@@ -213,12 +213,11 @@ impl ViewerService {
         } else {
             tabs.remove(active)
         };
-        self.tab.browser.contents = state.contents;
+        self.model.tab.browser.contents = state.contents;
         self.model
             .nav
             .retain_known(self.model.library.favorites(), self.model.library.opened());
-        self.background_tabs.tabs = tabs;
-        self.active = active;
+        self.model.background_tabs.replace_restored(tabs, active);
         self.activate();
     }
 }

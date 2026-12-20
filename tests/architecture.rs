@@ -494,3 +494,23 @@ fn detector_catches_grouped_use_super_chains_and_direct_paths() {
         );
     }
 }
+
+#[test]
+fn viewer_service_does_not_implement_deref() {
+    let manifest_dir = Path::new(env!("CARGO_MANIFEST_DIR"));
+    let app_src = manifest_dir
+        .join("crates")
+        .join("pixhive-application")
+        .join("src");
+    for path in sources(&app_src) {
+        let source = std::fs::read_to_string(&path).unwrap();
+        let clean = strip_comments_and_literals(&source);
+        let compact: String = clean.chars().filter(|c| !c.is_whitespace()).collect();
+        assert!(
+            !compact.contains("DerefMutforViewerService")
+                && !compact.contains("DerefforViewerService"),
+            "{} must not implement Deref or DerefMut for ViewerService",
+            path.display()
+        );
+    }
+}

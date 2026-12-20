@@ -15,22 +15,24 @@ impl ViewerService {
         if self
             .contents(&folder)
             .is_some_and(|contents| !contents.images.is_empty())
-            || self.tab.browser.covers.contains_key(&folder)
-            || self.tab.browser.pending.contains(&folder)
-            || self.tab.browser.pending.len() >= 4
-            || !self.tree.pending.is_empty()
+            || self.model.tab.browser.covers.contains_key(&folder)
+            || self.model.tab.browser.pending.contains(&folder)
+            || self.model.tab.browser.pending.len() >= 4
+            || !self.model.tree.pending.is_empty()
         {
             return;
         }
         let origin = self
+            .model
             .library
             .favorites()
             .iter()
-            .chain(self.library.opened().iter())
+            .chain(self.model.library.opened().iter())
             .find(|favorite| *favorite == &folder)
             .cloned()
             .or_else(|| {
-                self.tab
+                self.model
+                    .tab
                     .root
                     .as_ref()
                     .filter(|root| contains(root, &folder))
@@ -39,9 +41,9 @@ impl ViewerService {
         let Some(origin) = origin else {
             return;
         };
-        if self.tab.browser.pending.insert(folder.clone()) {
-            let epoch = self.tab.browser.epoch;
-            self.effects.push(Effect::ScanCover {
+        if self.model.tab.browser.pending.insert(folder.clone()) {
+            let epoch = self.model.tab.browser.epoch;
+            self.model.effects.push(Effect::ScanCover {
                 epoch,
                 scope: origin,
                 path: folder,
@@ -53,10 +55,10 @@ impl ViewerService {
         let Some(folder) = self.folder().cloned() else {
             return;
         };
-        if self.tab.browser.pending.insert(folder.clone()) {
-            let scope = self.tab.root.clone().unwrap_or_default();
-            let epoch = self.tab.browser.epoch;
-            self.effects.push(Effect::ScanFolder {
+        if self.model.tab.browser.pending.insert(folder.clone()) {
+            let scope = self.model.tab.root.clone().unwrap_or_default();
+            let epoch = self.model.tab.browser.epoch;
+            self.model.effects.push(Effect::ScanFolder {
                 epoch,
                 scope,
                 path: folder,
@@ -72,8 +74,9 @@ impl ViewerService {
     ) {
         let (display, prefetch): (Vec<_>, Vec<_>) =
             missing.into_iter().partition(|r| current.contains(r));
-        self.loading.replace(wanted);
+        self.model.loading.replace(wanted);
         if self
+            .model
             .posted
             .as_ref()
             .is_some_and(|(sent_display, sent_prefetch)| {
@@ -82,39 +85,41 @@ impl ViewerService {
         {
             return;
         }
-        self.posted = Some((display.clone(), prefetch.clone()));
-        self.effects
+        self.model.posted = Some((display.clone(), prefetch.clone()));
+        self.model
+            .effects
             .push(Effect::ReplaceImages { display, prefetch });
         self.flush_effects();
     }
     pub fn save(&mut self) {
-        if self.restoring.is_some() {
+        if self.model.restoring.is_some() {
             return;
         }
-        self.error = self
+        self.model.error = self
             .store
             .save(&AppSettings {
                 tabs: Some(self.snapshot()),
-                active: self.active,
-                favorites: self.library.favorites().to_vec(),
-                opened: self.library.opened().to_vec(),
-                recent: self.library.recent().to_vec(),
-                root: self.tab.root.clone(),
+                active: self.model.background_tabs.active(),
+                favorites: self.model.library.favorites().to_vec(),
+                opened: self.model.library.opened().to_vec(),
+                recent: self.model.library.recent().to_vec(),
+                root: self.model.tab.root.clone(),
                 folder: self.folder().cloned(),
-                display_mode: self.display_mode,
-                thumbnail_edge: self.thumbnail_edge,
-                nav: self.nav.clone(),
-                volume: self.media_state.volume(),
+                display_mode: self.model.display_mode,
+                thumbnail_edge: self.model.thumbnail_edge,
+                nav: self.model.nav.clone(),
+                volume: self.model.media_state.volume(),
             })
             .err();
     }
     pub fn remember_offset(&mut self, offset: f32) {
-        self.tab.nav.offset = offset;
+        self.model.tab.nav.offset = offset;
     }
     pub(super) fn move_selection(&mut self, delta: isize, count: usize) {
         if count > 0 {
-            self.tab.browser.selection = Some(
-                self.tab
+            self.model.tab.browser.selection = Some(
+                self.model
+                    .tab
                     .browser
                     .selection
                     .unwrap_or(0)
@@ -136,27 +141,33 @@ impl ViewerService {
                 self.queue_own_root(path, false)
             }
             ViewerCommand::Navigate(step) if self.can_navigate(step) => {
-                if step == Step::Back && self.tab.home_back && self.tab.content.is_root_list() {
+                if step == Step::Back
+                    && self.model.tab.home_back
+                    && self.model.tab.content.is_root_list()
+                {
                     self.suspend();
-                    self.tab.home_back = false;
-                    self.tab.content = super::tab_content::TabContent::Home;
-                    self.tab.browser.selection = None;
+                    self.model.tab.home_back = false;
+                    self.model.tab.content = super::tab_content::TabContent::Home;
+                    self.model.tab.browser.selection = None;
                     self.activate();
                     self.save();
                 } else if step == Step::Up && self.showing_image() {
                     self.show_image_folder();
                 } else if let Some(path) = self
+                    .model
                     .tab
                     .root
                     .as_ref()
-                    .and_then(|r| self.tab.nav.target(r, step))
+                    .and_then(|r| self.model.tab.nav.target(r, step))
                 {
                     self.go_to(path.to_owned(), Some(step));
                 }
             }
             ViewerCommand::OpenInExplorer(path) if self.can_explore(&path) => {
-                let scope = self.tab.root.clone().unwrap_or_default();
-                self.effects.push(Effect::OpenInExplorer { scope, path });
+                let scope = self.model.tab.root.clone().unwrap_or_default();
+                self.model
+                    .effects
+                    .push(Effect::OpenInExplorer { scope, path });
             }
             ViewerCommand::AddFavorite(path)
                 if self.root().is_some_and(|root| contains(root, &path)) =>
@@ -166,29 +177,32 @@ impl ViewerService {
             ViewerCommand::RemoveFavorite(path) => self.remove_favorite(path),
             ViewerCommand::RemoveOpened(path) => self.remove_opened(path),
             ViewerCommand::CollapseTree(group) => {
-                self.nav.collapse_root(group);
+                self.model.nav.collapse_root(group);
                 self.save();
             }
             ViewerCommand::ToggleGroup(group) => {
-                self.nav.toggle_group(group);
+                self.model.nav.toggle_group(group);
                 self.save();
             }
             ViewerCommand::OpenFavoritesIndex => self.open_favorites_index(),
             ViewerCommand::OpenOpenedIndex => self.open_opened_index(),
             ViewerCommand::ToggleFavorite(path)
                 if self
+                    .model
                     .library
                     .favorites()
                     .iter()
                     .any(|favorite| favorite == &path)
                     || self.root().is_some_and(|root| contains(root, &path))
                     || self
+                        .model
                         .library
                         .opened()
                         .iter()
                         .any(|opened| contains(opened, &path)) =>
             {
                 if self
+                    .model
                     .library
                     .favorites()
                     .iter()
@@ -214,8 +228,8 @@ impl ViewerService {
             ViewerCommand::CloseTab(i) => self.close_tab(i),
             ViewerCommand::NewHomeTab => self.new_home_tab(),
             ViewerCommand::PickFolder => {
-                self.picking = true;
-                self.effects.push(Effect::PickFolder);
+                self.model.picking = true;
+                self.model.effects.push(Effect::PickFolder);
             }
             ViewerCommand::BackgroundFolder(path) => self.queue_folder(path),
             ViewerCommand::BackgroundItem(i) if !self.state().viewing => self.open_item(i, true),
@@ -237,47 +251,52 @@ impl ViewerService {
                     Direction::Previous
                 };
                 let count = self.view_count();
-                let mode = self.display_mode;
-                if let Some(viewer) = self.tab.content.viewer_mut() {
+                let mode = self.model.display_mode;
+                if let Some(viewer) = self.model.tab.content.viewer_mut() {
                     viewer.navigate(mode, count, direction);
                 }
-                self.tab.record_image();
+                self.model.tab.record_image();
             }
             ViewerCommand::Seek(index) if self.state().viewing && !self.viewing_media() => {
                 let count = self.view_count();
-                let mode = self.display_mode;
+                let mode = self.model.display_mode;
                 if self.state_mut().seek(mode, count, index) {
-                    self.tab.record_image();
+                    self.model.tab.record_image();
                 }
             }
             ViewerCommand::StepMedia(direction) if self.viewing_media() => {
-                let playing = self.media_state.snapshot().playing || self.media_state.autoplay();
+                let playing =
+                    self.model.media_state.snapshot().playing || self.model.media_state.autoplay();
                 self.step_media(direction, playing);
             }
             ViewerCommand::ToggleMute if self.viewing_media() => {
-                if let Some(next) = self.media_state.toggle_mute() {
-                    self.effects
+                if let Some(next) = self.model.media_state.toggle_mute() {
+                    self.model
+                        .effects
                         .push(Effect::Media(MediaEffect::SetVolume(next)));
                     self.save();
                 }
             }
             ViewerCommand::TogglePlayback if self.viewing_media() => {
-                if !self.media_state.snapshot().ready {
-                    self.media_state.toggle_autoplay();
+                if !self.model.media_state.snapshot().ready {
+                    self.model.media_state.toggle_autoplay();
                     return;
                 }
-                if self.media_state.snapshot().playing {
-                    self.effects.push(Effect::Media(MediaEffect::Pause));
-                    self.media_state.set_playing(false);
+                if self.model.media_state.snapshot().playing {
+                    self.model.effects.push(Effect::Media(MediaEffect::Pause));
+                    self.model.media_state.set_playing(false);
                 } else {
-                    self.effects.push(Effect::Media(MediaEffect::Play));
-                    self.media_state.set_playing(true);
+                    self.model.effects.push(Effect::Media(MediaEffect::Play));
+                    self.model.media_state.set_playing(true);
                 }
             }
             ViewerCommand::SeekMedia(ratio) if self.viewing_media() => {
-                let seconds = ratio.clamp(0., 1.) * self.media_state.snapshot().duration.max(0.);
-                self.effects.push(Effect::Media(MediaEffect::Seek(seconds)));
-                self.media_state.set_position(seconds);
+                let seconds =
+                    ratio.clamp(0., 1.) * self.model.media_state.snapshot().duration.max(0.);
+                self.model
+                    .effects
+                    .push(Effect::Media(MediaEffect::Seek(seconds)));
+                self.model.media_state.set_position(seconds);
             }
             ViewerCommand::SetVolume(next) if self.viewing_media() => {
                 self.change_volume(next);
@@ -288,19 +307,19 @@ impl ViewerService {
             }
             ViewerCommand::RefreshFolder => self.refresh_folder(),
             ViewerCommand::SetDisplayMode(mode) if !self.viewing_media() => {
-                self.display_mode = mode;
+                self.model.display_mode = mode;
                 self.save();
             }
             ViewerCommand::SetThumbnailEdge(edge) => {
                 let edge = thumbnail_edge(edge);
-                if edge != self.thumbnail_edge {
-                    let factor = thumbnail_pitch(edge) / thumbnail_pitch(self.thumbnail_edge);
-                    self.thumbnail_edge = edge;
-                    self.tab.nav.scale_offsets(factor);
-                    for tab in &mut self.background_tabs.tabs {
+                if edge != self.model.thumbnail_edge {
+                    let factor = thumbnail_pitch(edge) / thumbnail_pitch(self.model.thumbnail_edge);
+                    self.model.thumbnail_edge = edge;
+                    self.model.tab.nav.scale_offsets(factor);
+                    for tab in self.model.background_tabs.iter_background_mut() {
                         tab.nav.scale_offsets(factor);
                     }
-                    if let Some(restoring) = &mut self.restoring {
+                    if let Some(restoring) = &mut self.model.restoring {
                         restoring.scale_offsets(factor);
                     }
                     self.save();

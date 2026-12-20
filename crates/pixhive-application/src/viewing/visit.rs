@@ -13,21 +13,22 @@ use std::path::PathBuf;
 impl ViewerService {
     pub(super) fn start(&mut self, destination: Destination, step: Option<Step>) {
         if !matches!(destination, Destination::Restore(..)) {
-            self.restoring = None;
+            self.model.restoring = None;
         }
-        self.visit_id = self.visit_id.next();
-        self.tab.nav.pending = Some(destination.clone());
-        self.tab.nav.step = step;
-        let id = self.visit_id;
-        self.effects
+        self.model.visit_id = self.model.visit_id.next();
+        self.model.tab.nav.pending = Some(destination.clone());
+        self.model.tab.nav.step = step;
+        let id = self.model.visit_id;
+        self.model
+            .effects
             .push(crate::effect::Effect::Visit { id, destination });
         self.flush_effects();
     }
     pub(super) fn go_to(&mut self, path: PathBuf, step: Option<Step>) {
-        let Some(root) = self.tab.root.clone() else {
+        let Some(root) = self.model.tab.root.clone() else {
             return;
         };
-        if self.picking || !contains(&root, &path) {
+        if self.model.picking || !contains(&root, &path) {
             return;
         }
         if self.folder() == Some(&path) && matches!(step, Some(Step::Back | Step::Forward)) {
@@ -40,10 +41,10 @@ impl ViewerService {
             } else {
                 // Explicitly selecting the folder is a new visit, not Back.
                 self.suspend();
-                self.tab.nav.history.commit(path, None);
-                self.tab.nav.offset = 0.;
-                self.tab.clear_open();
-                self.tab.browser.selection = None;
+                self.model.tab.nav.history.commit(path, None);
+                self.model.tab.nav.offset = 0.;
+                self.model.tab.clear_open();
+                self.model.tab.browser.selection = None;
                 self.activate();
             }
             return;
@@ -54,19 +55,19 @@ impl ViewerService {
         self.start(Destination::Folder(root, path), step);
     }
     pub(super) fn finish_visit(&mut self, result: Result<Visit, crate::error::ViewerError>) {
-        let Some(destination) = self.tab.nav.pending.take() else {
+        let Some(destination) = self.model.tab.nav.pending.take() else {
             return;
         };
         let visit = match result {
             Ok(v) => v,
             Err(e) => {
-                self.error = Some(e);
-                match self.tab.nav.step.take() {
+                self.model.error = Some(e);
+                match self.model.tab.nav.step.take() {
                     Some(step @ (Step::Back | Step::Forward)) => {
-                        self.tab.nav.history.skip(step);
+                        self.model.tab.nav.history.skip(step);
                         self.execute(ViewerCommand::Navigate(step));
                     }
-                    Some(Step::Up) => self.tab.nav.up_failed = true,
+                    Some(Step::Up) => self.model.tab.nav.up_failed = true,
                     None => {}
                 }
                 return;
@@ -83,33 +84,33 @@ impl ViewerService {
         if let Destination::Folder(expected, path) = &destination
             && (expected != &root
                 || path != &folder
-                || (self.tab.nav.step.is_none() && self.folder() == Some(&folder)))
+                || (self.model.tab.nav.step.is_none() && self.folder() == Some(&folder)))
         {
             return;
         }
         let record = match &destination {
             Destination::Root(_) => true,
-            Destination::Folder(..) => self.tab.nav.step.is_none(),
+            Destination::Folder(..) => self.model.tab.nav.step.is_none(),
             Destination::Restore(..) => false,
         };
         if matches!(destination, Destination::Folder(..)) {
-            let selected = self.tab.browser.selection.and_then(|i| {
+            let selected = self.model.tab.browser.selection.and_then(|i| {
                 self.current_contents()?
                     .path_at(i)
                     .map(std::path::Path::to_path_buf)
             });
-            let nav = &mut self.tab.nav;
+            let nav = &mut self.model.tab.nav;
             nav.history.remember(selected, nav.offset);
         } else if let Destination::Root(requested) = &destination {
             self.align_opened(requested, &root);
-            self.tab.reset_root(root);
+            self.model.tab.reset_root(root);
         } else {
-            self.tab.reset_root(root);
+            self.model.tab.reset_root(root);
         }
         if record {
             self.remember_recent(folder.clone());
         }
-        self.tab.arrive(folder, contents);
+        self.model.tab.arrive(folder, contents);
         if self.folder() != self.root() {
             self.reveal_current();
         }
@@ -118,45 +119,52 @@ impl ViewerService {
         self.save();
     }
     pub(super) fn suspend(&mut self) {
-        let tab = &mut self.tab;
+        let tab = &mut self.model.tab;
         tab.nav.pending = None;
         tab.nav.step = None;
         tab.nav.reveal = false;
         tab.browser.pending.clear();
-        if let Some(viewer) = self.tab.content.viewer_mut() {
+        if let Some(viewer) = self.model.tab.content.viewer_mut() {
             viewer.metadata_pending = false;
         }
-        self.visit_id = self.visit_id.next();
+        self.model.visit_id = self.model.visit_id.next();
     }
     // One backend serves the active tab. Never reuse generations across tabs.
     pub(super) fn activate(&mut self) {
-        self.loading.invalidate();
-        let generation = self.loading.generation();
-        self.tab.browser.epoch = Epoch::following(generation);
-        self.tab.browser.pending.clear();
-        let scope = self.tab.root.clone().unwrap_or_default();
-        self.effects
+        self.model.loading.invalidate();
+        let generation = self.model.loading.generation();
+        self.model.tab.browser.epoch = Epoch::following(generation);
+        self.model.tab.browser.pending.clear();
+        let scope = self.model.tab.root.clone().unwrap_or_default();
+        self.model
+            .effects
             .push(crate::effect::Effect::Activate { generation, scope });
-        self.media_state.reset();
+        self.model.media_state.reset();
         self.flush_effects();
         if matches!(
-            self.tab.content,
+            self.model.tab.content,
             super::tab_content::TabContent::Document { frames: 0, .. }
-        ) && let Some(viewer) = self.tab.content.viewer_mut()
+        ) && let Some(viewer) = self.model.tab.content.viewer_mut()
         {
             viewer.metadata_pending = false;
         }
     }
     pub fn ensure_folder(&mut self, folder: PathBuf) {
-        if !self.tab.root.as_ref().is_some_and(|r| contains(r, &folder)) {
+        if !self
+            .model
+            .tab
+            .root
+            .as_ref()
+            .is_some_and(|r| contains(r, &folder))
+        {
             return;
         }
-        if !self.tab.browser.contents.contains_key(&folder)
-            && self.tab.browser.pending.insert(folder.clone())
+        if !self.model.tab.browser.contents.contains_key(&folder)
+            && self.model.tab.browser.pending.insert(folder.clone())
         {
-            let scope = self.tab.root.clone().unwrap_or_default();
-            let epoch = self.tab.browser.epoch;
-            self.effects.push(crate::effect::Effect::ScanFolder {
+            let scope = self.model.tab.root.clone().unwrap_or_default();
+            let epoch = self.model.tab.browser.epoch;
+            self.model.effects.push(crate::effect::Effect::ScanFolder {
                 epoch,
                 scope,
                 path: folder,
@@ -170,7 +178,8 @@ impl ViewerService {
             .origin_in(crate::settings::NavGroup::Favorites, &folder)
             .or_else(|| self.origin_in(crate::settings::NavGroup::Opened, &folder))
             .or_else(|| {
-                self.tab
+                self.model
+                    .tab
                     .root
                     .as_ref()
                     .filter(|root| contains(root, &folder))
@@ -179,15 +188,15 @@ impl ViewerService {
         let Some(origin) = origin else {
             return;
         };
-        if self.tab.browser.contents.contains_key(&folder)
-            || self.tree.contains(&folder)
-            || self.tab.browser.branches.contains_key(&folder)
+        if self.model.tab.browser.contents.contains_key(&folder)
+            || self.model.tree.contains(&folder)
+            || self.model.tab.browser.branches.contains_key(&folder)
         {
             return;
         }
-        if self.tree.pending.insert(folder.clone()) {
-            let epoch = self.tab.browser.epoch;
-            self.effects.push(crate::effect::Effect::ScanTree {
+        if self.model.tree.pending.insert(folder.clone()) {
+            let epoch = self.model.tab.browser.epoch;
+            self.model.effects.push(crate::effect::Effect::ScanTree {
                 epoch,
                 scope: origin,
                 path: folder,
@@ -197,8 +206,8 @@ impl ViewerService {
     }
     pub(super) fn adopt(&mut self, event: BackgroundEvent) {
         match event {
-            BackgroundEvent::Visited { id, result } if id == self.visit_id => {
-                if self.restoring.is_some() {
+            BackgroundEvent::Visited { id, result } if id == self.model.visit_id => {
+                if self.model.restoring.is_some() {
                     self.restore_next(result)
                 } else {
                     self.finish_visit(result)
@@ -208,17 +217,20 @@ impl ViewerService {
                 self.background_visit(crate::ids::OpenId::new(id.get()), result)
             }
             BackgroundEvent::Cover { epoch, path, image } => {
-                self.tab.browser.accept_cover(epoch, path, image);
+                self.model.tab.browser.accept_cover(epoch, path, image);
             }
             BackgroundEvent::Tree {
                 epoch,
                 path,
                 folders,
             } => {
-                self.tree.pending.remove(&path);
-                if epoch == self.tab.browser.epoch {
-                    self.tree.branches.insert(path.clone(), folders.clone());
-                    self.tab.browser.accept_branch(epoch, path, folders);
+                self.model.tree.pending.remove(&path);
+                if epoch == self.model.tab.browser.epoch {
+                    self.model
+                        .tree
+                        .branches
+                        .insert(path.clone(), folders.clone());
+                    self.model.tab.browser.accept_branch(epoch, path, folders);
                 }
             }
             BackgroundEvent::Folder {
@@ -229,14 +241,14 @@ impl ViewerService {
                 let current = self.folder() == Some(&path);
                 let selected = current
                     .then(|| {
-                        self.tab.browser.selection.and_then(|i| {
+                        self.model.tab.browser.selection.and_then(|i| {
                             self.current_contents()?.path_at(i).map(|p| p.to_path_buf())
                         })
                     })
                     .flatten();
                 let viewing = current && self.state().viewing;
-                let image = viewing.then(|| self.tab.image().cloned()).flatten();
-                self.tab.browser.accept(epoch, path, contents);
+                let image = viewing.then(|| self.model.tab.image().cloned()).flatten();
+                self.model.tab.browser.accept(epoch, path, contents);
                 if current {
                     self.retarget(selected, image, viewing);
                 }
@@ -246,38 +258,38 @@ impl ViewerService {
                 path,
                 result,
             } if self.state().viewing
-                && generation == self.loading.generation()
-                && self.tab.content.document_path() == Some(&path) =>
+                && generation == self.model.loading.generation()
+                && self.model.tab.content.document_path() == Some(&path) =>
             {
-                if let Some(viewer) = self.tab.content.viewer_mut() {
+                if let Some(viewer) = self.model.tab.content.viewer_mut() {
                     viewer.metadata_pending = false;
                 }
                 match result {
                     Ok(metadata) => {
                         let count = metadata.len();
                         if let super::tab_content::TabContent::Document { frames, .. } =
-                            &mut self.tab.content
+                            &mut self.model.tab.content
                         {
                             *frames = count;
                         }
-                        if self.display_mode.is_spread() {
+                        if self.model.display_mode.is_spread() {
                             self.state_mut().units =
                                 Some(display_units(DisplayMode::ToLeft, &metadata));
                         }
                         self.state_mut().metadata = metadata;
                         if count == 0 {
-                            self.error = Some(crate::error::ViewerError::NoImages);
+                            self.model.error = Some(crate::error::ViewerError::NoImages);
                         }
                     }
-                    Err(error) => self.error = Some(error),
+                    Err(error) => self.model.error = Some(error),
                 }
             }
             BackgroundEvent::Metadata { generation, images }
-                if self.state().viewing && generation == self.loading.generation() =>
+                if self.state().viewing && generation == self.model.loading.generation() =>
             {
                 self.state_mut().units = Some(display_units(DisplayMode::ToLeft, &images));
                 self.state_mut().metadata = images;
-                if let Some(viewer) = self.tab.content.viewer_mut() {
+                if let Some(viewer) = self.model.tab.content.viewer_mut() {
                     viewer.metadata_pending = false;
                 }
             }
@@ -293,23 +305,23 @@ impl ViewerService {
                 return;
             };
             if let Some(index) = contents.images.iter().position(|img| img.path == path) {
-                if let Some(viewer) = self.tab.content.viewer_mut() {
+                if let Some(viewer) = self.model.tab.content.viewer_mut() {
                     viewer.selected = Some(index);
                 }
-                self.tab.browser.selection = contents.image_item(index);
+                self.model.tab.browser.selection = contents.image_item(index);
             } else if contents.media.iter().any(|item| item == &path) {
-                self.tab.browser.selection = contents.index_of(&path);
+                self.model.tab.browser.selection = contents.index_of(&path);
             } else if let Some(index) = contents.index_of(&path) {
-                self.tab.browser.selection = Some(index);
+                self.model.tab.browser.selection = Some(index);
             } else {
-                self.tab.clear_open();
-                self.tab.browser.selection = None;
-                self.tab.nav.history.clear_image();
+                self.model.tab.clear_open();
+                self.model.tab.browser.selection = None;
+                self.model.tab.nav.history.clear_image();
             }
             return;
         }
         if let Some(path) = selected {
-            self.tab.browser.selection = contents.index_of(&path);
+            self.model.tab.browser.selection = contents.index_of(&path);
         }
     }
     pub(super) fn settle(&mut self) {
@@ -317,57 +329,60 @@ impl ViewerService {
             self.ensure_folder(folder);
         }
         if self.viewing_media()
-            && let Some(path) = self.tab.content.media_path().cloned()
+            && let Some(path) = self.model.tab.content.media_path().cloned()
         {
-            let generation = self.loading.generation();
-            if self.media_state.needs_open(generation.get(), &path) {
-                self.effects.push(crate::effect::Effect::Media(
+            let generation = self.model.loading.generation();
+            if self.model.media_state.needs_open(generation.get(), &path) {
+                self.model.effects.push(crate::effect::Effect::Media(
                     crate::effect::MediaEffect::Open {
                         generation,
                         path: path.clone(),
                     },
                 ));
                 self.flush_effects();
-                self.media_state.mark_opened(generation.get(), path);
+                self.model.media_state.mark_opened(generation.get(), path);
             }
         }
         if let super::tab_content::TabContent::Document {
             path,
             frames: 0,
             viewer,
-        } = &self.tab.content
+        } = &self.model.tab.content
             && !viewer.metadata_pending
         {
             let path = path.clone();
             self.state_mut().metadata_pending = true;
-            let generation = self.loading.generation();
-            let scope = self.tab.root.clone().unwrap_or_default();
-            self.effects.push(crate::effect::Effect::ReadFrames {
+            let generation = self.model.loading.generation();
+            let scope = self.model.tab.root.clone().unwrap_or_default();
+            self.model.effects.push(crate::effect::Effect::ReadFrames {
                 generation,
                 scope,
                 path,
             });
             self.flush_effects();
         } else if matches!(
-            self.tab.content,
+            self.model.tab.content,
             super::tab_content::TabContent::Document { .. }
-        ) && self.display_mode.is_spread()
+        ) && self.model.display_mode.is_spread()
             && self.state().units.is_none()
             && !self.state().metadata.is_empty()
         {
             let metadata = self.state().metadata.clone();
             self.state_mut().units = Some(display_units(DisplayMode::ToLeft, &metadata));
         }
-        if matches!(self.tab.content, super::tab_content::TabContent::Image(_))
-            && self.display_mode.is_spread()
+        if matches!(
+            self.model.tab.content,
+            super::tab_content::TabContent::Image(_)
+        ) && self.model.display_mode.is_spread()
             && self.state_mut().units.is_none()
             && !self.state_mut().metadata_pending
             && let Some(contents) = self.current_contents().filter(|c| !c.images.is_empty())
         {
             self.state_mut().metadata_pending = true;
-            let generation = self.loading.generation();
+            let generation = self.model.loading.generation();
             let images = contents.images.clone();
-            self.effects
+            self.model
+                .effects
                 .push(crate::effect::Effect::ReadMetadata { generation, images });
             self.flush_effects();
         }

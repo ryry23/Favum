@@ -110,4 +110,22 @@ impl BrowserState {
             self.branches.insert(folder, folders);
         }
     }
+    /// Share scanned tree nodes with `self`, retaining `keep` inside `old` if present.
+    pub fn hand_over(&mut self, old: &mut BrowserState, keep: Option<&std::path::Path>) {
+        fn transfer<V: Clone>(
+            src: &mut HashMap<PathBuf, V>,
+            dst: &mut HashMap<PathBuf, V>,
+            keep: Option<&std::path::Path>,
+        ) {
+            for (path, value) in std::mem::take(src) {
+                if keep == Some(path.as_path()) {
+                    src.insert(path.clone(), value.clone());
+                }
+                dst.entry(path).or_insert(value);
+            }
+        }
+        transfer(&mut old.contents, &mut self.contents, keep);
+        transfer(&mut old.covers, &mut self.covers, keep);
+        transfer(&mut old.branches, &mut self.branches, keep);
+    }
 }

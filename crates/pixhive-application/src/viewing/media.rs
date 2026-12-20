@@ -134,8 +134,8 @@ impl MediaState {
 
 impl ViewerService {
     pub(super) fn media_neighbor(&self, direction: Direction) -> Option<&PathBuf> {
-        let media = &self.tab.current()?.media;
-        let path = self.tab.content.media_path()?;
+        let media = &self.model.tab.current()?.media;
+        let path = self.model.tab.content.media_path()?;
         let index = media.iter().position(|p| p == path)?;
         media.get(match direction {
             Direction::Previous => index.checked_sub(1)?,
@@ -150,19 +150,20 @@ impl ViewerService {
             return false;
         };
         self.suspend();
-        self.tab.browser.selection = self.tab.current().and_then(|c| c.index_of(&path));
-        self.tab.show_media(path, false);
+        self.model.tab.browser.selection = self.model.tab.current().and_then(|c| c.index_of(&path));
+        self.model.tab.show_media(path, false);
         self.activate();
-        self.error = None;
-        self.media_state.set_autoplay(autoplay);
+        self.model.error = None;
+        self.model.media_state.set_autoplay(autoplay);
         self.save();
         true
     }
     pub(super) fn change_volume(&mut self, next: f32) {
-        let Some(next) = self.media_state.set_volume(next) else {
+        let Some(next) = self.model.media_state.set_volume(next) else {
             return;
         };
-        self.effects
+        self.model
+            .effects
             .push(Effect::Media(MediaEffect::SetVolume(next)));
         self.save();
     }
@@ -170,20 +171,20 @@ impl ViewerService {
         if !self.viewing_media() {
             return;
         }
-        if snapshot.generation != self.loading.generation()
-            || self.tab.content.media_path() != Some(&snapshot.path)
+        if snapshot.generation != self.model.loading.generation()
+            || self.model.tab.content.media_path() != Some(&snapshot.path)
         {
             return;
         }
-        match self.media_state.accept(snapshot) {
+        match self.model.media_state.accept(snapshot) {
             Accepted::Error(error) => {
-                self.error = Some(error);
+                self.model.error = Some(error);
             }
             Accepted::Ended => {
                 self.step_media(Direction::Next, true);
             }
             Accepted::Ready => {
-                self.effects.push(Effect::Media(MediaEffect::Play));
+                self.model.effects.push(Effect::Media(MediaEffect::Play));
             }
             Accepted::None => {}
         }
