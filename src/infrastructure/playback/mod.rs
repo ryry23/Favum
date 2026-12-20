@@ -374,9 +374,9 @@ mod engine {
                 MediaFoundation::{
                     IMFAttributes, IMFMediaType, IMFSample, IMFSourceReader,
                     MF_MT_AUDIO_BITS_PER_SAMPLE, MF_MT_AUDIO_NUM_CHANNELS,
-                    MF_MT_AUDIO_SAMPLES_PER_SECOND, MF_MT_DEFAULT_STRIDE, MF_MT_FRAME_SIZE,
-                    MF_MT_MAJOR_TYPE, MF_MT_SUBTYPE, MF_PD_DURATION, MF_SOURCE_READER_ANY_STREAM,
-                    MF_SOURCE_READER_ENABLE_ADVANCED_VIDEO_PROCESSING,
+                    MF_MT_AUDIO_SAMPLES_PER_SECOND, MF_MT_DEFAULT_STRIDE, MF_MT_FRAME_RATE,
+                    MF_MT_FRAME_SIZE, MF_MT_MAJOR_TYPE, MF_MT_SUBTYPE, MF_PD_DURATION,
+                    MF_SOURCE_READER_ANY_STREAM, MF_SOURCE_READER_ENABLE_ADVANCED_VIDEO_PROCESSING,
                     MF_SOURCE_READER_FIRST_AUDIO_STREAM, MF_SOURCE_READER_FIRST_VIDEO_STREAM,
                     MF_SOURCE_READER_MEDIASOURCE, MF_SOURCE_READERF_ENDOFSTREAM, MF_VERSION,
                     MFAudioFormat_PCM, MFCreateAttributes, MFCreateMediaType,
@@ -438,12 +438,21 @@ mod engine {
         audio: Option<AudioOut>,
         volume: f32,
         pending_audio: VecDeque<u8>,
+        pending_video: Option<PendingVideo>,
         sample_rate: u32,
         channels: u16,
+        frame_duration: f64,
+        last_video_time: f64,
+        video_started: bool,
         pub first_frame: Option<Arc<Vec<u8>>>,
         pub ended: bool,
         video_eos: bool,
         audio_eos: bool,
+    }
+
+    struct PendingVideo {
+        pixels: Option<Vec<u8>>,
+        time: f64,
     }
 
     impl Opened {
@@ -468,8 +477,12 @@ mod engine {
                 audio: None,
                 volume: 1.,
                 pending_audio: VecDeque::new(),
+                pending_video: None,
                 sample_rate: 0,
                 channels: 0,
+                frame_duration: 1. / 30.,
+                last_video_time: 0.,
+                video_started: false,
                 first_frame: None,
                 ended: false,
                 video_eos: true,
@@ -517,6 +530,13 @@ mod engine {
                         .GetUINT32(&MF_MT_DEFAULT_STRIDE)
                         .map(|value| value as i32)
                         .unwrap_or((self.width * 4) as i32);
+                    if let Ok(rate) = current.GetUINT64(&MF_MT_FRAME_RATE) {
+                        let numerator = (rate >> 32) as u32;
+                        let denominator = rate as u32;
+                        if numerator > 0 && denominator > 0 {
+                            self.frame_duration = f64::from(denominator) / f64::from(numerator);
+                        }
+                    }
                     if self.width == 0 || self.height == 0 {
                         return Err("このファイルは再生できません".into());
                     }
@@ -541,8 +561,18 @@ mod engine {
                     self.reader
                         .SetCurrentMediaType(audio, None, &media_type)
                         .map_err(|_| "このファイルは再生できません".to_string())?;
-                    self.sample_rate = rate;
-                    self.channels = channels.max(1);
+                    let current = self
+                        .reader
+                        .GetCurrentMediaType(audio)
+                        .map_err(|_| "このファイルは再生できません".to_string())?;
+                    self.sample_rate = current
+                        .GetUINT32(&MF_MT_AUDIO_SAMPLES_PER_SECOND)
+                        .unwrap_or(rate)
+                        .max(1);
+                    self.channels = current
+                        .GetUINT32(&MF_MT_AUDIO_NUM_CHANNELS)
+                        .unwrap_or(u32::from(channels))
+                        .max(1) as u16;
                     self.has_audio = true;
                     self.audio_eos = false;
                 } else {
@@ -596,9 +626,12 @@ mod engine {
         ) -> Result<(), String> {
             self.stop_audio();
             self.pending_audio.clear();
+            self.pending_video = None;
             self.ended = false;
             self.video_eos = !self.has_video;
             self.audio_eos = !self.has_audio;
+            self.last_video_time = seconds.max(0.);
+            self.video_started = false;
             let ticks = (seconds.max(0.) * 10_000_000.) as i64;
             let mut position = PROPVARIANT::default();
             // SAFETY: PROPVARIANT is a stack value used only for this seek on the playback thread.
@@ -664,31 +697,31 @@ mod engine {
             frame: &mut Option<Arc<Vec<u8>>>,
             frame_id: &mut u64,
         ) -> Result<(), String> {
-            for _ in 0..8 {
-                if self.video_eos {
+            let mut shown = false;
+            for _ in 0..32 {
+                self.ensure_pending_video()?;
+                let Some(pending) = self.pending_video.as_ref() else {
+                    break;
+                };
+                if !super::video_frame_due(pending.time, position) {
                     break;
                 }
-                match self.read_sample(stream(MF_SOURCE_READER_FIRST_VIDEO_STREAM))? {
-                    SampleRead::Eos => {
-                        self.video_eos = true;
-                        break;
-                    }
-                    SampleRead::Empty => break,
-                    SampleRead::Data { bytes, time } => {
-                        if let Some(pixels) = self.pack_frame(&bytes) {
-                            self.first_frame = Some(Arc::new(pixels));
-                            *frame = self.first_frame.clone();
-                            *frame_id = frame_id.saturating_add(1);
-                        }
-                        if time + 0.04 >= position {
-                            break;
-                        }
-                    }
+                let pending = self.pending_video.take().expect("pending video");
+                self.last_video_time = pending.time;
+                self.video_started = true;
+                if let Some(pixels) = pending.pixels {
+                    self.first_frame = Some(Arc::new(pixels));
+                    *frame = self.first_frame.clone();
+                    shown = true;
                 }
+            }
+            if shown {
+                *frame_id = frame_id.saturating_add(1);
             }
             Ok(())
         }
         fn pull_video_frame(&mut self) -> Result<(), String> {
+            self.pending_video = None;
             for _ in 0..30 {
                 match self.read_sample(stream(MF_SOURCE_READER_FIRST_VIDEO_STREAM))? {
                     SampleRead::Eos => {
@@ -696,7 +729,9 @@ mod engine {
                         return Ok(());
                     }
                     SampleRead::Empty => continue,
-                    SampleRead::Data { bytes, .. } => {
+                    SampleRead::Data { bytes, time } => {
+                        self.last_video_time = self.normalized_video_time(time);
+                        self.video_started = true;
                         if let Some(pixels) = self.pack_frame(&bytes) {
                             self.first_frame = Some(Arc::new(pixels));
                         }
@@ -705,6 +740,29 @@ mod engine {
                 }
             }
             Ok(())
+        }
+        fn ensure_pending_video(&mut self) -> Result<(), String> {
+            if self.pending_video.is_some() || self.video_eos {
+                return Ok(());
+            }
+            match self.read_sample(stream(MF_SOURCE_READER_FIRST_VIDEO_STREAM))? {
+                SampleRead::Eos => self.video_eos = true,
+                SampleRead::Empty => {}
+                SampleRead::Data { bytes, time } => {
+                    self.pending_video = Some(PendingVideo {
+                        pixels: self.pack_frame(&bytes),
+                        time: self.normalized_video_time(time),
+                    });
+                }
+            }
+            Ok(())
+        }
+        fn normalized_video_time(&self, time: f64) -> f64 {
+            if !self.video_started || time > self.last_video_time {
+                time.max(0.)
+            } else {
+                self.last_video_time + self.frame_duration
+            }
         }
         fn read_sample(&self, stream: u32) -> Result<SampleRead, String> {
             let mut flags = 0u32;
@@ -981,6 +1039,10 @@ mod engine {
     }
 }
 
+fn video_frame_due(time: f64, position: f64) -> bool {
+    time <= position
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -1014,5 +1076,11 @@ mod tests {
             assert!(started.elapsed() < Duration::from_secs(3));
             thread::sleep(Duration::from_millis(10));
         }
+    }
+    #[test]
+    fn video_frames_wait_until_their_timestamp() {
+        assert!(!video_frame_due(0.033, 0.010));
+        assert!(video_frame_due(0.033, 0.033));
+        assert!(video_frame_due(0.033, 0.040));
     }
 }

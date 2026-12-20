@@ -727,3 +727,34 @@ fn seek_moves_the_viewing_unit_and_does_not_wrap() {
     s.execute(ViewerCommand::Seek(2));
     assert!(!s.state().viewing);
 }
+#[test]
+fn volume_is_shared_and_restored_after_restart() {
+    let (mut s, io, saved) = setup();
+    s.execute(ViewerCommand::OpenRoot("root".into()));
+    s.poll();
+    folder(&io, s.generation(), "root", 1);
+    if let BackgroundEvent::Folder { contents, .. } = &mut io.borrow_mut().events[0] {
+        contents.media.push("root/clip.mp4".into());
+    }
+    s.poll();
+    s.execute(ViewerCommand::OpenItem(0));
+    s.poll();
+    s.execute(ViewerCommand::SetVolume(0.35));
+    assert_eq!(s.media().volume, 0.35);
+    assert_eq!(saved.borrow().settings.volume, 0.35);
+    let mut restored = ViewerService::new(
+        Box::new(FakeBackend(io.clone())),
+        Box::new(FakeStore(saved)),
+    );
+    assert_eq!(io.borrow().media.volume, 0.35);
+    restored.execute(ViewerCommand::OpenRoot("root".into()));
+    restored.poll();
+    folder(&io, restored.generation(), "root", 1);
+    if let BackgroundEvent::Folder { contents, .. } = &mut io.borrow_mut().events[0] {
+        contents.media.push("root/clip.mp4".into());
+    }
+    restored.poll();
+    restored.execute(ViewerCommand::OpenItem(0));
+    restored.poll();
+    assert_eq!(restored.media().volume, 0.35);
+}

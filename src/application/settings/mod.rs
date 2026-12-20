@@ -21,6 +21,14 @@ pub(crate) fn thumbnail_pitch(edge: u32) -> f32 {
     (thumbnail_edge(edge) + THUMBNAIL_GAP) as f32
 }
 
+pub(crate) fn volume(value: f32) -> f32 {
+    if value.is_finite() {
+        value.clamp(0., 1.)
+    } else {
+        1.
+    }
+}
+
 pub(crate) fn step_thumbnail_edge(current: u32, delta: i32) -> u32 {
     let current = thumbnail_edge(current);
     let index = THUMBNAIL_EDGES
@@ -31,7 +39,7 @@ pub(crate) fn step_thumbnail_edge(current: u32, delta: i32) -> u32 {
     THUMBNAIL_EDGES[next as usize]
 }
 
-#[derive(Clone, Debug, PartialEq, Eq)]
+#[derive(Clone, Debug, PartialEq)]
 pub(crate) struct AppSettings {
     pub tabs: Option<Vec<SavedTab>>,
     pub active: usize,
@@ -43,6 +51,7 @@ pub(crate) struct AppSettings {
     pub display_mode: DisplayMode,
     pub thumbnail_edge: u32,
     pub nav: NavExpand,
+    pub volume: f32,
 }
 impl Default for AppSettings {
     fn default() -> Self {
@@ -57,6 +66,7 @@ impl Default for AppSettings {
             display_mode: DisplayMode::default(),
             thumbnail_edge: THUMBNAIL_EDGE,
             nav: NavExpand::default(),
+            volume: 1.,
         }
     }
 }
@@ -86,5 +96,10 @@ mod tests {
         assert_eq!(step_thumbnail_edge(320, 3), 320);
         assert_eq!(thumbnail_pitch(224), 236.);
         assert_eq!(AppSettings::default().thumbnail_edge, 224);
+        assert_eq!(AppSettings::default().volume, 1.);
+        assert_eq!(volume(0.4), 0.4);
+        assert_eq!(volume(-1.), 0.);
+        assert_eq!(volume(2.), 1.);
+        assert_eq!(volume(f32::NAN), 1.);
     }
 }

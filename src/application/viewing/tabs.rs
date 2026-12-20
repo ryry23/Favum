@@ -593,7 +593,7 @@ mod tests {
     #[test]
     fn media_opens_in_the_same_tab_and_stays_stopped() {
         use ViewerCommand::*;
-        let (mut s, io, _) = setup();
+        let (mut s, io, saved) = setup();
         s.execute(OpenRoot("r".into()));
         s.poll();
         folder(&io, s.generation(), "r", 2);
@@ -616,6 +616,7 @@ mod tests {
         assert_eq!(s.media().position, 5.);
         s.execute(SetVolume(0.4));
         assert_eq!(s.media().volume, 0.4);
+        assert_eq!(saved.borrow().settings.volume, 0.4);
         s.execute(ShowList);
         s.poll();
         s.execute(OpenItem(0));

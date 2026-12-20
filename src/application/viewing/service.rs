@@ -5,7 +5,7 @@ use crate::{
         loading::{ImageRequest, ImageResult, LoadingCoordinator},
         navigation::Destination,
         ports::{BackgroundEvent, BackgroundPort, MediaSnapshot, SettingsStore},
-        settings::{AppSettings, NavExpand, NavGroup, thumbnail_edge, thumbnail_pitch},
+        settings::{AppSettings, NavExpand, NavGroup, thumbnail_edge, thumbnail_pitch, volume},
     },
     domain::navigation::{Step, contains},
     domain::viewing::{Direction, DisplayMode},
@@ -179,7 +179,7 @@ impl ViewerService {
             loading: Default::default(),
             posted: None,
             media: MediaSnapshot::default(),
-            volume: 1.,
+            volume: volume(settings.volume),
             media_request: None,
             backend,
             store,
@@ -340,6 +340,7 @@ impl ViewerService {
                 display_mode: self.display_mode,
                 thumbnail_edge: self.thumbnail_edge,
                 nav: self.nav.clone(),
+                volume: self.volume,
             })
             .err();
     }
@@ -687,10 +688,14 @@ impl ViewerService {
                 self.backend.seek_media(seconds);
                 self.media.position = seconds;
             }
-            ViewerCommand::SetVolume(volume) if self.viewing_media() => {
-                self.volume = crate::application::ports::clamp_volume(volume);
-                self.backend.set_media_volume(self.volume);
-                self.media.volume = self.volume;
+            ViewerCommand::SetVolume(next) if self.viewing_media() => {
+                let next = volume(next);
+                if next != self.volume {
+                    self.volume = next;
+                    self.backend.set_media_volume(self.volume);
+                    self.media.volume = self.volume;
+                    self.save();
+                }
             }
             ViewerCommand::MoveSelection(delta) => self.move_selection(delta, items),
             ViewerCommand::RefreshFolder if !self.picking => self.refresh_folder(),

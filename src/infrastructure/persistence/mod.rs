@@ -1,7 +1,7 @@
 use crate::{
     application::{
         ports::SettingsStore,
-        settings::{AppSettings, NavExpand, NavGroup, SavedTab, legacy_expand},
+        settings::{AppSettings, NavExpand, NavGroup, SavedTab, legacy_expand, volume},
     },
     domain::viewing::DisplayMode,
 };
@@ -48,6 +48,8 @@ struct SettingsDto {
     thumbnail_edge: u32,
     #[serde(default)]
     nav: Option<NavDto>,
+    #[serde(default)]
+    volume: Option<f32>,
     #[serde(default, skip_serializing)]
     spread_folders: HashSet<PathBuf>,
 }
@@ -200,6 +202,7 @@ impl From<SettingsDto> for AppSettings {
             thumbnail_edge: crate::application::settings::thumbnail_edge(dto.thumbnail_edge),
             folder: dto.folder,
             nav,
+            volume: volume(dto.volume.unwrap_or(1.)),
         }
     }
 }
@@ -229,6 +232,7 @@ impl From<&AppSettings> for SettingsDto {
             mode: Some(s.display_mode.into()),
             thumbnail_edge: s.thumbnail_edge,
             nav: Some(NavDto::from(&s.nav)),
+            volume: Some(s.volume),
             spread_folders: HashSet::new(),
         }
     }
@@ -443,6 +447,15 @@ mod tests {
         assert_eq!(loaded.thumbnail_edge, 160);
         let missing = ron::from_str::<SettingsDto>("(thumbnail_edge:100)").unwrap();
         assert_eq!(AppSettings::from(missing).thumbnail_edge, 224);
+        assert_eq!(settings.volume, 1.);
+        settings.volume = 0.4;
+        let text = ron::to_string(&SettingsDto::from(&settings)).unwrap();
+        let loaded = AppSettings::from(ron::from_str::<SettingsDto>(&text).unwrap());
+        assert_eq!(loaded.volume, 0.4);
+        let missing = ron::from_str::<SettingsDto>("(thumbnail_edge:160)").unwrap();
+        assert_eq!(AppSettings::from(missing).volume, 1.);
+        let invalid = ron::from_str::<SettingsDto>("(volume:Some(2.5))").unwrap();
+        assert_eq!(AppSettings::from(invalid).volume, 1.);
     }
     #[test]
     fn previous_data_directory_is_renamed_once() {
