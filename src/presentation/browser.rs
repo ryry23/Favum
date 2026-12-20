@@ -506,13 +506,43 @@ impl Viewer {
         let mut cover_wanted = Vec::new();
         if let Some(c) = contents {
             if count == 0 {
-                grid = grid.child(c.error.clone().unwrap_or_else(|| {
-                    if self.service.favorites_list() {
-                        "お気に入りはありません".into()
-                    } else {
-                        "空のフォルダ".into()
-                    }
-                }));
+                let message = if let Some(error) = c.error.clone() {
+                    div()
+                        .text_size(px(14.))
+                        .text_color(rgb(0xd8d2cc))
+                        .child(error)
+                } else if self.service.favorites_list() {
+                    div()
+                        .flex()
+                        .flex_col()
+                        .items_center()
+                        .gap(px(6.))
+                        .child(
+                            div()
+                                .text_size(px(14.))
+                                .text_color(rgb(0xd8d2cc))
+                                .child("お気に入りはありません"),
+                        )
+                        .child(
+                            div()
+                                .text_size(px(12.))
+                                .text_color(rgb(theme::TEXT_MUTED))
+                                .child("左上の ☆ またはフォルダの右クリックで追加"),
+                        )
+                } else {
+                    div()
+                        .text_size(px(14.))
+                        .text_color(rgb(0xd8d2cc))
+                        .child("空のフォルダ")
+                };
+                grid = grid.child(
+                    div()
+                        .size_full()
+                        .flex()
+                        .items_center()
+                        .justify_center()
+                        .child(message),
+                );
             }
             for i in range {
                 let mut tile = div()
