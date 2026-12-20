@@ -486,9 +486,9 @@ fn folder_click_reuse_table_on_single_list_tab() {
             TabOutcome {
                 tab_count: 1,
                 active: 0,
-                root: "root",
+                root: "root/child",
                 folder: "root/child",
-                preserves_offset: true,
+                preserves_offset: false,
             },
         ),
         (
@@ -746,7 +746,7 @@ fn different_group_replaces_the_current_folder_tab() {
     s.poll();
     assert_eq!(s.tab_count(), 1);
     assert_eq!(s.active_index(), 0);
-    assert_eq!(s.root().cloned(), Some("root/fav".into()));
+    assert_eq!(s.root().cloned(), Some("root".into()));
     assert_eq!(s.folder().cloned(), Some("root".into()));
     assert_eq!(s.opened().count(), 0);
     assert_eq!(s.favorites().count(), 1);

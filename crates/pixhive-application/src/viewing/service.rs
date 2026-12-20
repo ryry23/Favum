@@ -1,4 +1,4 @@
-﻿use super::{ViewerState, tab::TabState};
+﻿use super::ViewerState;
 use crate::{
     browsing::FolderContents,
     ids::VisitId,
@@ -73,18 +73,6 @@ impl std::ops::DerefMut for ViewerService {
     fn deref_mut(&mut self) -> &mut Self::Target {
         &mut self.model
     }
-}
-/// `true` when the list tab should move to `path`. An image tab never matches.
-fn list_nav(tab: &TabState, path: &Path) -> Option<bool> {
-    if tab.content.is_viewing() {
-        return None;
-    }
-    let folder = tab.folder()?;
-    if folder == path {
-        return Some(false);
-    }
-    let root = tab.root.as_deref()?;
-    ((contains(folder, path) || contains(path, folder)) && contains(root, path)).then_some(true)
 }
 static EMPTY_VIEWER: ViewerState = ViewerState {
     selected: None,
