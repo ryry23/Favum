@@ -2,7 +2,7 @@
 
 ## 目的と依存規則
 
-Clean Architectureの依存性規則を適用する。表示にはGPUIを使用する。画面の変更、画像読み込み方式の変更、閲覧ルールの変更を別の場所で行えるようにする。
+Clean Architectureの依存性規則を適用する。Cargo workspace で `crates/pixhive-domain`、`crates/pixhive-application`、`crates/pixhive-infrastructure`、`crates/pixhive-presentation` の4クレートと、ルート `src/main.rs`（`pixhive` バイナリ）に分割している。表示にはGPUIを使用する。画面の変更、画像読み込み方式の変更、閲覧ルールの変更を別の場所で行えるようにする。
 
 ```text
 Presentation ──→ Application ──→ Domain

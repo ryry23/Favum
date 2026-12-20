@@ -32,7 +32,7 @@
 - Application：偽ポートで状態遷移、設定、古い結果の破棄。閲覧の偽ポートと初期化は `viewing/harness.rs`（`Call` の時系列記録でポート呼び出し順序と保存回数を固定）。シナリオは実装の隣と `viewing/tests.rs` に置き、`picking` 許可表・エラー文言・`TabKind` ごとの操作・フォルダクリック再利用は表駆動テストで網羅する。
 - Infrastructure：画像デコード、破損データ、設定互換性、エラー文言、Explorer 引数の組み立て。
 - Presentationでは表示行、見開き配置、同時切り替え、画像キャッシュの再利用と上限、要求枠の丸め、シークバーの座標と見開き方向、下端10pxの除外、全画面の表示維持、狭幅時のトラック、`keymap.rs` のキー割り当て表を検証する。
-- 依存方向：`tests/architecture.rs` で `crate::{..}` 展開と `super::super::` 解決を含む層境界を検査し、検出器自体の自己テストも置く。
+- 依存方向：`tests/architecture.rs` で `crates/pixhive-<layer>/src` に対して `crate::{..}` 展開と `super::super::` 解決を含む層境界を検査し、検出器自体の自己テストも置く。
 - 子フォルダの先頭画像が並べ替えた先頭と一致すること、見開きヘッダーが元の順を保つことは、InfrastructureとApplicationのテストで固定する。
 
 ## 実画面に残す代表シナリオ

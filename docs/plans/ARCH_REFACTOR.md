@@ -14,7 +14,7 @@
 - **段階4（基盤済み）**: `effect.rs` / `EffectRunner` トレイト追加。残り: `Runtime` 実装と `BackgroundPort` 置換
 - **段階5（一部完了）**: `viewing/service.rs` の `#[path]` 4件を通常モジュール化（`ada4911`）。残り: `Model` の機能モジュール分割
 - **段階6（基盤済み）**: `view_model.rs` / `presentation/text.rs`（単体テスト済み）追加。残り: Presentation 接続、`keymap.rs`、子 Entity 化
-- **段階7（未着手）**: Cargo workspace 化（`scripts/verification-plan.ps1` の更新箇所を確認済み）
+- **段階7（完了）**: Cargo workspace 化（`pixhive-domain` / `pixhive-application` / `pixhive-infrastructure` / `pixhive-presentation` の4クレートへ切り出し、`tests/architecture.rs`・`verify.ps1`・`scripts/verification-plan.ps1`・`scripts/test-verification-plan.ps1` を新配置へ更新）
 
 - **段階1の `window.ron`（`WindowStateStore`）で必ず含める単体テスト一覧**: 往復、壊れた値、非有限値（NaN、無限大）、範囲外（幅360未満、32768超、高さ240未満、32768超）、ファイルなし、親フォルダなしのパス、最大化フラグ。
 
