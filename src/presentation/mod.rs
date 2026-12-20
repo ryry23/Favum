@@ -21,6 +21,7 @@ use gpui::{prelude::*, *};
 use image_cache::ImageCache;
 use std::{sync::Arc, time::Instant};
 
+type MediaFrame = ((u64, u64), Arc<gpui::RenderImage>);
 pub(crate) struct Viewer {
     service: ViewerService,
     image_cache: ImageCache,
@@ -42,11 +43,14 @@ pub(crate) struct Viewer {
     wheel_sum: f32,
     thumbnail_wheel: f32,
     seek: seek_bar::SeekBar,
-    media_frame: Option<(u64, Arc<gpui::RenderImage>)>,
+    media_frame: Option<MediaFrame>,
     media_click: bool,
     volume_shown: Option<Instant>,
     volume_hide: u64,
     volume_wheel: f32,
+    volume_hover: bool,
+    volume_drag: bool,
+    control_hover: Option<layout::Control>,
     _wake: Task<()>,
 }
 
@@ -92,6 +96,9 @@ impl Viewer {
             volume_shown: None,
             volume_hide: 0,
             volume_wheel: 0.,
+            volume_hover: false,
+            volume_drag: false,
+            control_hover: None,
             _wake: wake,
         }
     }
@@ -102,6 +109,7 @@ impl Viewer {
         self.tab_tip_at = None;
         self.resizing_navigation = false;
         self.image_clicks = Default::default();
+        self.hide_volume();
         self.clear_seek();
         window.toggle_fullscreen();
         cx.notify();
@@ -184,11 +192,18 @@ impl Viewer {
         }
         if !matches!(
             command,
-            ViewerCommand::Seek(_) | ViewerCommand::SeekMedia(_) | ViewerCommand::SetVolume(_)
+            ViewerCommand::Seek(_)
+                | ViewerCommand::SeekMedia(_)
+                | ViewerCommand::SetVolume(_)
+                | ViewerCommand::ToggleMute
+                | ViewerCommand::TogglePlayback
         ) {
             self.clear_seek();
         }
-        if !matches!(command, ViewerCommand::SetVolume(_)) {
+        if !matches!(
+            command,
+            ViewerCommand::SetVolume(_) | ViewerCommand::ToggleMute | ViewerCommand::TogglePlayback
+        ) {
             self.hide_volume();
         }
         if matches!(
@@ -220,7 +235,7 @@ impl Viewer {
         if self
             .media_frame
             .as_ref()
-            .is_some_and(|(id, _)| *id == media.frame_id)
+            .is_some_and(|(id, _)| *id == (media.generation, media.frame_id))
         {
             return self.media_frame.as_ref().map(|(_, image)| image.clone());
         }
@@ -229,7 +244,7 @@ impl Viewer {
         }
         let buffer = image::RgbaImage::from_raw(media.width, media.height, frame.as_ref().clone())?;
         let image = Arc::new(gpui::RenderImage::new(vec![image::Frame::new(buffer)]));
-        self.media_frame = Some((media.frame_id, image.clone()));
+        self.media_frame = Some(((media.generation, media.frame_id), image.clone()));
         Some(image)
     }
 }
@@ -249,8 +264,8 @@ impl Render for Viewer {
             0.
         };
         let footer = layout::footer_rect(left, width, height, fullscreen);
-        let shown =
-            self.footer_available() && (!fullscreen || self.seek.revealed || self.seek.drag);
+        let shown = self.footer_available()
+            && (!fullscreen || self.seek.revealed || self.seek.drag || self.volume_visible());
         let bottom = layout::content_bottom(height, fullscreen, shown).max(top);
         let inside = move |p: Point<Pixels>| p.y >= px(top) && p.x >= px(left);
         self.release_view_for_list();
@@ -302,6 +317,8 @@ impl Render for Viewer {
                         && this.service.state().viewing
                         && !this.service.is_picking()
                     {
+                        this.hide_volume();
+                        this.clear_seek();
                         this.menu = Some(menus::Popup::new(event.position));
                         this.submenu_open = false;
                         cx.notify();
@@ -324,11 +341,21 @@ impl Render for Viewer {
                         cx.notify();
                     }
                 }
-                this.track_seek_pointer(e.position, footer, height, cx);
+                if !this.media_pointer(e.position, footer, shown, cx) {
+                    this.track_seek_pointer(e.position, footer, height, cx);
+                }
             }))
             .on_mouse_up(
                 MouseButton::Left,
                 cx.listener(move |this, e: &MouseUpEvent, window, cx| {
+                    if this.volume_drag {
+                        this.volume_drag = false;
+                        let m = this.controls(footer);
+                        let y = f32::from(e.position.y);
+                        this.volume_hover = m.in_popup(f32::from(e.position.x), y);
+                        this.command(ViewerCommand::SetVolume(m.volume_at(y)), cx);
+                        return;
+                    }
                     this.resizing_navigation = false;
                     this.track_tab(e.position, window, true, cx);
                     this.seek.x = f32::from(e.position.x);
@@ -355,6 +382,17 @@ impl Render for Viewer {
                 }
                 let viewing = this.service.state().viewing;
                 let mods = event.keystroke.modifiers;
+                if key == "space"
+                    && viewing
+                    && this.service.viewing_media()
+                    && mods == Modifiers::default()
+                    && !this.service.is_picking()
+                {
+                    if !event.is_held {
+                        this.command(ViewerCommand::TogglePlayback, cx);
+                    }
+                    return;
+                }
                 if key == "f"
                     && viewing
                     && mods == Modifiers::default()
@@ -458,6 +496,9 @@ impl Render for Viewer {
             .on_mouse_down(
                 MouseButton::Left,
                 cx.listener(move |this, event: &MouseDownEvent, window, cx| {
+                    if shown && this.media_down(event.position, footer, cx) {
+                        return;
+                    }
                     if shown && this.begin_seek(event.position, footer, cx) {
                         return;
                     }
@@ -542,7 +583,9 @@ impl Render for Viewer {
         if shown {
             root = self.attach_seek_bar(root, footer, window.scale_factor());
         }
-        root = self.attach_volume_bar(root, left, width, if shown { footer.top } else { height });
+        if shown && self.service.viewing_media() {
+            root = self.attach_controls(root, footer);
+        }
         if let Some(list) = list {
             root = root.child(list);
         }

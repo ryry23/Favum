@@ -24,6 +24,7 @@ pub(super) struct FakeIo {
     pub(super) outlines: Vec<(u64, PathBuf)>,
     pub(super) media_opens: Vec<(u64, PathBuf)>,
     pub(super) media_playing: bool,
+    pub(super) delay_media: bool,
     pub(super) media: MediaSnapshot,
 }
 pub(super) struct FakeBackend(pub(super) Rc<RefCell<FakeIo>>);
@@ -77,7 +78,7 @@ impl BackgroundPort for FakeBackend {
             generation,
             path,
             duration: 10.,
-            ready: true,
+            ready: !io.delay_media,
             volume,
             ..Default::default()
         };

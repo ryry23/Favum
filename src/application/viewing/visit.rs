@@ -133,6 +133,8 @@ impl ViewerService {
         self.backend.replace_images(Vec::new(), Vec::new());
         self.backend.stop_media();
         self.media = Default::default();
+        self.media.volume = self.volume;
+        self.autoplay = false;
         self.media_request = None;
         self.backend
             .set_scope(self.tab.root.clone().unwrap_or_default());

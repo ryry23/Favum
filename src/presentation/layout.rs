@@ -145,9 +145,6 @@ pub(super) fn in_seek_hit(x: f32, y: f32, footer: FooterRect, track: TrackRect) 
         && y < track.center + SEEK_HIT / 2.
 }
 pub(super) const SEEK_REVEAL: f32 = 32.;
-pub(super) const VOLUME_BAR_W: f32 = 4.;
-pub(super) const VOLUME_BAR_H: f32 = 96.;
-pub(super) const VOLUME_INSET: f32 = 12.;
 pub(super) const VOLUME_STEP: f32 = 0.05;
 pub(super) const VOLUME_HIDE_MS: u64 = 1000;
 
@@ -185,18 +182,100 @@ pub(super) fn in_seek_band(y: f32, height: f32, band: f32) -> bool {
     height > 0. && y >= height - band && y <= height
 }
 
-/// Right-edge volume track: `[left, top, width, height]`. Sits above the seek hit band.
-pub(super) fn volume_track(pane_left: f32, width: f32, height: f32) -> [f32; 4] {
-    let bar_h = VOLUME_BAR_H.min((height - VOLUME_INSET * 2.).max(0.));
-    let left = (width - VOLUME_INSET - VOLUME_BAR_W).max(pane_left);
-    let top = (height - VOLUME_INSET - bar_h).max(0.);
-    [left, top, VOLUME_BAR_W, bar_h]
+pub(super) fn format_duration(seconds: f64) -> String {
+    let s = if seconds.is_finite() {
+        seconds.max(0.) as u64
+    } else {
+        0
+    };
+    if s >= 3600 {
+        format!("{}:{:02}:{:02}", s / 3600, s / 60 % 60, s % 60)
+    } else {
+        format!("{}:{:02}", s / 60, s % 60)
+    }
 }
-
-pub(super) fn volume_fill_h(track_h: f32, volume: f32) -> f32 {
-    track_h.max(0.) * volume.clamp(0., 1.)
+pub(super) fn media_time_width(duration: f64) -> f32 {
+    let digits = if duration >= 3600. {
+        (duration as u64 / 3600).ilog10() + 7
+    } else if duration >= 600. {
+        5
+    } else {
+        4
+    };
+    digits as f32 * 16. + 32.
 }
-
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub(super) enum Control {
+    Previous,
+    Play,
+    Next,
+    Speaker,
+}
+#[derive(Clone, Copy)]
+pub(super) struct MediaLayout {
+    pub track: TrackRect,
+    pub time_width: f32,
+    pub button: f32,
+    pub speaker: f32,
+    pub top: f32,
+    pub left: f32,
+}
+pub(super) fn media_layout(f: FooterRect, duration: f64) -> MediaLayout {
+    let button = (f.width / 7.).min(32.);
+    let time = media_time_width(duration);
+    let show = duration.is_finite()
+        && duration > 0.
+        && track_rect(f, 3. * button, button + time).width >= 140.;
+    let time_width = if show { time } else { 0. };
+    let track = track_rect(f, 3. * button, button + time_width);
+    MediaLayout {
+        track,
+        time_width,
+        button,
+        speaker: f.left + f.width - button * 0.75,
+        top: f.top,
+        left: f.left + button * 0.75,
+    }
+}
+impl MediaLayout {
+    pub fn center(self, control: Control) -> f32 {
+        match control {
+            Control::Previous => self.left,
+            Control::Play => self.left + self.button,
+            Control::Next => self.left + 2. * self.button,
+            Control::Speaker => self.speaker,
+        }
+    }
+    pub fn hit(self, x: f32, y: f32) -> Option<Control> {
+        if (y - self.track.center).abs() > self.button.min(28.) / 2. {
+            return None;
+        }
+        [
+            Control::Previous,
+            Control::Play,
+            Control::Next,
+            Control::Speaker,
+        ]
+        .into_iter()
+        .find(|c| (x - self.center(*c)).abs() < self.button / 2.)
+    }
+    pub fn popup_top(self) -> f32 {
+        (self.top - 96.).max(0.)
+    }
+    pub fn in_popup(self, x: f32, y: f32) -> bool {
+        (x - self.speaker).abs() <= 14. && y >= self.popup_top() && y <= self.track.center
+    }
+    pub fn slider(self) -> (f32, f32) {
+        (
+            self.popup_top() + 10.,
+            (self.top - self.popup_top() - 20.).max(1.),
+        )
+    }
+    pub fn volume_at(self, y: f32) -> f32 {
+        let (top, h) = self.slider();
+        1. - ((y - top) / h).clamp(0., 1.)
+    }
+}
 /// One notch is one step. Precise input steps after 40 logical points in one direction.
 pub(super) fn thumbnail_scroll_steps(sum: &mut f32, y: f32, precise: bool) -> i32 {
     if y == 0. {
@@ -355,16 +434,48 @@ mod tests {
         assert!(!in_seek_hit(t.left, t.center, f, t));
     }
     #[test]
-    fn volume_track_stays_on_the_right_above_the_seek_bar() {
-        let [left, top, width, height] =
-            volume_track(200., 800., content_bottom(720., false, true));
-        assert_eq!(width, VOLUME_BAR_W);
-        assert_eq!(height, VOLUME_BAR_H);
-        assert_eq!(left, 800. - VOLUME_INSET - VOLUME_BAR_W);
-        assert_eq!(top, 720. - FOOTER_HEIGHT - VOLUME_INSET - VOLUME_BAR_H);
-        assert!(top + height <= 720. - FOOTER_HEIGHT);
-        assert_eq!(volume_fill_h(height, 0.5), height * 0.5);
-        assert_eq!(volume_fill_h(height, 2.), height);
+    fn media_clock_floors_and_sanitizes() {
+        for (secs, expected) in [
+            (0., "0:00"),
+            (-2., "0:00"),
+            (f64::NAN, "0:00"),
+            (59.9, "0:59"),
+            (90., "1:30"),
+            (3599.99, "59:59"),
+            (3661., "1:01:01"),
+        ] {
+            assert_eq!(format_duration(secs), expected);
+        }
+    }
+    #[test]
+    fn media_controls_reserve_space_without_hitting_seek() {
+        for floating in [false, true] {
+            let f = footer_rect(0., 800., 720., floating);
+            let m = media_layout(f, 3661.);
+            assert!(m.time_width > 0.);
+            for c in [
+                Control::Previous,
+                Control::Play,
+                Control::Next,
+                Control::Speaker,
+            ] {
+                let x = m.center(c);
+                assert!(m.hit(x, m.track.center) == Some(c));
+                assert!(!in_seek_hit(x, m.track.center, f, m.track));
+            }
+            assert!(m.in_popup(m.speaker, f.top - 1.));
+            assert!(!m.in_popup(m.speaker - 16., f.top - 1.));
+            assert_eq!(m.volume_at(f.top), 0.);
+            assert_eq!(m.volume_at(f.top - 48.), 0.5);
+            assert_eq!(m.volume_at(0.), 1.);
+        }
+        let m = media_layout(footer_rect(100., 390., 720., false), 90.);
+        assert_eq!(m.time_width, 0.);
+        assert!(m.track.width > 0.);
+        assert_eq!(
+            media_layout(footer_rect(0., 800., 720., false), 0.).time_width,
+            0.
+        );
     }
     #[test]
     fn view_bound_rounds_each_side_up_to_256() {

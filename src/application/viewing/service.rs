@@ -51,6 +51,8 @@ pub(crate) enum ViewerCommand {
     RefreshFolder,
     Seek(usize),
     TogglePlayback,
+    StepMedia(Direction),
+    ToggleMute,
     SeekMedia(f64),
     SetVolume(f32),
 }
@@ -82,6 +84,8 @@ pub(crate) struct ViewerService {
     posted: Option<(Vec<ImageRequest>, Vec<ImageRequest>)>,
     media: MediaSnapshot,
     volume: f32,
+    autoplay: bool,
+    volume_before_mute: Option<f32>,
     media_request: Option<(u64, PathBuf)>,
     backend: Box<dyn BackgroundPort>,
     store: Box<dyn SettingsStore>,
@@ -180,6 +184,8 @@ impl ViewerService {
             posted: None,
             media: MediaSnapshot::default(),
             volume: volume(settings.volume),
+            autoplay: false,
+            volume_before_mute: None,
             media_request: None,
             backend,
             store,
@@ -230,6 +236,31 @@ impl ViewerService {
     }
     pub fn document_path(&self) -> Option<&PathBuf> {
         self.tab.document.as_ref()
+    }
+    fn media_neighbor(&self, direction: Direction) -> Option<&PathBuf> {
+        let media = &self.tab.current()?.media;
+        let path = self.tab.media.as_ref()?;
+        let index = media.iter().position(|p| p == path)?;
+        media.get(match direction {
+            Direction::Previous => index.checked_sub(1)?,
+            Direction::Next => index + 1,
+        })
+    }
+    pub fn can_step_media(&self, direction: Direction) -> bool {
+        self.viewing_media() && self.media_neighbor(direction).is_some()
+    }
+    fn change_volume(&mut self, next: f32) {
+        let next = volume(next);
+        if next == self.volume {
+            return;
+        }
+        if next == 0. {
+            self.volume_before_mute = Some(self.volume);
+        }
+        self.volume = next;
+        self.backend.set_media_volume(next);
+        self.media.volume = next;
+        self.save();
     }
     pub fn media_path(&self) -> Option<&PathBuf> {
         self.tab.media.as_ref()
@@ -674,7 +705,30 @@ impl ViewerService {
                     self.tab.record_image();
                 }
             }
+            ViewerCommand::StepMedia(direction) if self.viewing_media() && !self.picking => {
+                if let Some(path) = self.media_neighbor(direction).cloned() {
+                    let playing = self.media.playing || self.autoplay;
+                    self.suspend();
+                    self.tab.browser.selection = self.tab.current().and_then(|c| c.index_of(&path));
+                    self.tab.show_media(path, false);
+                    self.activate();
+                    self.error = None;
+                    self.autoplay = playing;
+                    self.save();
+                }
+            }
+            ViewerCommand::ToggleMute if self.viewing_media() => {
+                self.change_volume(if self.volume > 0. {
+                    0.
+                } else {
+                    self.volume_before_mute.unwrap_or(0.5)
+                });
+            }
             ViewerCommand::TogglePlayback if self.viewing_media() => {
+                if !self.media.ready {
+                    self.autoplay = !self.autoplay;
+                    return;
+                }
                 if self.media.playing {
                     self.backend.pause_media();
                     self.media.playing = false;
@@ -689,13 +743,7 @@ impl ViewerService {
                 self.media.position = seconds;
             }
             ViewerCommand::SetVolume(next) if self.viewing_media() => {
-                let next = volume(next);
-                if next != self.volume {
-                    self.volume = next;
-                    self.backend.set_media_volume(self.volume);
-                    self.media.volume = self.volume;
-                    self.save();
-                }
+                self.change_volume(next);
             }
             ViewerCommand::MoveSelection(delta) => self.move_selection(delta, items),
             ViewerCommand::RefreshFolder if !self.picking => self.refresh_folder(),
@@ -754,8 +802,14 @@ impl ViewerService {
         }
         if let Some(error) = snapshot.error.clone() {
             self.error = Some(error);
+            self.autoplay = false;
         }
         self.media = snapshot;
+        if self.media.ready && self.autoplay {
+            self.autoplay = false;
+            self.backend.play_media();
+            self.media.playing = true;
+        }
         self.media.volume = self.volume;
     }
 }

@@ -758,3 +758,60 @@ fn volume_is_shared_and_restored_after_restart() {
     restored.poll();
     assert_eq!(restored.media().volume, 0.35);
 }
+
+#[test]
+fn media_steps_keep_history_and_play_only_after_ready() {
+    use crate::domain::viewing::Direction::{Next, Previous};
+    let (mut s, io, _) = setup();
+    s.execute(ViewerCommand::OpenRoot("r".into()));
+    s.poll();
+    folder(&io, s.generation(), "r", 2);
+    if let BackgroundEvent::Folder { contents, .. } = &mut io.borrow_mut().events[0] {
+        contents
+            .media
+            .extend([PathBuf::from("r/a.wav"), PathBuf::from("r/b.mp4")]);
+    }
+    s.poll();
+    s.execute(ViewerCommand::OpenItem(0));
+    s.poll();
+    assert!(!s.can_step_media(Previous));
+    assert!(s.can_step_media(Next));
+    s.execute(ViewerCommand::StepMedia(Previous));
+    s.poll();
+    assert_eq!(io.borrow().media_opens.len(), 1);
+    s.execute(ViewerCommand::StepMedia(Next));
+    s.poll();
+    assert!(!s.media().playing);
+    assert!(!s.can_step_media(Next));
+    assert_eq!(s.media_path(), Some(&PathBuf::from("r/b.mp4")));
+    s.execute(ViewerCommand::SetVolume(0.35));
+    s.execute(ViewerCommand::ToggleMute);
+    assert_eq!(s.media().volume, 0.);
+    s.execute(ViewerCommand::ToggleMute);
+    assert_eq!(s.media().volume, 0.35);
+    s.execute(ViewerCommand::ToggleMute);
+    s.execute(ViewerCommand::SetVolume(0.25));
+    s.execute(ViewerCommand::TogglePlayback);
+    s.execute(ViewerCommand::StepMedia(Previous));
+    assert!(!io.borrow().media_playing);
+    io.borrow_mut().delay_media = true;
+    s.poll();
+    assert!(!io.borrow().media_playing);
+    io.borrow_mut().media.ready = true;
+    io.borrow_mut().delay_media = false;
+    s.poll();
+    assert!(io.borrow().media_playing);
+    assert!(s.media().playing);
+    assert_eq!(s.media().volume, 0.25);
+    assert_eq!(s.media().position, 0.);
+    assert!(s.can_navigate(Step::Back));
+    s.execute(ViewerCommand::ShowList);
+    s.poll();
+    assert!(!s.viewing_media());
+    s.execute(ViewerCommand::BackgroundItem(0));
+    s.execute(ViewerCommand::SelectTab(1));
+    s.poll();
+    s.execute(ViewerCommand::StepMedia(Next));
+    s.poll();
+    assert!(!s.can_navigate(Step::Back));
+}

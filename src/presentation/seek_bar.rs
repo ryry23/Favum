@@ -22,17 +22,22 @@ impl Viewer {
     fn seek_count(&self) -> usize {
         self.service.view_count()
     }
+    fn seek_track(&self, footer: FooterRect) -> TrackRect {
+        if self.service.viewing_media() {
+            self.controls(footer).track
+        } else {
+            layout::track_rect(footer, 0., 0.)
+        }
+    }
     fn media_seek(&self) -> bool {
-        self.service.viewing_media() && self.service.media().duration > 0.
+        self.service.viewing_media()
+            && self.service.media().duration.is_finite()
+            && self.service.media().duration > 0.
     }
     pub(super) fn footer_available(&self) -> bool {
         self.service.state().viewing
             && self.menu.is_none()
-            && if self.service.viewing_media() {
-                self.media_seek()
-            } else {
-                self.seek_count() > 0
-            }
+            && (self.service.viewing_media() || self.seek_count() > 0)
     }
     fn seek_enabled(&self) -> bool {
         if self.service.viewing_media() {
@@ -65,10 +70,17 @@ impl Viewer {
         }
         let x = f32::from(position.x);
         let y = f32::from(position.y);
-        let track = layout::track_rect(footer, 0., 0.);
-        let revealed =
-            footer.floating && footer.revealed(x, y, height, self.seek.revealed || self.seek.drag);
-        let hover = (!footer.floating || revealed) && layout::in_seek_hit(x, y, footer, track);
+        let track = self.seek_track(footer);
+        let revealed = footer.floating
+            && footer.revealed(
+                x,
+                y,
+                height,
+                self.seek.revealed || self.seek.drag || self.volume_visible(),
+            );
+        let hover = (!self.service.viewing_media() || self.media_seek())
+            && (!footer.floating || revealed)
+            && layout::in_seek_hit(x, y, footer, track);
         let changed = hover != self.seek.hover || revealed != self.seek.revealed;
         self.seek.x = x;
         self.seek.y = y;
@@ -96,7 +108,7 @@ impl Viewer {
         }
         self.image_clicks = Default::default();
         self.media_click = false;
-        let track = layout::track_rect(footer, 0., 0.);
+        let track = self.seek_track(footer);
         if !self.service.is_picking()
             && self.seek_enabled()
             && layout::in_seek_hit(x, y, footer, track)
@@ -116,7 +128,7 @@ impl Viewer {
         if !self.seek.drag {
             return;
         }
-        let track = layout::track_rect(footer, 0., 0.);
+        let track = self.seek_track(footer);
         self.seek.drag = false;
         self.seek.preview = None;
         self.seek.hover = layout::in_seek_hit(self.seek.x, self.seek.y, footer, track);
@@ -193,7 +205,7 @@ impl Viewer {
         footer: FooterRect,
         scale: f32,
     ) -> Stateful<Div> {
-        let track = layout::track_rect(footer, 0., 0.);
+        let track = self.seek_track(footer);
         let count = self.seek_count();
         let mode = self.service.display_mode();
         let media = self.service.viewing_media();
@@ -238,7 +250,7 @@ impl Viewer {
                 .border_t_1()
                 .border_color(rgb(0x303030))
         });
-        if track.width <= 0. {
+        if track.width <= 0. || (media && !enabled) {
             return root;
         }
         let line = |x: f32, w: f32, color: u32| {
@@ -279,6 +291,9 @@ impl Viewer {
                 .rounded_full()
                 .bg(rgb(color)),
         );
+        if media && active {
+            root = self.attach_time_preview(root, footer);
+        }
         if !media && let Some(index) = self.seek.preview {
             root = self.attach_seek_preview(root, index, track, footer.top, scale);
         }
