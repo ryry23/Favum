@@ -55,7 +55,8 @@ impl NavRow {
 fn sidebar_rule() -> Div {
     div()
         .flex_none()
-        .mx_3()
+        .ml(px(8. + sidebar::ROOT_INDENT))
+        .mr_3()
         .my_1()
         .h(px(1.))
         .bg(rgb(sidebar::RULE))
@@ -236,7 +237,7 @@ impl Viewer {
             .flex_none()
             .h(px(28.))
             .w_full()
-            .pl(px(depth as f32 * 14.))
+            .pl(px(sidebar::ROOT_INDENT + depth as f32 * 14.))
             .bg(rgb(sidebar::nav_bg(group, active)))
             .hover(|s| {
                 if active {
@@ -282,15 +283,24 @@ impl Viewer {
                     .bg(rgb(sidebar::SAND)),
             );
         }
+        row = row.child(
+            div()
+                .absolute()
+                .left(px(sidebar::ROOT_LINE_LEFT))
+                .top_0()
+                .bottom_0()
+                .w(px(1.))
+                .bg(rgb(sidebar::rule_color(group))),
+        );
         if depth >= 1 {
             row = row.child(
                 div()
                     .absolute()
-                    .left(px(7.))
+                    .left(px(sidebar::ROOT_INDENT + 7.))
                     .top_0()
                     .bottom_0()
                     .w(px(1.))
-                    .bg(rgb(sidebar::RULE)),
+                    .bg(rgb(sidebar::rule_color(group))),
             );
         }
         if pending {
@@ -555,6 +565,11 @@ impl Viewer {
                                 .text_color(rgb(theme::TEXT_MUTED))
                                 .child("左上の ☆ またはフォルダの右クリックで追加"),
                         )
+                } else if self.service.view_model().opened_list() {
+                    div()
+                        .text_size(px(14.))
+                        .text_color(rgb(0xd8d2cc))
+                        .child("フォルダはありません")
                 } else {
                     div()
                         .text_size(px(14.))

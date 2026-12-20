@@ -7,6 +7,7 @@ pub enum TabContent {
     #[default]
     List,
     Favorites,
+    Opened,
     Image(ViewerState),
     Document {
         path: PathBuf,
@@ -29,6 +30,14 @@ impl TabContent {
 
     pub fn is_favorites(&self) -> bool {
         matches!(self, Self::Favorites)
+    }
+
+    pub fn is_opened(&self) -> bool {
+        matches!(self, Self::Opened)
+    }
+
+    pub fn is_root_list(&self) -> bool {
+        matches!(self, Self::Favorites | Self::Opened)
     }
 
     pub fn document_path(&self) -> Option<&PathBuf> {

@@ -1,4 +1,5 @@
 mod background_tabs;
+mod library;
 mod media;
 mod modal;
 mod model;
@@ -14,6 +15,7 @@ mod visit;
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum TabKind {
     FavoritesList,
+    OpenedList,
     Folder,
     Image,
     Document,

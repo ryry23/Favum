@@ -12,6 +12,17 @@ struct NavSpec {
 }
 pub(super) const SAND: u32 = 0xc9b8a8;
 pub(super) const RULE: u32 = 0x48494c;
+pub(super) const RULE_FAVORITES: u32 = 0x463d37;
+pub(super) const ROOT_INDENT: f32 = 16.;
+pub(super) const ROOT_LINE_LEFT: f32 = 19.;
+
+pub(super) fn rule_color(group: NavGroup) -> u32 {
+    if group == NavGroup::Favorites {
+        RULE_FAVORITES
+    } else {
+        RULE
+    }
+}
 
 fn nav_name_command(open_with: fn(PathBuf) -> ViewerCommand, path: PathBuf) -> ViewerCommand {
     open_with(path)
@@ -64,7 +75,7 @@ pub(super) fn glyph(icon: &'static str, size: f32) -> Div {
 
 impl Viewer {
     pub(super) fn active_nav_target(&self) -> Option<(NavGroup, PathBuf, PathBuf)> {
-        if self.service.view_model().favorites_list() {
+        if self.service.view_model().favorites_list() || self.service.view_model().opened_list() {
             return None;
         }
         let root = self.service.view_model().root()?;
@@ -80,7 +91,10 @@ impl Viewer {
     }
     pub(super) fn group_heading(&self, group: NavGroup, cx: &mut Context<Self>) -> AnyElement {
         let open = self.service.view_model().group_open(group);
-        let selected = group == NavGroup::Favorites && self.service.view_model().favorites_list();
+        let selected = match group {
+            NavGroup::Favorites => self.service.view_model().favorites_list(),
+            NavGroup::Opened => self.service.view_model().opened_list(),
+        };
         let label = match group {
             NavGroup::Favorites => "お気に入り",
             NavGroup::Opened => "フォルダ",
@@ -135,12 +149,18 @@ impl Viewer {
                     .h_full()
                     .flex()
                     .items_center()
-                    .when(group == NavGroup::Favorites, |d| d.cursor_pointer())
+                    .gap_1p5()
+                    .cursor_pointer()
+                    .when(group == NavGroup::Favorites, |d| {
+                        d.child(folder_icon(false, selected))
+                    })
                     .child(label)
                     .on_click(cx.listener(move |v, _, _, cx| {
-                        if group == NavGroup::Favorites {
-                            v.command(ViewerCommand::OpenFavoritesIndex, cx);
-                        }
+                        let cmd = match group {
+                            NavGroup::Favorites => ViewerCommand::OpenFavoritesIndex,
+                            NavGroup::Opened => ViewerCommand::OpenOpenedIndex,
+                        };
+                        v.command(cmd, cx);
                     })),
             );
         if group == NavGroup::Favorites
@@ -250,7 +270,8 @@ impl Viewer {
             .w_full()
             .flex()
             .items_center()
-            .px_2()
+            .pl(px(8. + ROOT_INDENT))
+            .pr_2()
             .gap_1()
             .text_size(px(13.))
             .bg(rgb(nav_bg(spec.group, selected)))
@@ -316,6 +337,15 @@ impl Viewer {
                     .bg(rgb(SAND)),
             );
         }
+        row = row.child(
+            div()
+                .absolute()
+                .left(px(ROOT_LINE_LEFT))
+                .top_0()
+                .bottom_0()
+                .w(px(1.))
+                .bg(rgb(rule_color(spec.group))),
+        );
         if pending {
             row = row.child(div().w(px(23.)).flex().justify_center().child("…"));
         } else if known_empty {

@@ -1429,6 +1429,7 @@ mod picking_table {
             | ViewerCommand::RemoveOpened(_)
             | ViewerCommand::ToggleGroup(_)
             | ViewerCommand::OpenFavoritesIndex
+            | ViewerCommand::OpenOpenedIndex
             | ViewerCommand::BackgroundFolder(_)
             | ViewerCommand::BackgroundItem(_)
             | ViewerCommand::ToggleBranch { .. }
@@ -1575,6 +1576,11 @@ mod picking_table {
                 ViewerCommand::OpenFavoritesIndex,
             ),
             (
+                "OpenOpenedIndex",
+                ActiveMode::List,
+                ViewerCommand::OpenOpenedIndex,
+            ),
+            (
                 "BackgroundFolder",
                 ActiveMode::List,
                 ViewerCommand::BackgroundFolder("root/sub/nested".into()),
@@ -1683,6 +1689,7 @@ mod picking_table {
                 ViewerCommand::CollapseTree => ViewerCommand::CollapseTree,
                 ViewerCommand::ToggleGroup(g) => ViewerCommand::ToggleGroup(*g),
                 ViewerCommand::OpenFavoritesIndex => ViewerCommand::OpenFavoritesIndex,
+                ViewerCommand::OpenOpenedIndex => ViewerCommand::OpenOpenedIndex,
                 ViewerCommand::BackgroundFolder(p) => ViewerCommand::BackgroundFolder(p.clone()),
                 ViewerCommand::BackgroundItem(i) => ViewerCommand::BackgroundItem(*i),
                 ViewerCommand::ToggleBranch { group, path } => ViewerCommand::ToggleBranch {

@@ -227,6 +227,7 @@ impl Viewer {
                 | ViewerCommand::OpenRoot(_)
                 | ViewerCommand::OpenRecent(_)
                 | ViewerCommand::OpenFavoritesIndex
+                | ViewerCommand::OpenOpenedIndex
                 | ViewerCommand::CloseTab(_)
                 | ViewerCommand::ShowList
                 | ViewerCommand::OpenItem(_)

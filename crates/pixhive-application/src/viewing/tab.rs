@@ -36,7 +36,7 @@ impl TabState {
         match &self.content {
             TabContent::Document { path, .. } | TabContent::Media { path } => Some(path),
             TabContent::Image(viewer) => Some(&self.current()?.images.get(viewer.selected?)?.path),
-            TabContent::List | TabContent::Favorites => None,
+            TabContent::List | TabContent::Favorites | TabContent::Opened => None,
         }
     }
     pub(super) fn record_image(&mut self) {
@@ -111,6 +111,7 @@ impl TabState {
     pub(super) fn kind(&self) -> TabKind {
         match &self.content {
             TabContent::Favorites => TabKind::FavoritesList,
+            TabContent::Opened => TabKind::OpenedList,
             TabContent::List => TabKind::Folder,
             TabContent::Document { .. } => TabKind::Document,
             TabContent::Media { .. } => TabKind::Media,
@@ -125,12 +126,15 @@ impl TabState {
                 (*frames > 0).then_some((selected + 1, *frames))
             }
             TabContent::Image(viewer) => Some((viewer.selected? + 1, self.current()?.images.len())),
-            TabContent::List | TabContent::Favorites | TabContent::Media { .. } => None,
+            TabContent::List
+            | TabContent::Favorites
+            | TabContent::Opened
+            | TabContent::Media { .. } => None,
         }
     }
     pub(super) fn tip_path(&self) -> Option<&PathBuf> {
         match self.kind() {
-            TabKind::FavoritesList => None,
+            TabKind::FavoritesList | TabKind::OpenedList => None,
             TabKind::Folder => self.folder(),
             _ => self.image(),
         }

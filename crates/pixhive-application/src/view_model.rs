@@ -94,6 +94,9 @@ impl<'a> ViewModel<'a> {
     pub fn favorites_list(&self) -> bool {
         self.service.favorites_list()
     }
+    pub fn opened_list(&self) -> bool {
+        self.service.opened_list()
+    }
 
     pub fn tree_pending(&self, path: &Path) -> bool {
         self.service.tree_pending(path)

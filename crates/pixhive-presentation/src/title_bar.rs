@@ -23,7 +23,9 @@ impl TabPreview {
 fn tab_icon(kind: TabKind, active: bool, icon_size: f32) -> Div {
     let glyph = match kind {
         TabKind::FavoritesList => "\u{e735}",
-        TabKind::Folder => return sidebar::folder_icon(false, active).w(px(icon_size)),
+        TabKind::OpenedList | TabKind::Folder => {
+            return sidebar::folder_icon(false, active).w(px(icon_size));
+        }
         TabKind::Image => "\u{eb9f}",
         TabKind::Document => "\u{e736}",
         TabKind::Media => "\u{e768}",
@@ -269,7 +271,7 @@ impl Viewer {
                         let path = v.service.view_model().tab_tip_path(index).cloned();
                         let file = !matches!(
                             v.service.view_model().tab_kind(index),
-                            TabKind::Folder | TabKind::FavoritesList
+                            TabKind::Folder | TabKind::FavoritesList | TabKind::OpenedList
                         );
                         v.hover_tab = None;
                         v.tab_tip_at = None;
@@ -435,7 +437,10 @@ impl Viewer {
                     && self.hover_tab == Some(index)
                     && tab_tip_ready(self.tab_tip_at, Instant::now())
                     && self.menu.is_none()
-                    && self.service.view_model().tab_kind(index) != TabKind::FavoritesList
+                    && !matches!(
+                        self.service.view_model().tab_kind(index),
+                        TabKind::FavoritesList | TabKind::OpenedList
+                    )
                 {
                     let (left, limit) = tip_bounds(width, split + step * index as f32);
                     let kind = self.service.view_model().tab_kind(index);

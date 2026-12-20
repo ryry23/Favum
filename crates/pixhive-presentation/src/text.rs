@@ -6,6 +6,9 @@ pub fn tab_label(kind: TabKind, path: Option<&Path>) -> String {
     if kind == TabKind::FavoritesList {
         return "お気に入り".into();
     }
+    if kind == TabKind::OpenedList {
+        return "フォルダ".into();
+    }
     path.map(|p| {
         p.file_name()
             .unwrap_or(p.as_os_str())
@@ -49,6 +52,7 @@ mod tests {
     #[test]
     fn tab_label_formats_favorites_and_paths() {
         assert_eq!(tab_label(TabKind::FavoritesList, None), "お気に入り");
+        assert_eq!(tab_label(TabKind::OpenedList, None), "フォルダ");
         assert_eq!(tab_label(TabKind::Folder, None), "一覧");
         assert_eq!(
             tab_label(TabKind::Folder, Some(Path::new("root/sub"))),

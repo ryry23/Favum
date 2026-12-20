@@ -79,6 +79,7 @@ pub struct SavedTab {
     pub from_list: bool,
     pub root: Option<PathBuf>,
     pub favorites_list: bool,
+    pub opened_list: bool,
 }
 
 #[cfg(test)]
