@@ -17,7 +17,6 @@ pub struct ViewModel<'a> {
     service: &'a ViewerService,
 }
 
-#[allow(dead_code)]
 impl<'a> ViewModel<'a> {
     pub fn new(service: &'a ViewerService) -> Self {
         Self { service }

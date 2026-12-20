@@ -2,20 +2,12 @@ use crate::{
     ids::{Epoch, Generation, VisitId},
     loading::ImageRequest,
     navigation::Destination,
-    ports::{BackgroundEvent, TabPreviewRequest},
+    ports::TabPreviewRequest,
     settings::AppSettings,
-    viewing::ViewerCommand,
 };
 use pixhive_domain::image::ImageList;
 use std::path::PathBuf;
 
-#[allow(dead_code)]
-pub enum Msg {
-    Command(ViewerCommand),
-    Event(BackgroundEvent),
-}
-
-#[allow(dead_code)]
 #[derive(Clone, Debug)]
 pub enum Effect {
     Visit {
@@ -64,7 +56,6 @@ pub enum Effect {
     Save(Box<AppSettings>),
 }
 
-#[allow(dead_code)]
 #[derive(Clone, Debug, PartialEq)]
 pub enum MediaEffect {
     Open {
@@ -78,11 +69,9 @@ pub enum MediaEffect {
     SetVolume(f32),
 }
 
-#[allow(dead_code)]
 #[derive(Default, Debug)]
 pub struct Effects(Vec<Effect>);
 
-#[allow(dead_code)]
 impl Effects {
     pub fn push(&mut self, effect: Effect) {
         self.0.push(effect);

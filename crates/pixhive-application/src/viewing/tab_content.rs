@@ -1,7 +1,6 @@
 use super::ViewerState;
 use std::path::PathBuf;
 
-#[allow(dead_code)]
 #[derive(Default)]
 pub enum TabContent {
     #[default]
@@ -20,7 +19,6 @@ pub enum TabContent {
     },
 }
 
-#[allow(dead_code)]
 impl TabContent {
     pub fn is_viewing(&self) -> bool {
         matches!(

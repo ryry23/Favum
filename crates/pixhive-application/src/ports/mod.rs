@@ -104,7 +104,6 @@ pub enum BackgroundEvent {
     SaveFailed(ViewerError),
 }
 /// Asynchronous IO boundary. Implementations schedule work and publish completions.
-#[allow(dead_code)]
 pub trait EffectRunner {
     fn run(&mut self, effects: Vec<crate::effect::Effect>);
     fn poll(&mut self) -> Vec<BackgroundEvent>;

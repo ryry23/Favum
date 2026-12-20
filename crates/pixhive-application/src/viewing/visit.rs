@@ -137,10 +137,7 @@ impl ViewerService {
         let scope = self.tab.root.clone().unwrap_or_default();
         self.effects
             .push(crate::effect::Effect::Activate { generation, scope });
-        self.media = Default::default();
-        self.media.volume = self.volume;
-        self.media_state.autoplay = false;
-        self.media_state.request = None;
+        self.media_state.reset();
         self.flush_effects();
         if matches!(
             self.tab.content,
@@ -328,7 +325,7 @@ impl ViewerService {
             && let Some(path) = self.tab.content.media_path().cloned()
         {
             let generation = self.loading.generation();
-            if self.media_state.request.as_ref() != Some(&(generation.get(), path.clone())) {
+            if self.media_state.needs_open(generation.get(), &path) {
                 self.effects.push(crate::effect::Effect::Media(
                     crate::effect::MediaEffect::Open {
                         generation,
@@ -336,7 +333,7 @@ impl ViewerService {
                     },
                 ));
                 self.flush_effects();
-                self.media_state.request = Some((generation.get(), path));
+                self.media_state.mark_opened(generation.get(), path);
             }
         }
         if let super::tab_content::TabContent::Document {

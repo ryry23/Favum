@@ -139,7 +139,7 @@ impl ViewerService {
         self.tab.content.media_path()
     }
     pub fn media(&self) -> &MediaSnapshot {
-        &self.media
+        self.media_state.snapshot()
     }
     pub fn viewing_media(&self) -> bool {
         self.tab.content.media_path().is_some()

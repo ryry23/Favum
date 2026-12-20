@@ -1,12 +1,10 @@
 use super::ViewerCommand;
 
-#[allow(dead_code)]
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Modal {
     PickingFolder,
 }
 
-#[allow(dead_code)]
 impl Modal {
     pub fn allows(self, command: &ViewerCommand) -> bool {
         match self {

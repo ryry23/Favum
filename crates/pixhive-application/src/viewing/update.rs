@@ -104,7 +104,7 @@ impl ViewerService {
                 display_mode: self.display_mode,
                 thumbnail_edge: self.thumbnail_edge,
                 nav: self.nav.clone(),
-                volume: self.volume,
+                volume: self.media_state.volume(),
             })
             .err()
             .map(|e| e.to_string());
@@ -252,33 +252,33 @@ impl ViewerService {
                 }
             }
             ViewerCommand::StepMedia(direction) if self.viewing_media() => {
-                let playing = self.media.playing || self.media_state.autoplay;
+                let playing = self.media_state.snapshot().playing || self.media_state.autoplay();
                 self.step_media(direction, playing);
             }
             ViewerCommand::ToggleMute if self.viewing_media() => {
-                self.change_volume(if self.volume > 0. {
-                    0.
-                } else {
-                    self.media_state.volume_before_mute.unwrap_or(0.5)
-                });
+                if let Some(next) = self.media_state.toggle_mute() {
+                    self.effects
+                        .push(Effect::Media(MediaEffect::SetVolume(next)));
+                    self.save();
+                }
             }
             ViewerCommand::TogglePlayback if self.viewing_media() => {
-                if !self.media.ready {
-                    self.media_state.autoplay = !self.media_state.autoplay;
+                if !self.media_state.snapshot().ready {
+                    self.media_state.toggle_autoplay();
                     return;
                 }
-                if self.media.playing {
+                if self.media_state.snapshot().playing {
                     self.effects.push(Effect::Media(MediaEffect::Pause));
-                    self.media.playing = false;
+                    self.media_state.set_playing(false);
                 } else {
                     self.effects.push(Effect::Media(MediaEffect::Play));
-                    self.media.playing = true;
+                    self.media_state.set_playing(true);
                 }
             }
             ViewerCommand::SeekMedia(ratio) if self.viewing_media() => {
-                let seconds = ratio.clamp(0., 1.) * self.media.duration.max(0.);
+                let seconds = ratio.clamp(0., 1.) * self.media_state.snapshot().duration.max(0.);
                 self.effects.push(Effect::Media(MediaEffect::Seek(seconds)));
-                self.media.position = seconds;
+                self.media_state.set_position(seconds);
             }
             ViewerCommand::SetVolume(next) if self.viewing_media() => {
                 self.change_volume(next);

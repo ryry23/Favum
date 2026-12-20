@@ -1,6 +1,7 @@
 use super::ViewerService;
 use crate::{
     effect::{Effect, MediaEffect},
+    error::ViewerError,
     ports::MediaSnapshot,
     settings::volume,
 };
@@ -8,26 +9,126 @@ use pixhive_domain::viewing::Direction;
 use std::path::PathBuf;
 
 /// Playback state and preferences owned by the viewing model.
-#[allow(dead_code)]
 #[derive(Clone, Default)]
 pub(super) struct MediaState {
-    pub(super) snapshot: MediaSnapshot,
-    pub(super) volume: f32,
-    pub(super) autoplay: bool,
-    pub(super) volume_before_mute: Option<f32>,
-    pub(super) request: Option<(u64, PathBuf)>,
+    snapshot: MediaSnapshot,
+    volume: f32,
+    autoplay: bool,
+    volume_before_mute: Option<f32>,
+    request: Option<(u64, PathBuf)>,
 }
 
-#[allow(dead_code)]
+pub(super) enum Accepted {
+    None,
+    Ended,
+    Ready,
+    Error(ViewerError),
+}
+
 impl MediaState {
     pub(super) fn new(volume: f32) -> Self {
         Self {
-            snapshot: MediaSnapshot::default(),
+            snapshot: MediaSnapshot {
+                volume,
+                ..Default::default()
+            },
             volume,
             autoplay: false,
             volume_before_mute: None,
             request: None,
         }
+    }
+
+    pub(super) fn volume(&self) -> f32 {
+        self.volume
+    }
+
+    pub(super) fn snapshot(&self) -> &MediaSnapshot {
+        &self.snapshot
+    }
+
+    pub(super) fn autoplay(&self) -> bool {
+        self.autoplay
+    }
+
+    pub(super) fn set_autoplay(&mut self, autoplay: bool) {
+        self.autoplay = autoplay;
+    }
+
+    pub(super) fn toggle_autoplay(&mut self) {
+        self.autoplay = !self.autoplay;
+    }
+
+    pub(super) fn set_playing(&mut self, playing: bool) {
+        self.snapshot.playing = playing;
+    }
+
+    pub(super) fn set_position(&mut self, position: f64) {
+        self.snapshot.position = position;
+    }
+
+    pub(super) fn reset(&mut self) {
+        self.snapshot = MediaSnapshot {
+            volume: self.volume,
+            ..Default::default()
+        };
+        self.autoplay = false;
+        self.request = None;
+    }
+
+    pub(super) fn set_volume(&mut self, next: f32) -> Option<f32> {
+        let next = volume(next);
+        if next == self.volume {
+            return None;
+        }
+        if next == 0. {
+            self.volume_before_mute = Some(self.volume);
+        }
+        self.volume = next;
+        self.snapshot.volume = next;
+        Some(next)
+    }
+
+    pub(super) fn toggle_mute(&mut self) -> Option<f32> {
+        let next = if self.volume > 0. {
+            0.
+        } else {
+            self.volume_before_mute.unwrap_or(0.5)
+        };
+        self.set_volume(next)
+    }
+
+    pub(super) fn accept(&mut self, mut snapshot: MediaSnapshot) -> Accepted {
+        let was_playing = self.snapshot.playing;
+        let error = snapshot.error.clone();
+        if error.is_some() {
+            self.autoplay = false;
+        }
+        let ended = error.is_none() && was_playing && snapshot.ended;
+        snapshot.volume = self.volume;
+        self.snapshot = snapshot;
+        if let Some(err) = error {
+            return Accepted::Error(err);
+        }
+        if ended {
+            return Accepted::Ended;
+        }
+        if self.snapshot.ready && self.autoplay {
+            self.autoplay = false;
+            self.snapshot.playing = true;
+            return Accepted::Ready;
+        }
+        Accepted::None
+    }
+
+    pub(super) fn needs_open(&self, generation: u64, path: &PathBuf) -> bool {
+        self.request
+            .as_ref()
+            .is_none_or(|(g, p)| *g != generation || p != path)
+    }
+
+    pub(super) fn mark_opened(&mut self, generation: u64, path: PathBuf) {
+        self.request = Some((generation, path));
     }
 }
 
@@ -53,23 +154,16 @@ impl ViewerService {
         self.tab.show_media(path, false);
         self.activate();
         self.error = None;
-        self.media_state.autoplay = autoplay;
+        self.media_state.set_autoplay(autoplay);
         self.save();
         true
     }
     pub(super) fn change_volume(&mut self, next: f32) {
-        let next = volume(next);
-        if next == self.volume {
+        let Some(next) = self.media_state.set_volume(next) else {
             return;
-        }
-        if next == 0. {
-            self.media_state.volume_before_mute = Some(self.volume);
-        }
-        self.volume = next;
+        };
         self.effects
             .push(Effect::Media(MediaEffect::SetVolume(next)));
-        self.media.volume = next;
-        self.flush_effects();
         self.save();
     }
     pub(super) fn apply_media_snapshot(&mut self, snapshot: MediaSnapshot) {
@@ -81,21 +175,72 @@ impl ViewerService {
         {
             return;
         }
-        if let Some(error) = snapshot.error.clone() {
-            self.error = Some(error.to_string());
-            self.media_state.autoplay = false;
+        match self.media_state.accept(snapshot) {
+            Accepted::Error(error) => {
+                self.error = Some(error.to_string());
+            }
+            Accepted::Ended => {
+                self.step_media(Direction::Next, true);
+            }
+            Accepted::Ready => {
+                self.effects.push(Effect::Media(MediaEffect::Play));
+            }
+            Accepted::None => {}
         }
-        let was_playing = self.media.playing;
-        let ended = snapshot.error.is_none() && was_playing && snapshot.ended;
-        self.media = snapshot;
-        if ended && self.step_media(Direction::Next, true) {
-            return;
-        }
-        if self.media.ready && self.media_state.autoplay {
-            self.media_state.autoplay = false;
-            self.effects.push(Effect::Media(MediaEffect::Play));
-            self.media.playing = true;
-        }
-        self.media.volume = self.volume;
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn media_state_volume_and_mute_keep_snapshot_in_sync() {
+        let mut state = MediaState::new(0.8);
+        assert_eq!(state.volume(), 0.8);
+        assert_eq!(state.snapshot().volume, 0.8);
+
+        assert_eq!(state.set_volume(0.8), None);
+        assert_eq!(state.set_volume(0.4), Some(0.4));
+        assert_eq!(state.volume(), 0.4);
+        assert_eq!(state.snapshot().volume, 0.4);
+
+        assert_eq!(state.toggle_mute(), Some(0.0));
+        assert_eq!(state.volume(), 0.0);
+        assert_eq!(state.snapshot().volume, 0.0);
+
+        assert_eq!(state.toggle_mute(), Some(0.4));
+        assert_eq!(state.volume(), 0.4);
+        assert_eq!(state.snapshot().volume, 0.4);
+    }
+
+    #[test]
+    fn media_state_accept_reports_ended_ready_and_error() {
+        let mut state = MediaState::new(0.6);
+        let mut s = MediaSnapshot {
+            ready: true,
+            playing: true,
+            ..Default::default()
+        };
+        assert!(matches!(state.accept(s.clone()), Accepted::None));
+        assert_eq!(state.snapshot().volume, 0.6);
+
+        s.ended = true;
+        assert!(matches!(state.accept(s.clone()), Accepted::Ended));
+
+        let mut err = MediaSnapshot {
+            error: Some(ViewerError::PlaybackUnavailable),
+            ..Default::default()
+        };
+        state.set_autoplay(true);
+        assert!(matches!(state.accept(err.clone()), Accepted::Error(_)));
+        assert!(!state.autoplay());
+
+        err.error = None;
+        err.ready = true;
+        state.set_autoplay(true);
+        assert!(matches!(state.accept(err), Accepted::Ready));
+        assert!(!state.autoplay());
+        assert!(state.snapshot().playing);
     }
 }

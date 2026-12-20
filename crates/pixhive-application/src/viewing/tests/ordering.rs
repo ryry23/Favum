@@ -319,7 +319,7 @@ fn setting_changes_save_once_and_no_op_values_save_zero_times() {
     s.execute(ViewerCommand::SetVolume(0.5));
     assert_eq!(
         io.borrow_mut().take_calls(),
-        vec![Call::SetVolume(0.5), Call::Save]
+        vec![Call::Save, Call::SetVolume(0.5)]
     );
     s.execute(ViewerCommand::SetVolume(0.5));
     assert_eq!(io.borrow_mut().take_calls(), Vec::<Call>::new());

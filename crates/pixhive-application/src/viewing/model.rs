@@ -6,7 +6,6 @@ use crate::{
     effect::Effects,
     ids::VisitId,
     loading::{ImageRequest, LoadingCoordinator},
-    ports::MediaSnapshot,
     settings::NavExpand,
 };
 use pixhive_domain::{library::Library, viewing::DisplayMode};
@@ -27,8 +26,6 @@ pub struct Model {
     pub(super) error: Option<String>,
     pub(super) loading: LoadingCoordinator,
     pub(super) posted: Option<(Vec<ImageRequest>, Vec<ImageRequest>)>,
-    pub(super) media: MediaSnapshot,
-    pub(super) volume: f32,
     pub(super) media_state: MediaState,
     pub(super) preview: PreviewState,
     pub(super) effects: Effects,

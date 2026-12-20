@@ -1,24 +1,18 @@
-#[allow(dead_code)]
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash, PartialOrd, Ord)]
 pub struct Generation(u64);
 
-#[allow(dead_code)]
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash, PartialOrd, Ord)]
 pub struct Epoch(u64);
 
-#[allow(dead_code)]
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash, PartialOrd, Ord)]
 pub struct VisitId(u64);
 
-#[allow(dead_code)]
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash, PartialOrd, Ord)]
 pub struct PreviewId(u64);
 
-#[allow(dead_code)]
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash, PartialOrd, Ord)]
 pub struct OpenId(u64);
 
-#[allow(dead_code)]
 impl Generation {
     pub const fn new(value: u64) -> Self {
         Self(value)
@@ -33,7 +27,6 @@ impl Generation {
     }
 }
 
-#[allow(dead_code)]
 impl Epoch {
     pub const fn new(value: u64) -> Self {
         Self(value)
@@ -52,7 +45,6 @@ impl Epoch {
     }
 }
 
-#[allow(dead_code)]
 impl VisitId {
     pub const fn new(value: u64) -> Self {
         Self(value)
@@ -67,7 +59,6 @@ impl VisitId {
     }
 }
 
-#[allow(dead_code)]
 impl PreviewId {
     pub const fn new(value: u64) -> Self {
         Self(value)
@@ -82,7 +73,6 @@ impl PreviewId {
     }
 }
 
-#[allow(dead_code)]
 impl OpenId {
     pub const fn new(value: u64) -> Self {
         Self(value)

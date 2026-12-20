@@ -3,7 +3,7 @@
     ids::VisitId,
     loading::ImageResult,
     navigation::Destination,
-    ports::{BackgroundEvent, EffectRunner, MediaSnapshot, SettingsStore},
+    ports::{BackgroundEvent, EffectRunner, SettingsStore},
     settings::{AppSettings, NavGroup, thumbnail_edge, volume},
 };
 use pixhive_domain::{
@@ -103,8 +103,6 @@ impl ViewerService {
                 picking: false,
                 loading: Default::default(),
                 posted: None,
-                media: MediaSnapshot::default(),
-                volume: volume(settings.volume),
                 media_state: super::media::MediaState::new(volume(settings.volume)),
                 preview: super::preview::PreviewState::default(),
                 effects: Default::default(),
@@ -112,7 +110,7 @@ impl ViewerService {
             runner,
             store,
         };
-        let initial_volume = service.volume;
+        let initial_volume = service.media_state.volume();
         service
             .effects
             .push(Effect::Media(MediaEffect::SetVolume(initial_volume)));
@@ -125,7 +123,6 @@ impl ViewerService {
         service
     }
 
-    #[allow(dead_code)]
     pub fn view_model(&self) -> crate::view_model::ViewModel<'_> {
         crate::view_model::ViewModel::new(self)
     }

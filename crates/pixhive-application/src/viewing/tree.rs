@@ -4,14 +4,12 @@ use std::{
 };
 
 /// Cached child folder listings for navigation tree nodes.
-#[allow(dead_code)]
 #[derive(Default)]
 pub(super) struct TreeCache {
     pub(super) branches: HashMap<PathBuf, Vec<PathBuf>>,
     pub(super) pending: HashSet<PathBuf>,
 }
 
-#[allow(dead_code)]
 impl TreeCache {
     pub(super) fn is_pending(&self, path: &Path) -> bool {
         self.pending.contains(path)

@@ -131,33 +131,6 @@ impl crate::ports::EffectRunner for FakeBackend {
     }
 }
 
-/// Test `EffectRunner` that records received `Effect`s and returns queued `BackgroundEvent`s.
-#[allow(dead_code)]
-#[derive(Default)]
-pub(super) struct FakeRunner {
-    pub(super) effects: Vec<crate::effect::Effect>,
-    pub(super) events: Vec<BackgroundEvent>,
-}
-
-#[allow(dead_code)]
-impl FakeRunner {
-    pub(super) fn take_effects(&mut self) -> Vec<crate::effect::Effect> {
-        std::mem::take(&mut self.effects)
-    }
-    pub(super) fn push_event(&mut self, event: BackgroundEvent) {
-        self.events.push(event);
-    }
-}
-
-impl crate::ports::EffectRunner for FakeRunner {
-    fn run(&mut self, effects: Vec<crate::effect::Effect>) {
-        self.effects.extend(effects);
-    }
-    fn poll(&mut self) -> Vec<BackgroundEvent> {
-        std::mem::take(&mut self.events)
-    }
-}
-
 pub(super) struct FakeBackend(pub(super) Rc<RefCell<FakeIo>>);
 impl BackgroundPort for FakeBackend {
     fn request_tab_preview(&mut self, request: Option<TabPreviewRequest>) {
