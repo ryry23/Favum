@@ -1,7 +1,7 @@
 ---
+trigger: glob
 description: ビルドとテストは PATH を汚さないポータブルな toolchain で行う。PowerShell スクリプトを編集するときに使う。
 globs: "**/*.ps1"
-alwaysApply: false
 ---
 
 # 開発環境

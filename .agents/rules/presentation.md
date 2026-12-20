@@ -1,7 +1,7 @@
 ---
+trigger: glob
 description: Presentation の入力、描画、ImageCache。src/presentation を編集するときに使う。
-globs: src/presentation/**/*.rs
-alwaysApply: false
+globs: "**/src/presentation/**/*.rs"
 ---
 
 # Presentation

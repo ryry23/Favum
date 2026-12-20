@@ -1,6 +1,7 @@
 ---
 name: pixhive-verify
-description: PixHive の検証と開発環境。Rust、スクリプト、依存、起動処理を変更したとき、納品前、verify.ps1、テスト、ビルド、整形、toolchain、cargo、リリースの準備を求められたときに使う。PATH へツールを入れない。
+description: >-
+  PixHive の検証と開発環境。Rust、スクリプト、依存、起動処理を変更したとき、納品前、verify.ps1、テスト、ビルド、整形、toolchain、cargo、リリースの準備を求められたときに使う。PATH へツールを入れない。
 ---
 
 # 検証

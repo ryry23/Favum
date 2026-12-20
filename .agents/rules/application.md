@@ -1,7 +1,7 @@
 ---
+trigger: glob
 description: Application のポート、コマンド、#[path] 分割。src/application を編集するときに使う。
-globs: src/application/**/*.rs
-alwaysApply: false
+globs: "**/src/application/**/*.rs"
 ---
 
 # Application

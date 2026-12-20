@@ -1,7 +1,7 @@
 ---
+trigger: glob
 description: Domain は表示ルールだけを持つ。src/domain を編集するときに使う。
-globs: src/domain/**/*.rs
-alwaysApply: false
+globs: "**/src/domain/**/*.rs"
 ---
 
 # Domain

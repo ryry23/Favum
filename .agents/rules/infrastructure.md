@@ -1,7 +1,7 @@
 ---
+trigger: glob
 description: Infrastructure はポートの実装だけを行う。src/infrastructure を編集するときに使う。
-globs: src/infrastructure/**/*.rs
-alwaysApply: false
+globs: "**/src/infrastructure/**/*.rs"
 ---
 
 # Infrastructure
