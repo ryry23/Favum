@@ -12,7 +12,7 @@ use std::{path::PathBuf, sync::Arc};
 impl ViewerService {
     pub fn tab_count(&self) -> usize {
         self.background_tabs.tabs.len()
-            + usize::from(self.folder().is_some() || self.tab.content.is_favorites())
+            + usize::from(self.folder().is_some() || self.tab.content.is_root_list())
     }
     pub fn tab_kind(&self, i: usize) -> TabKind {
         self.tab_at(i).map_or(TabKind::Folder, TabState::kind)
@@ -23,6 +23,7 @@ impl ViewerService {
     pub fn tab_label(&self, i: usize) -> String {
         let path = match self.tab_kind(i) {
             TabKind::FavoritesList => return "お気に入り".into(),
+            TabKind::OpenedList => return "フォルダ".into(),
             TabKind::Image | TabKind::Document | TabKind::Media => self.tab_tip_path(i),
             _ => self.tab_folder(i),
         };
@@ -196,14 +197,13 @@ impl ViewerService {
             self.model.tab.browser.selection = None;
             self.activate();
         } else {
-            let next_active = self.model.mru.pop().filter(|&i| i < self.model.background_tabs.tabs.len());
-            self.model.active = next_active.unwrap_or_else(|| {
-                if index > 0 {
-                    index - 1
-                } else {
-                    0
-                }
-            });
+            let next_active = self
+                .model
+                .mru
+                .pop()
+                .filter(|&i| i < self.model.background_tabs.tabs.len());
+            self.model.active =
+                next_active.unwrap_or_else(|| if index > 0 { index - 1 } else { 0 });
             let next = self.model.background_tabs.tabs.remove(self.model.active);
             self.swap_tab(next);
             self.reveal_current();
@@ -286,7 +286,7 @@ impl ViewerService {
             return;
         };
         if let Some(folder) = c.folders.get(i) {
-            if self.tab.content.is_favorites() {
+            if self.tab.content.is_root_list() {
                 if background {
                     self.queue_own_root(folder.clone(), false);
                 } else {
@@ -343,7 +343,7 @@ impl ViewerService {
                 self.open_image_tab(c, index, true);
             } else {
                 self.suspend();
-                self.tab.show_image(index);
+                self.tab.view(index);
                 self.activate();
                 self.save();
             }
@@ -539,17 +539,13 @@ mod tests {
         s.execute(OpenItem(1));
         s.execute(Next);
         s.execute(Next);
-        assert_eq!(s.tab_count(), 2);
+        assert_eq!(s.tab_count(), 1);
         assert!(s.state().viewing);
+        assert!(s.can_navigate(Step::Back));
         s.execute(Navigate(Step::Back));
-        assert!(s.state().viewing);
-        s.execute(Navigate(Step::Up));
         assert!(!s.state().viewing);
-        assert_eq!(s.folder().cloned(), Some("root/b".into()));
-        assert_eq!(s.list_selection(), Some(3));
-        s.execute(SelectTab(0));
         assert_eq!(s.restore_position().0, 150.);
-        assert!(!s.state().viewing);
+        assert_eq!(s.folder().cloned(), Some("root/b".into()));
         s.execute(Navigate(Step::Back));
         s.poll();
         assert_eq!(s.folder().cloned(), Some("root".into()));
@@ -583,14 +579,10 @@ mod tests {
         assert_eq!(s.state().selected, Some(3));
         s.execute(OpenFolder("r".into()));
         s.poll();
-        assert_eq!(s.tab_count(), 2);
-        assert_eq!(s.active_index(), 1);
+        assert_eq!(s.tab_count(), 1);
+        assert_eq!(s.active_index(), 0);
         assert!(!s.state().viewing);
         assert_eq!(s.folder().cloned(), Some("r".into()));
-        s.execute(SelectTab(0));
-        assert!(s.state().viewing);
-        assert_eq!(s.state().selected, Some(3));
-        s.execute(CloseTab(1));
         s.execute(CloseTab(0));
         assert_eq!(s.tab_count(), 0);
         assert!(s.folder().is_none());
@@ -652,9 +644,9 @@ mod tests {
         s.poll();
         s.execute(OpenItem(1));
         let generation = s.generation();
-        let mut order = ["r", "r", "r/c", "r/b", "r/a"].to_vec();
-        for from in 0..5 {
-            for to in 0..5 {
+        let mut order = ["r", "r/c", "r/b", "r/a"].to_vec();
+        for from in 0..4 {
+            for to in 0..4 {
                 s.execute(MoveTab(from, to));
                 let moved = order.remove(from);
                 order.insert(to, moved);
@@ -847,6 +839,10 @@ mod tests {
                 TabKind::FavoritesList => {
                     s.execute(OpenFavoritesIndex);
                     s.execute(Previous); // None (default 0) - 1 => selection = Some(0)
+                }
+                TabKind::OpenedList => {
+                    s.execute(OpenOpenedIndex);
+                    s.execute(Previous);
                 }
                 TabKind::Image => {
                     s.execute(OpenItem(4)); // opens new foreground image tab at index 2 (selected = Some(1)), list tab is at 1

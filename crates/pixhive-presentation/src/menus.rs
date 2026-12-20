@@ -296,9 +296,13 @@ impl Viewer {
                         menu.child(item("list-open", "開く").on_click(cx.listener(
                             move |v, _, _, cx| v.command(ViewerCommand::OpenItem(index), cx),
                         )))
-                        .child(item("list-new-tab", "新しいタブで開く").on_click(cx.listener(
-                            move |v, _, _, cx| v.command(ViewerCommand::BackgroundItem(index), cx),
-                        )))
+                        .child(
+                            item("list-new-tab", "新しいタブで開く").on_click(cx.listener(
+                                move |v, _, _, cx| {
+                                    v.command(ViewerCommand::BackgroundItem(index), cx)
+                                },
+                            )),
+                        )
                         .child(
                             item("list-explorer", "エクスプローラで開く").on_click(cx.listener(
                                 move |v, _, _, cx| {
@@ -317,9 +321,11 @@ impl Viewer {
                     menu.child(item("list-open", "開く").on_click(cx.listener(
                         move |v, _, _, cx| v.command(ViewerCommand::OpenItem(index), cx),
                     )))
-                    .child(item("list-new-tab", "新しいタブで開く").on_click(cx.listener(
-                        move |v, _, _, cx| v.command(ViewerCommand::BackgroundItem(index), cx),
-                    )))
+                    .child(
+                        item("list-new-tab", "新しいタブで開く").on_click(cx.listener(
+                            move |v, _, _, cx| v.command(ViewerCommand::BackgroundItem(index), cx),
+                        )),
+                    )
                     .child(
                         item("list-explorer", "エクスプローラで表示").on_click(cx.listener(
                             move |v, _, _, cx| {

@@ -43,6 +43,13 @@ impl ViewerService {
                         ..Default::default()
                     });
                 }
+                if tab.content.is_opened() {
+                    return Some(SavedTab {
+                        opened_list: true,
+                        offset: tab.nav.offset.round() as u32,
+                        ..Default::default()
+                    });
+                }
                 let folder = tab.folder()?.clone();
                 let selection = tab
                     .browser
@@ -62,6 +69,7 @@ impl ViewerService {
                     offset: tab.nav.offset.round() as u32,
                     root: tab.root.clone(),
                     favorites_list: false,
+                    opened_list: false,
                 })
             })
             .collect()
@@ -83,7 +91,7 @@ impl ViewerService {
             let mut seen = std::collections::HashSet::new();
             seen.insert((first.root.clone(), first.folder.clone()));
             for t in &state.tabs {
-                if t.favorites_list {
+                if t.favorites_list || t.opened_list {
                     continue;
                 }
                 let root = t
@@ -124,6 +132,18 @@ impl ViewerService {
                 }
                 let mut tab = TabState {
                     content: super::tab_content::TabContent::Favorites,
+                    ..Default::default()
+                };
+                tab.nav.offset = saved.offset as f32;
+                tabs.push(tab);
+                continue;
+            }
+            if saved.opened_list {
+                if i <= state.active {
+                    active = tabs.len();
+                }
+                let mut tab = TabState {
+                    content: super::tab_content::TabContent::Opened,
                     ..Default::default()
                 };
                 tab.nav.offset = saved.offset as f32;
@@ -223,11 +243,11 @@ mod tests {
         }
         again.poll();
         again.poll();
-        assert_eq!(again.tab_count(), 4);
-        assert_eq!(again.active_index(), 2);
-        assert_eq!(again.tab_folder(3), Some(&PathBuf::from("r/b")));
+        assert_eq!(again.tab_count(), 3);
+        assert_eq!(again.active_index(), 1);
+        assert_eq!(again.tab_folder(2), Some(&PathBuf::from("r/b")));
         assert_eq!(again.tab_progress(0), Some((2, 5)));
-        assert_eq!(again.tab_progress(2), Some((4, 5)));
+        assert_eq!(again.tab_progress(1), Some((4, 5)));
         assert!(!again.can_navigate(Step::Back));
         again.execute(SelectTab(1));
         assert_eq!(again.restore_position().0, 120.);
