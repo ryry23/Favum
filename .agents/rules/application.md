@@ -13,10 +13,4 @@ globs: "**/crates/pixhive-application/src/**/*.rs"
 - `BackgroundPort` は一つに保つ。能力別ポートへ分けない。
 - `ImageCache` は Presentation の型。ここへ移さない。
 
-`tabs.rs`、`visit.rs`、`restore.rs`、`background_tabs.rs` は `service.rs` の `#[path]` 子モジュール。`viewing/mod.rs` へ移すと `ViewerService` の非公開フィールドに届かない。届かせるためにフィールドを `pub` にしない。
-
-```rust
-// service.rs に残す
-#[path = "tabs.rs"]
-mod tabs;
-```
+`tabs.rs`、`visit.rs`、`restore.rs`、`background_tabs.rs` は `viewing/mod.rs` 配下の通常モジュール（`#[path]` 不使用）。`Model` のフィールドは `pub(super)` にして同じ `viewing` モジュール内から参照し、`pub` にはしない。

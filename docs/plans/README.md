@@ -12,7 +12,7 @@
 |---|---|---|
 | 実装中 | [テストコード リファクタリング計画](TEST_CLEANUP.md) | `viewing/tests.rs` の 6 ファイル分割・計測完了。残りは `tab.rs` / `document/pdf.rs` などの確認 |
 | 実装中 | [ミリ秒遅延の計測・ベンチマーク](PERFORMANCE_BENCHMARK.md) | オフライン計測（`scripts/bench.ps1`）導入済み。必要ならオンライン計測（`perf-log` feature）を追加 |
-| 計画済み | [リファクタ設計](REFACTOR_DESIGN.md) | 段 1（文書のずれと依存の整理）から着手するか |
+| 実装中 | [リファクタ設計](REFACTOR_DESIGN.md) | 段 2（未使用を消し、`MediaState` に一本化し、`Msg` を消す） |
 
 ## 状態の意味
 
