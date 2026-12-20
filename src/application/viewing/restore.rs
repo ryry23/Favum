@@ -179,7 +179,7 @@ impl ViewerService {
 
 #[cfg(test)]
 mod tests {
-    use super::super::super::harness::{FakeBackend, FakeStore, folder, setup};
+    use super::super::harness::{FakeBackend, FakeStore, folder, setup};
     use crate::{
         application::{
             ports::BackgroundEvent,

@@ -429,7 +429,7 @@ impl ViewerService {
 
 #[cfg(test)]
 mod tests {
-    use super::super::super::harness::{folder, setup};
+    use super::super::harness::{folder, setup};
     use crate::{application::viewing::ViewerCommand, domain::navigation::Step};
     use std::path::PathBuf;
     #[test]

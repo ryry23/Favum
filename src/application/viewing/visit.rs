@@ -338,7 +338,7 @@ impl ViewerService {
 
 #[cfg(test)]
 mod tests {
-    use super::super::super::harness::{folder, setup};
+    use super::super::harness::{folder, setup};
     use crate::{
         application::{browsing::FolderContents, ports::BackgroundEvent, viewing::ViewerCommand},
         domain::{image::ImageMetadata, navigation::Step},

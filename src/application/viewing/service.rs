@@ -60,40 +60,32 @@ pub(crate) enum ViewerCommand {
     SeekMedia(f64),
     SetVolume(f32),
 }
-#[path = "background_tabs.rs"]
-mod background_tabs;
-#[path = "restore.rs"]
-mod restore;
-#[path = "tabs.rs"]
-mod tabs;
-#[path = "visit.rs"]
-mod visit;
 pub(crate) struct ViewerService {
-    library: Library,
-    nav: NavExpand,
-    nav_branches: HashMap<PathBuf, Vec<PathBuf>>,
-    nav_pending: HashSet<PathBuf>,
-    tab: TabState,
-    background_tabs: background_tabs::BackgroundTabs,
-    restoring: Option<restore::Restore>,
-    active: usize,
-    visit_id: VisitId,
-    display_mode: DisplayMode,
-    thumbnail_edge: u32,
-    picking: bool,
-    error: Option<String>,
-    loading: LoadingCoordinator,
-    posted: Option<(Vec<ImageRequest>, Vec<ImageRequest>)>,
-    media: MediaSnapshot,
-    volume: f32,
-    autoplay: bool,
-    volume_before_mute: Option<f32>,
-    preview_id: PreviewId,
-    preview_request: Option<TabPreviewRequest>,
-    preview_result: Option<DecodedImage>,
-    media_request: Option<(u64, PathBuf)>,
-    backend: Box<dyn BackgroundPort>,
-    store: Box<dyn SettingsStore>,
+    pub(super) library: Library,
+    pub(super) nav: NavExpand,
+    pub(super) nav_branches: HashMap<PathBuf, Vec<PathBuf>>,
+    pub(super) nav_pending: HashSet<PathBuf>,
+    pub(super) tab: TabState,
+    pub(super) background_tabs: super::background_tabs::BackgroundTabs,
+    pub(super) restoring: Option<super::restore::Restore>,
+    pub(super) active: usize,
+    pub(super) visit_id: VisitId,
+    pub(super) display_mode: DisplayMode,
+    pub(super) thumbnail_edge: u32,
+    pub(super) picking: bool,
+    pub(super) error: Option<String>,
+    pub(super) loading: LoadingCoordinator,
+    pub(super) posted: Option<(Vec<ImageRequest>, Vec<ImageRequest>)>,
+    pub(super) media: MediaSnapshot,
+    pub(super) volume: f32,
+    pub(super) autoplay: bool,
+    pub(super) volume_before_mute: Option<f32>,
+    pub(super) preview_id: PreviewId,
+    pub(super) preview_request: Option<TabPreviewRequest>,
+    pub(super) preview_result: Option<DecodedImage>,
+    pub(super) media_request: Option<(u64, PathBuf)>,
+    pub(super) backend: Box<dyn BackgroundPort>,
+    pub(super) store: Box<dyn SettingsStore>,
 }
 /// `true` when the list tab should move to `path`. An image tab never matches.
 fn list_nav(tab: &TabState, path: &Path) -> Option<bool> {
@@ -111,7 +103,7 @@ impl ViewerService {
     pub fn state(&self) -> &ViewerState {
         &self.tab.viewer
     }
-    fn state_mut(&mut self) -> &mut ViewerState {
+    pub(super) fn state_mut(&mut self) -> &mut ViewerState {
         &mut self.tab.viewer
     }
     pub fn folder(&self) -> Option<&PathBuf> {
@@ -176,7 +168,7 @@ impl ViewerService {
             restoring: settings
                 .tabs
                 .take()
-                .map(|tabs| restore::Restore::new(tabs, settings.active)),
+                .map(|tabs| super::restore::Restore::new(tabs, settings.active)),
             active: 0,
             visit_id: VisitId::default(),
             display_mode: settings.display_mode,
@@ -394,7 +386,7 @@ impl ViewerService {
         self.library
             .can_explore(self.root().map(PathBuf::as_path), path)
     }
-    fn root_for(&self, path: &Path) -> Option<PathBuf> {
+    pub(super) fn root_for(&self, path: &Path) -> Option<PathBuf> {
         let mut best = self.root().filter(|root| contains(root, path));
         for opened in self.library.opened() {
             if contains(opened, path)
@@ -458,7 +450,7 @@ impl ViewerService {
         }
         best.map(|(_, index, enter)| (index, enter))
     }
-    fn open_nav(&mut self, path: PathBuf) {
+    pub(super) fn open_nav(&mut self, path: PathBuf) {
         if let Some((index, enter)) = self.nearest_list_tab(&path) {
             if index != self.active {
                 self.select_tab_with(index, false);
@@ -481,7 +473,7 @@ impl ViewerService {
         self.nav.toggle(group, &origin, &path);
         self.save();
     }
-    fn origin_in(&self, group: NavGroup, path: &Path) -> Option<PathBuf> {
+    pub(super) fn origin_in(&self, group: NavGroup, path: &Path) -> Option<PathBuf> {
         match group {
             NavGroup::Favorites => self.library.favorite_origin(path),
             NavGroup::Opened => self.library.opened_origin(path),
@@ -538,7 +530,7 @@ impl ViewerService {
         self.activate();
         self.save();
     }
-    fn align_opened(&mut self, requested: &Path, canonical: &Path) {
+    pub(super) fn align_opened(&mut self, requested: &Path, canonical: &Path) {
         self.library.align_opened(requested, canonical);
     }
     fn open_registered(&mut self, path: PathBuf) {

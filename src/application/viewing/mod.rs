@@ -1,7 +1,11 @@
+mod background_tabs;
+mod restore;
 mod service;
 mod state;
 mod tab;
 mod tab_content;
+mod tabs;
+mod visit;
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) enum TabKind {
     FavoritesList,
