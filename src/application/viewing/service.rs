@@ -689,22 +689,15 @@ impl ViewerService {
         if self.picking && !super::modal::Modal::PickingFolder.allows(&command) {
             return;
         }
-        let contents = self.current_contents();
-        let count = self.view_count();
-        let items = contents.as_ref().map_or(0, |c| c.item_count());
         match command {
             ViewerCommand::OpenRoot(path) => self.open_registered(path),
-            ViewerCommand::OpenRecent(path) if !self.picking => {
+            ViewerCommand::OpenRecent(path) => {
                 self.queue_own_root(path, true);
             }
-            ViewerCommand::OpenFavorite(path) | ViewerCommand::OpenOpened(path)
-                if !self.picking =>
-            {
+            ViewerCommand::OpenFavorite(path) | ViewerCommand::OpenOpened(path) => {
                 self.open_nav(path)
             }
-            ViewerCommand::BackgroundFavorite(path) | ViewerCommand::BackgroundOpened(path)
-                if !self.picking =>
-            {
+            ViewerCommand::BackgroundFavorite(path) | ViewerCommand::BackgroundOpened(path) => {
                 self.queue_own_root(path, false)
             }
             ViewerCommand::Navigate(step) if self.can_navigate(step) => {
@@ -719,7 +712,7 @@ impl ViewerService {
                     self.go_to(path.to_owned(), Some(step));
                 }
             }
-            ViewerCommand::OpenInExplorer(path) if !self.picking && self.can_explore(&path) => {
+            ViewerCommand::OpenInExplorer(path) if self.can_explore(&path) => {
                 self.effects
             .push(crate::application::effect::Effect::OpenInExplorer {
                 scope: self.tab.root.clone().unwrap_or_default(),
@@ -727,34 +720,33 @@ impl ViewerService {
             });
             }
             ViewerCommand::AddFavorite(path)
-                if !self.picking && self.root().is_some_and(|root| contains(root, &path)) =>
+                if self.root().is_some_and(|root| contains(root, &path)) =>
             {
                 self.add_favorite(path);
             }
-            ViewerCommand::RemoveFavorite(path) if !self.picking => self.remove_favorite(path),
-            ViewerCommand::RemoveOpened(path) if !self.picking => self.remove_opened(path),
+            ViewerCommand::RemoveFavorite(path) => self.remove_favorite(path),
+            ViewerCommand::RemoveOpened(path) => self.remove_opened(path),
             ViewerCommand::CollapseTree => {
                 self.nav.collapse_root(NavGroup::Opened);
                 self.save();
             }
-            ViewerCommand::ToggleGroup(group) if !self.picking => {
+            ViewerCommand::ToggleGroup(group) => {
                 self.nav.toggle_group(group);
                 self.save();
             }
             ViewerCommand::OpenFavoritesIndex => self.open_favorites_index(),
             ViewerCommand::ToggleFavorite(path)
-                if !self.picking
-                    && (self
+                if self
+                    .library
+                    .favorites()
+                    .iter()
+                    .any(|favorite| favorite == &path)
+                    || self.root().is_some_and(|root| contains(root, &path))
+                    || self
                         .library
-                        .favorites()
+                        .opened()
                         .iter()
-                        .any(|favorite| favorite == &path)
-                        || self.root().is_some_and(|root| contains(root, &path))
-                        || self
-                            .library
-                            .opened()
-                            .iter()
-                            .any(|opened| contains(opened, &path))) =>
+                        .any(|opened| contains(opened, &path)) =>
             {
                 if self
                     .library
@@ -767,42 +759,44 @@ impl ViewerService {
                     self.add_favorite(path);
                 }
             }
-            ViewerCommand::ToggleBranch { group, path } if !self.picking => {
+            ViewerCommand::ToggleBranch { group, path } => {
                 self.toggle_nav(group, path);
             }
-            ViewerCommand::OpenFolder(path) if !self.picking => {
+            ViewerCommand::OpenFolder(path) => {
                 if !self.state().viewing && self.root().is_some_and(|root| contains(root, &path)) {
                     self.go_to(path, None);
                 } else {
                     self.open_nav(path);
                 }
             }
-            ViewerCommand::MoveTab(from, to) if !self.picking => self.move_tab(from, to),
-            ViewerCommand::SelectTab(i) if !self.picking => self.select_tab(i),
-            ViewerCommand::CloseTab(i) if !self.picking => self.close_tab(i),
-            ViewerCommand::PickFolder if !self.picking => {
+            ViewerCommand::MoveTab(from, to) => self.move_tab(from, to),
+            ViewerCommand::SelectTab(i) => self.select_tab(i),
+            ViewerCommand::CloseTab(i) => self.close_tab(i),
+            ViewerCommand::PickFolder => {
                 self.picking = true;
                 self.effects
                     .push(crate::application::effect::Effect::PickFolder);
             }
-            ViewerCommand::PickFolder => {}
-            ViewerCommand::BackgroundFolder(path) if !self.picking => self.queue_folder(path),
-            ViewerCommand::BackgroundItem(i) if !self.picking && !self.state().viewing => {
-                self.open_item(i, true)
-            }
-            ViewerCommand::OpenItem(i) if !self.picking && !self.state().viewing => {
-                self.open_item(i, false)
-            }
+            ViewerCommand::BackgroundFolder(path) => self.queue_folder(path),
+            ViewerCommand::BackgroundItem(i) if !self.state().viewing => self.open_item(i, true),
+            ViewerCommand::OpenItem(i) if !self.state().viewing => self.open_item(i, false),
 
             ViewerCommand::ShowList if self.state().viewing => self.local_step(Step::Back),
-            ViewerCommand::Next if !self.state().viewing => self.move_selection(1, items),
-            ViewerCommand::Previous if !self.state().viewing => self.move_selection(-1, items),
+            ViewerCommand::Next if !self.state().viewing => {
+                let items = self.current_contents().map_or(0, |c| c.item_count());
+                self.move_selection(1, items);
+            }
+            ViewerCommand::Previous if !self.state().viewing => {
+                let items = self.current_contents().map_or(0, |c| c.item_count());
+                self.move_selection(-1, items);
+            }
             ViewerCommand::Next | ViewerCommand::Previous if !self.viewing_media() => {
                 let direction = if command == ViewerCommand::Next {
                     Direction::Next
                 } else {
                     Direction::Previous
                 };
+                let count = self.view_count();
                 let mode = self.display_mode;
                 if let Some(viewer) = self.tab.content.viewer_mut() {
                     viewer.navigate(mode, count, direction);
@@ -810,12 +804,13 @@ impl ViewerService {
                 self.tab.record_image();
             }
             ViewerCommand::Seek(index) if self.state().viewing && !self.viewing_media() => {
+                let count = self.view_count();
                 let mode = self.display_mode;
                 if self.state_mut().seek(mode, count, index) {
                     self.tab.record_image();
                 }
             }
-            ViewerCommand::StepMedia(direction) if self.viewing_media() && !self.picking => {
+            ViewerCommand::StepMedia(direction) if self.viewing_media() => {
                 if let Some(path) = self.media_neighbor(direction).cloned() {
                     let playing = self.media.playing || self.autoplay;
                     self.suspend();
@@ -864,13 +859,16 @@ impl ViewerService {
             ViewerCommand::SetVolume(next) if self.viewing_media() => {
                 self.change_volume(next);
             }
-            ViewerCommand::MoveSelection(delta) => self.move_selection(delta, items),
-            ViewerCommand::RefreshFolder if !self.picking => self.refresh_folder(),
+            ViewerCommand::MoveSelection(delta) => {
+                let items = self.current_contents().map_or(0, |c| c.item_count());
+                self.move_selection(delta, items);
+            }
+            ViewerCommand::RefreshFolder => self.refresh_folder(),
             ViewerCommand::SetDisplayMode(mode) if !self.viewing_media() => {
                 self.display_mode = mode;
                 self.save();
             }
-            ViewerCommand::SetThumbnailEdge(edge) if !self.picking => {
+            ViewerCommand::SetThumbnailEdge(edge) => {
                 let edge = thumbnail_edge(edge);
                 if edge != self.thumbnail_edge {
                     let factor = thumbnail_pitch(edge) / thumbnail_pitch(self.thumbnail_edge);
