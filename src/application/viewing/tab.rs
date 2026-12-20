@@ -2,6 +2,7 @@ use super::{TabKind, ViewerState};
 use crate::application::{
     browsing::{BrowserState, FolderContents},
     navigation::Navigation,
+    ports::TabPreviewTarget,
 };
 use std::{path::PathBuf, sync::Arc};
 
@@ -144,6 +145,35 @@ impl TabState {
         } else {
             TabKind::Folder
         }
+    }
+    pub(super) fn progress(&self) -> Option<(usize, usize)> {
+        if self.document.is_some() {
+            let selected = self.viewer.selected?;
+            return (self.frames > 0).then_some((selected + 1, self.frames));
+        }
+        if self.media.is_some() {
+            return None;
+        }
+        Some((self.viewer.selected? + 1, self.current()?.images.len()))
+    }
+    pub(super) fn tip_path(&self) -> Option<&PathBuf> {
+        match self.kind() {
+            TabKind::FavoritesList => None,
+            TabKind::Folder => self.folder(),
+            _ => self.image(),
+        }
+    }
+    pub(super) fn preview_target(&self) -> Option<TabPreviewTarget> {
+        let frame = match self.kind() {
+            TabKind::Image => None,
+            TabKind::Document => Some(self.viewer.selected.unwrap_or(0) as u32),
+            _ => return None,
+        };
+        Some(TabPreviewTarget {
+            root: self.root.clone()?,
+            path: self.image()?.clone(),
+            frame,
+        })
     }
     pub(super) fn clear_open(&mut self) {
         self.document = None;

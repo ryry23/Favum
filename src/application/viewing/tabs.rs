@@ -4,7 +4,7 @@ use crate::{
         browsing::FolderContents,
         loading::DecodedImage,
         navigation::{Destination, Visit},
-        ports::{TabPreviewRequest, TabPreviewTarget},
+        ports::TabPreviewRequest,
         viewing::{TabKind, ViewerState, tab::TabState},
     },
     domain::navigation::{Step, contains},
@@ -20,11 +20,7 @@ impl ViewerService {
         self.tab_at(i).map_or(TabKind::Folder, TabState::kind)
     }
     pub fn tab_tip_path(&self, i: usize) -> Option<&PathBuf> {
-        match self.tab_kind(i) {
-            TabKind::FavoritesList => None,
-            TabKind::Folder => self.tab_folder(i),
-            _ => self.tab_at(i)?.image(),
-        }
+        self.tab_at(i)?.tip_path()
     }
     pub fn tab_label(&self, i: usize) -> String {
         let path = match self.tab_kind(i) {
@@ -40,18 +36,8 @@ impl ViewerService {
         })
         .unwrap_or_else(|| "一覧".into())
     }
-    fn tab_preview_target(&self, i: usize) -> Option<TabPreviewTarget> {
-        let tab = self.tab_at(i)?;
-        let frame = match self.tab_kind(i) {
-            TabKind::Image => None,
-            TabKind::Document => Some(tab.viewer.selected.unwrap_or(0) as u32),
-            _ => return None,
-        };
-        Some(TabPreviewTarget {
-            root: tab.root.clone()?,
-            path: tab.image()?.clone(),
-            frame,
-        })
+    fn tab_preview_target(&self, i: usize) -> Option<crate::application::ports::TabPreviewTarget> {
+        self.tab_at(i)?.preview_target()
     }
     pub fn update_tab_preview(&mut self, index: Option<usize>, edge: u32) -> Option<u64> {
         let target = index.and_then(|i| self.tab_preview_target(i));
@@ -93,15 +79,7 @@ impl ViewerService {
         self.tab_at(i)?.folder()
     }
     pub fn tab_progress(&self, i: usize) -> Option<(usize, usize)> {
-        let tab = self.tab_at(i)?;
-        if tab.document.is_some() {
-            let selected = tab.viewer.selected?;
-            return (tab.frames > 0).then_some((selected + 1, tab.frames));
-        }
-        if tab.media.is_some() {
-            return None;
-        }
-        Some((tab.viewer.selected? + 1, tab.current()?.images.len()))
+        self.tab_at(i)?.progress()
     }
     fn swap_tab(&mut self, next: TabState) -> TabState {
         self.suspend();
