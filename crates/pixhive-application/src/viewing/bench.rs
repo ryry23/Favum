@@ -1,4 +1,7 @@
-use super::harness::{folder, setup};
+use super::{
+    ViewerCommand,
+    harness::{folder, setup},
+};
 use std::time::{Duration, Instant};
 
 fn report_bench(name: &str, mut samples: Vec<Duration>) {
@@ -30,4 +33,23 @@ fn bench_folder_open_2000_items() {
         samples.push(start.elapsed());
     }
     report_bench("app.folder_loaded_2000_items", samples);
+}
+
+#[test]
+#[ignore]
+fn bench_next_image_200_steps() {
+    let (mut svc, io, _saved) = setup();
+    let path = "C:/bench/next_steps";
+    let epoch = io.borrow().scans.last().map(|(e, _)| *e).unwrap_or(1);
+    folder(&io, epoch, path, 2000);
+    svc.poll();
+    svc.execute(ViewerCommand::OpenItem(0));
+
+    let mut samples = Vec::with_capacity(200);
+    for _ in 0..200 {
+        let start = Instant::now();
+        svc.execute(ViewerCommand::Next);
+        samples.push(start.elapsed());
+    }
+    report_bench("app.next_image_200_steps", samples);
 }
