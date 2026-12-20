@@ -69,14 +69,34 @@ fn section_break() -> Div {
         .child(div().h(px(2.)).w_full().bg(rgb(0x8a7d72)))
 }
 pub(super) struct Browser {
-    pub columns: usize,
-    pub reveal: bool,
+    columns: usize,
+    reveal: bool,
     tree_offset: f32,
     reveal_tree: bool,
-    pub(super) offset: f32,
-    pub(super) list_width: f32,
-    pub(super) thumbnail_wheel: f32,
+    offset: f32,
+    list_width: f32,
+    thumbnail_wheel: f32,
     generation: Option<u64>,
+}
+impl Browser {
+    pub(super) fn columns(&self) -> usize {
+        self.columns
+    }
+    pub(super) fn set_reveal(&mut self, reveal: bool) {
+        self.reveal = reveal;
+    }
+    pub(super) fn anchor_offset(&mut self, old_pitch: f32, new_pitch: f32) {
+        self.offset = layout::anchored_offset(
+            self.offset,
+            self.columns,
+            old_pitch,
+            new_pitch,
+            self.list_width,
+        );
+    }
+    pub(super) fn thumbnail_wheel_steps(&mut self, y: f32, precise: bool) -> i32 {
+        layout::thumbnail_scroll_steps(&mut self.thumbnail_wheel, y, precise)
+    }
 }
 impl Default for Browser {
     fn default() -> Self {
@@ -450,7 +470,7 @@ impl Viewer {
                 );
                 top += height;
             }
-            split = title_bar::split_width(w, self.sidebar.read(cx).width);
+            split = title_bar::split_width(w, self.sidebar.read(cx).width());
             pane = pane
                 .child(
                     div()
@@ -487,7 +507,7 @@ impl Viewer {
                         .on_mouse_down(
                             MouseButton::Left,
                             cx.listener(|v, _, _, cx| {
-                                v.sidebar.update(cx, |s, _| s.resizing = true);
+                                v.sidebar.update(cx, |s, _| s.start_resizing());
                             }),
                         ),
                 );

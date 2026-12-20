@@ -83,6 +83,8 @@
 | 閲覧モデル | `Model` | Application の状態全体。`update` で変える（閲覧状態 `ViewerState` とは別） |
 | 操作待ち | `Modal` | フォルダ選択中など、他の操作を止めている状態 |
 | 画面用の値 | `ViewModel` | Presentation が読む、読み取り専用の窓（閲覧状態 `ViewerState` とは別） |
+| 一時状態のリセット判定 | `Reset` / `reset_for` | `ViewerCommand` ごとにシーク・音量ポップアップ・タブホバーを消すかどうかを表す値と分類関数 |
+| コマンド転送 | `forward` | 子 Entity が発行した `ViewerCommand` を `Viewer::command` へ転送する登録補助関数 |
 
 ## 命名規則
 

@@ -11,13 +11,13 @@ struct SlotAnimation {
 }
 
 pub(super) struct ImagePane {
-    pub clicks: window::ImageClicks,
-    pub direction: Direction,
-    pub wheel_step: Option<Instant>,
-    pub wheel_input: Option<Instant>,
-    pub wheel_sum: f32,
-    pub media_frame: Option<MediaFrame>,
-    pub media_click: bool,
+    clicks: window::ImageClicks,
+    direction: Direction,
+    wheel_step: Option<Instant>,
+    wheel_input: Option<Instant>,
+    wheel_sum: f32,
+    media_frame: Option<MediaFrame>,
+    media_click: bool,
     animations: Vec<SlotAnimation>,
     anim_task: Option<Task<()>>,
     anim_wake_at: Option<Instant>,
@@ -55,6 +55,75 @@ impl ImagePane {
         self.anim_task = None;
         self.anim_wake_at = None;
         self.animations.clear();
+    }
+
+    pub(super) fn reset_clicks(&mut self) {
+        self.clicks = Default::default();
+    }
+
+    pub(super) fn reset_media_click(&mut self) {
+        self.clicks = Default::default();
+        self.media_click = false;
+    }
+
+    pub(super) fn set_direction(&mut self, direction: Direction) {
+        self.direction = direction;
+    }
+
+    pub(super) fn set_media_click(&mut self, active: bool) {
+        self.media_click = active;
+    }
+
+    pub(super) fn take_media_click(&mut self) -> bool {
+        std::mem::replace(&mut self.media_click, false)
+    }
+
+    pub(super) fn should_toggle_maximize(&mut self, in_band: bool, click_count: usize) -> bool {
+        self.clicks.should_toggle(in_band, click_count)
+    }
+
+    pub(super) fn step_wheel(&mut self, now: Instant, y: f32, precise: bool) -> bool {
+        if self
+            .wheel_input
+            .is_none_or(|t| now.duration_since(t).as_millis() > 250)
+            || self.wheel_sum.signum() != y.signum()
+        {
+            self.wheel_sum = 0.;
+        }
+        self.wheel_input = Some(now);
+        if self
+            .wheel_step
+            .is_some_and(|t| now.duration_since(t).as_millis() < 180)
+        {
+            self.wheel_sum = 0.;
+            return false;
+        }
+        self.wheel_sum += y;
+        if precise && self.wheel_sum.abs() < 40. {
+            return false;
+        }
+        self.wheel_sum = 0.;
+        self.wheel_step = Some(now);
+        true
+    }
+
+    pub(super) fn cached_media_frame(
+        &self,
+        generation: u64,
+        frame_id: u64,
+    ) -> Option<Arc<RenderImage>> {
+        self.media_frame
+            .as_ref()
+            .filter(|(id, _)| *id == (generation, frame_id))
+            .map(|(_, image)| image.clone())
+    }
+
+    pub(super) fn replace_media_frame(
+        &mut self,
+        key: (u64, u64),
+        image: Arc<RenderImage>,
+    ) -> Option<Arc<RenderImage>> {
+        self.media_frame.replace((key, image)).map(|(_, old)| old)
     }
 }
 

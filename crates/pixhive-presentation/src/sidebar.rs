@@ -3,9 +3,31 @@ use pixhive_application::viewing::NavGroup;
 use std::path::{Path, PathBuf};
 
 pub(super) struct Sidebar {
-    pub hover_favorite: Option<(NavGroup, PathBuf)>,
-    pub width: f32,
-    pub resizing: bool,
+    hover_favorite: Option<(NavGroup, PathBuf)>,
+    width: f32,
+    resizing: bool,
+}
+
+impl Sidebar {
+    pub(super) fn width(&self) -> f32 {
+        self.width
+    }
+    pub(super) fn is_resizing(&self) -> bool {
+        self.resizing
+    }
+    pub(super) fn start_resizing(&mut self) {
+        self.resizing = true;
+    }
+    pub(super) fn stop_resizing(&mut self) {
+        self.resizing = false;
+    }
+    pub(super) fn drag_width(&mut self, x: f32, still_resizing: bool) -> bool {
+        self.resizing = still_resizing;
+        if still_resizing {
+            self.width = x;
+        }
+        still_resizing
+    }
 }
 
 impl Default for Sidebar {

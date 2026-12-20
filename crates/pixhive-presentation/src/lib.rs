@@ -4,6 +4,7 @@ mod title_bar;
 mod window;
 use pixhive_domain::navigation::Step;
 mod browser;
+mod command_reset;
 mod home;
 mod image_cache;
 mod image_pane;
@@ -41,6 +42,13 @@ pub struct Viewer {
     _wake: Task<()>,
 }
 
+fn forward<E: EventEmitter<ViewerCommand> + 'static>(entity: &Entity<E>, cx: &mut Context<Viewer>) {
+    cx.subscribe(entity, |viewer, _, command: &ViewerCommand, cx| {
+        viewer.command(command.clone(), cx);
+    })
+    .detach();
+}
+
 impl Viewer {
     pub fn new(
         service: ViewerService,
@@ -50,7 +58,7 @@ impl Viewer {
     ) -> Self {
         window
             .observe_release(&cx.entity(), cx, |v, window, cx| {
-                v.title_bar.update(cx, |t, _| t.preview.clear(window));
+                v.title_bar.update(cx, |t, _| t.clear_preview(window));
                 v.image_pane.update(cx, |p, _| p.clear_animations(window));
             })
             .detach();
@@ -64,35 +72,17 @@ impl Viewer {
             }
         });
         let title_bar = cx.new(|_| title_bar::TitleBar::default());
-        cx.subscribe(&title_bar, |viewer, _, command: &ViewerCommand, cx| {
-            viewer.command(command.clone(), cx);
-        })
-        .detach();
+        forward(&title_bar, cx);
         let sidebar = cx.new(|_| sidebar::Sidebar::default());
-        cx.subscribe(&sidebar, |viewer, _, command: &ViewerCommand, cx| {
-            viewer.command(command.clone(), cx);
-        })
-        .detach();
+        forward(&sidebar, cx);
         let image_pane = cx.new(|_| image_pane::ImagePane::default());
-        cx.subscribe(&image_pane, |viewer, _, command: &ViewerCommand, cx| {
-            viewer.command(command.clone(), cx);
-        })
-        .detach();
+        forward(&image_pane, cx);
         let browser = cx.new(|_| browser::Browser::default());
-        cx.subscribe(&browser, |viewer, _, command: &ViewerCommand, cx| {
-            viewer.command(command.clone(), cx);
-        })
-        .detach();
+        forward(&browser, cx);
         let seek = cx.new(|_| seek_bar::SeekBar::default());
-        cx.subscribe(&seek, |viewer, _, command: &ViewerCommand, cx| {
-            viewer.command(command.clone(), cx);
-        })
-        .detach();
+        forward(&seek, cx);
         let volume = cx.new(|_| volume::VolumePopup::default());
-        cx.subscribe(&volume, |viewer, _, command: &ViewerCommand, cx| {
-            viewer.command(command.clone(), cx);
-        })
-        .detach();
+        forward(&volume, cx);
         Self {
             service,
             image_cache: cx.new(|_| ImageCache::default()),
@@ -111,14 +101,9 @@ impl Viewer {
     }
 
     fn toggle_fullscreen(&mut self, window: &Window, cx: &mut Context<Self>) {
-        self.title_bar.update(cx, |t, _| {
-            t.hover_nav = None;
-            t.hover_tab = None;
-            t.tip_at = None;
-        });
-        self.sidebar.update(cx, |s, _| s.resizing = false);
-        self.image_pane
-            .update(cx, |p, _| p.clicks = Default::default());
+        self.title_bar.update(cx, |t, _| t.clear_hover());
+        self.sidebar.update(cx, |s, _| s.stop_resizing());
+        self.image_pane.update(cx, |p, _| p.reset_clicks());
         self.hide_volume(cx);
         self.clear_seek(cx);
         window.toggle_fullscreen();
@@ -153,13 +138,7 @@ impl Viewer {
             return;
         }
         self.browser.update(cx, |b, _| {
-            b.offset = layout::anchored_offset(
-                b.offset,
-                b.columns,
-                thumbnail_pitch(old),
-                thumbnail_pitch(edge),
-                b.list_width,
-            );
+            b.anchor_offset(thumbnail_pitch(old), thumbnail_pitch(edge))
         });
         self.command(ViewerCommand::SetThumbnailEdge(edge), cx);
     }
@@ -185,23 +164,26 @@ impl Viewer {
         if y == 0. || x.abs() > y.abs() {
             return Some(0);
         }
-        Some(self.browser.update(cx, |b, _| {
-            layout::thumbnail_scroll_steps(&mut b.thumbnail_wheel, y, precise)
-        }))
+        Some(
+            self.browser
+                .update(cx, |b, _| b.thumbnail_wheel_steps(y, precise)),
+        )
     }
     fn command(&mut self, command: ViewerCommand, cx: &mut Context<Self>) {
         if self.service.view_model().is_picking() {
             return;
         }
-        self.title_bar.update(cx, |t, _| t.drag = None);
+        self.title_bar.update(cx, |t, _| {
+            t.cancel_drag();
+        });
         match command {
             ViewerCommand::Previous => {
                 self.image_pane
-                    .update(cx, |p, _| p.direction = Direction::Previous);
+                    .update(cx, |p, _| p.set_direction(Direction::Previous));
             }
             ViewerCommand::Next | ViewerCommand::OpenItem(_) => {
                 self.image_pane
-                    .update(cx, |p, _| p.direction = Direction::Next);
+                    .update(cx, |p, _| p.set_direction(Direction::Next));
             }
             ViewerCommand::Seek(index) => {
                 let current = self.service.view_model().state().selected.unwrap_or(0);
@@ -210,51 +192,22 @@ impl Viewer {
                 } else {
                     Direction::Previous
                 };
-                self.image_pane.update(cx, |p, _| p.direction = dir);
+                self.image_pane.update(cx, |p, _| p.set_direction(dir));
             }
             _ => {}
         }
-        if !matches!(
-            command,
-            ViewerCommand::Seek(_)
-                | ViewerCommand::SeekMedia(_)
-                | ViewerCommand::SetVolume(_)
-                | ViewerCommand::ToggleMute
-                | ViewerCommand::TogglePlayback
-        ) {
+        let reset = command_reset::reset_for(&command);
+        if reset.seek {
             self.clear_seek(cx);
         }
-        if !matches!(
-            command,
-            ViewerCommand::SetVolume(_) | ViewerCommand::ToggleMute | ViewerCommand::TogglePlayback
-        ) {
+        if reset.volume {
             self.hide_volume(cx);
         }
-        if matches!(
-            command,
-            ViewerCommand::MoveTab(..)
-                | ViewerCommand::SelectTab(_)
-                | ViewerCommand::BackgroundItem(_)
-                | ViewerCommand::BackgroundFolder(_)
-                | ViewerCommand::BackgroundFavorite(_)
-                | ViewerCommand::BackgroundOpened(_)
-                | ViewerCommand::OpenRoot(_)
-                | ViewerCommand::OpenRecent(_)
-                | ViewerCommand::OpenFavoritesIndex
-                | ViewerCommand::OpenOpenedIndex
-                | ViewerCommand::NewHomeTab
-                | ViewerCommand::CloseTab(_)
-                | ViewerCommand::ShowList
-                | ViewerCommand::OpenItem(_)
-        ) {
-            self.title_bar.update(cx, |t, _| {
-                t.hover_tab = None;
-                t.tip_at = None;
-            });
+        if reset.tab_hover {
+            self.title_bar.update(cx, |t, _| t.clear_tab_hover());
         }
-        self.title_bar.update(cx, |t, _| t.hover_nav = None);
-        self.image_pane
-            .update(cx, |p, _| p.clicks = Default::default());
+        self.title_bar.update(cx, |t, _| t.clear_nav_hover());
+        self.image_pane.update(cx, |p, _| p.reset_clicks());
         self.service.execute(command);
         self.menu = None;
         self.submenu_open = false;
@@ -270,28 +223,20 @@ impl Viewer {
         if media.width == 0 || media.height == 0 {
             return None;
         }
-        if self
+        if let Some(image) = self
             .image_pane
             .read(cx)
-            .media_frame
-            .as_ref()
-            .is_some_and(|(id, _)| *id == (media.generation.get(), media.frame_id))
+            .cached_media_frame(media.generation.get(), media.frame_id)
         {
-            return self
-                .image_pane
-                .read(cx)
-                .media_frame
-                .as_ref()
-                .map(|(_, image)| image.clone());
-        }
-        if let Some((_, old)) = self.image_pane.update(cx, |p, _| p.media_frame.take()) {
-            let _ = window.drop_image(old);
+            return Some(image);
         }
         let buffer = image::RgbaImage::from_raw(media.width, media.height, frame.as_ref().clone())?;
         let image = Arc::new(gpui::RenderImage::new(vec![image::Frame::new(buffer)]));
-        self.image_pane.update(cx, |p, _| {
-            p.media_frame = Some(((media.generation.get(), media.frame_id), image.clone()));
-        });
+        if let Some(old) = self.image_pane.update(cx, |p, _| {
+            p.replace_media_frame((media.generation.get(), media.frame_id), image.clone())
+        }) {
+            let _ = window.drop_image(old);
+        }
         Some(image)
     }
 }
@@ -308,15 +253,15 @@ impl Render for Viewer {
         self.sync_tab_preview(window, fullscreen, cx);
         let top = if fullscreen { 0. } else { title_bar::HEIGHT };
         let left = if !fullscreen {
-            title_bar::split_width(width, self.sidebar.read(cx).width) + 5.
+            title_bar::split_width(width, self.sidebar.read(cx).width()) + 5.
         } else {
             0.
         };
         let footer = layout::footer_rect(left, width, height, fullscreen);
         let shown = self.footer_available()
             && (!fullscreen
-                || self.seek.read(cx).revealed
-                || self.seek.read(cx).drag
+                || self.seek.read(cx).is_revealed()
+                || self.seek.read(cx).is_dragging()
                 || self.volume_visible(cx));
         let bottom = layout::content_bottom(height, fullscreen, shown).max(top);
         let inside = move |p: Point<Pixels>| p.y >= px(top) && p.x >= px(left);
@@ -383,24 +328,23 @@ impl Render for Viewer {
                 }),
             )
             .on_mouse_move(cx.listener(move |this, e: &MouseMoveEvent, window, cx| {
-                if this.title_bar.read(cx).drag.is_some() {
+                if this.title_bar.read(cx).is_dragging() {
                     if e.pressed_button == Some(MouseButton::Left) {
                         this.track_tab(e.position, window, false, cx);
                     } else {
-                        this.title_bar.update(cx, |t, _| t.drag = None);
+                        this.title_bar.update(cx, |t, _| {
+                            t.cancel_drag();
+                        });
                         cx.notify();
                     }
                 }
-                if this.sidebar.read(cx).resizing {
+                if this.sidebar.read(cx).is_resizing() {
                     let still_resizing = e.pressed_button == Some(MouseButton::Left);
                     let x = f32::from(e.position.x);
-                    this.sidebar.update(cx, |s, _| {
-                        s.resizing = still_resizing;
-                        if still_resizing {
-                            s.width = x;
-                        }
-                    });
-                    if still_resizing {
+                    if this
+                        .sidebar
+                        .update(cx, |s, _| s.drag_width(x, still_resizing))
+                    {
                         cx.notify();
                     }
                 }
@@ -417,37 +361,31 @@ impl Render for Viewer {
             .on_mouse_up(
                 MouseButton::Left,
                 cx.listener(move |this, e: &MouseUpEvent, window, cx| {
-                    if this.volume.read(cx).drag {
+                    if this.volume.read(cx).is_dragging() {
                         let m = this.controls(footer);
                         let y = f32::from(e.position.y);
                         let hover = m.in_popup(f32::from(e.position.x), y);
-                        this.volume.update(cx, |v, _| {
-                            v.drag = false;
-                            v.hover = hover;
-                        });
+                        this.volume.update(cx, |v, _| v.finish_drag(hover));
                         this.command(ViewerCommand::SetVolume(m.volume_at(y)), cx);
                         return;
                     }
-                    this.sidebar.update(cx, |s, _| s.resizing = false);
+                    this.sidebar.update(cx, |s, _| s.stop_resizing());
                     if let Some(group) = this.home.update(cx, |h, _| h.handle_mouse_up()) {
                         this.spawn_home_inertia(group, cx);
                     }
                     this.track_tab(e.position, window, true, cx);
                     this.seek.update(cx, |s, _| {
-                        s.x = f32::from(e.position.x);
-                        s.y = f32::from(e.position.y);
+                        s.set_pointer(f32::from(e.position.x), f32::from(e.position.y))
                     });
                     this.finish_seek(footer, cx);
-                    let was_media_click = this
-                        .image_pane
-                        .update(cx, |p, _| std::mem::replace(&mut p.media_click, false));
+                    let was_media_click = this.image_pane.update(cx, |p, _| p.take_media_click());
                     if was_media_click {
                         this.command(ViewerCommand::TogglePlayback, cx);
                     }
                 }),
             )
             .on_key_down(cx.listener(|this, event: &KeyDownEvent, window, cx| {
-                if this.title_bar.update(cx, |t, _| t.drag.take().is_some()) {
+                if this.title_bar.update(cx, |t, _| t.cancel_drag()) {
                     cx.notify();
                     return;
                 }
@@ -472,7 +410,7 @@ impl Render for Viewer {
                         tab_count: this.service.view_model().tab_count(),
                         active_index: this.service.view_model().active_index(),
                         list_selection: this.service.view_model().list_selection(),
-                        list_columns: this.browser.read(cx).columns,
+                        list_columns: this.browser.read(cx).columns(),
                     },
                 );
                 match action {
@@ -489,12 +427,12 @@ impl Render for Viewer {
                         reveal_list,
                     }) => {
                         if reveal_list {
-                            this.browser.update(cx, |b, _| b.reveal = true);
+                            this.browser.update(cx, |b, _| b.set_reveal(true));
                         }
                         this.command(command, cx);
                     }
                     Some(keymap::KeyAction::RevealListOnly) => {
-                        this.browser.update(cx, |b, _| b.reveal = true);
+                        this.browser.update(cx, |b, _| b.set_reveal(true));
                     }
                     None => {}
                 }
@@ -521,17 +459,17 @@ impl Render for Viewer {
                         && in_image
                         && event.click_count == 1
                     {
-                        this.image_pane.update(cx, |p, _| p.media_click = true);
+                        this.image_pane.update(cx, |p, _| p.set_media_click(true));
                     }
                     if this.service.view_model().viewing_media()
                         && in_image
                         && event.click_count == 2
                     {
-                        this.image_pane.update(cx, |p, _| p.media_click = false);
+                        this.image_pane.update(cx, |p, _| p.set_media_click(false));
                     }
                     if !fullscreen
                         && this.image_pane.update(cx, |p, _| {
-                            p.clicks.should_toggle(in_band, event.click_count)
+                            p.should_toggle_maximize(in_band, event.click_count)
                         })
                     {
                         window::toggle_maximized(window);
@@ -555,9 +493,7 @@ impl Render for Viewer {
                     return;
                 }
                 if this.service.view_model().viewing_media() {
-                    let steps = this.volume.update(cx, |v, _| {
-                        layout::thumbnail_scroll_steps(&mut v.wheel, y, precise)
-                    });
+                    let steps = this.volume.update(cx, |v, _| v.wheel_steps(y, precise));
                     if steps == 0 {
                         return;
                     }
@@ -568,28 +504,9 @@ impl Render for Viewer {
                     return;
                 }
                 let now = Instant::now();
-                let should_step = this.image_pane.update(cx, |p, _| {
-                    if p.wheel_input
-                        .is_none_or(|t| now.duration_since(t).as_millis() > 250)
-                        || p.wheel_sum.signum() != y.signum()
-                    {
-                        p.wheel_sum = 0.;
-                    }
-                    p.wheel_input = Some(now);
-                    if p.wheel_step
-                        .is_some_and(|t| now.duration_since(t).as_millis() < 180)
-                    {
-                        p.wheel_sum = 0.;
-                        return false;
-                    }
-                    p.wheel_sum += y;
-                    if precise && p.wheel_sum.abs() < 40. {
-                        return false;
-                    }
-                    p.wheel_sum = 0.;
-                    p.wheel_step = Some(now);
-                    true
-                });
+                let should_step = this
+                    .image_pane
+                    .update(cx, |p, _| p.step_wheel(now, y, precise));
                 if !should_step {
                     return;
                 }

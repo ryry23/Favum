@@ -5,19 +5,41 @@ use pixhive_domain::viewing::DisplayUnit;
 
 #[derive(Default)]
 pub(super) struct SeekBar {
-    pub revealed: bool,
-    pub hover: bool,
-    pub drag: bool,
-    pub preview: Option<usize>,
-    pub x: f32,
-    pub y: f32,
+    revealed: bool,
+    hover: bool,
+    drag: bool,
+    preview: Option<usize>,
+    x: f32,
+    y: f32,
+}
+
+impl SeekBar {
+    pub(super) fn reset(&mut self) {
+        *self = Self::default();
+    }
+    pub(super) fn is_revealed(&self) -> bool {
+        self.revealed
+    }
+    pub(super) fn is_dragging(&self) -> bool {
+        self.drag
+    }
+    pub(super) fn set_revealed(&mut self, revealed: bool) {
+        self.revealed = revealed;
+    }
+    pub(super) fn set_pointer(&mut self, x: f32, y: f32) {
+        self.x = x;
+        self.y = y;
+    }
+    pub(super) fn pointer_x(&self) -> f32 {
+        self.x
+    }
 }
 
 impl EventEmitter<ViewerCommand> for SeekBar {}
 
 impl Viewer {
     pub(super) fn clear_seek(&mut self, cx: &mut Context<Self>) {
-        self.seek.update(cx, |s, _| *s = SeekBar::default());
+        self.seek.update(cx, |s, _| s.reset());
     }
     fn seek_to_left(&self) -> bool {
         self.service.view_model().display_mode() == DisplayMode::ToLeft
@@ -119,10 +141,7 @@ impl Viewer {
         if !footer.contains(x, y) {
             return false;
         }
-        self.image_pane.update(cx, |p, _| {
-            p.clicks = Default::default();
-            p.media_click = false;
-        });
+        self.image_pane.update(cx, |p, _| p.reset_media_click());
         let track = self.seek_track(footer);
         if !self.service.view_model().is_picking()
             && self.seek_enabled()

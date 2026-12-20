@@ -4,17 +4,27 @@ use std::time::Duration;
 
 #[derive(Default)]
 pub(super) struct VolumePopup {
-    pub shown: Option<Instant>,
-    pub hide_token: u64,
-    pub wheel: f32,
-    pub hover: bool,
-    pub drag: bool,
-    pub control_hover: Option<Control>,
+    shown: Option<Instant>,
+    hide_token: u64,
+    wheel: f32,
+    hover: bool,
+    drag: bool,
+    control_hover: Option<Control>,
 }
 
 impl EventEmitter<ViewerCommand> for VolumePopup {}
 
 impl VolumePopup {
+    pub(super) fn is_dragging(&self) -> bool {
+        self.drag
+    }
+    pub(super) fn finish_drag(&mut self, hover: bool) {
+        self.drag = false;
+        self.hover = hover;
+    }
+    pub(super) fn wheel_steps(&mut self, y: f32, precise: bool) -> i32 {
+        layout::thumbnail_scroll_steps(&mut self.wheel, y, precise)
+    }
     pub(super) fn visible(&self, viewing_media: bool, menu_open: bool) -> bool {
         viewing_media
             && !menu_open
@@ -104,7 +114,7 @@ impl Viewer {
             self.command(ViewerCommand::SetVolume(m.volume_at(y)), cx);
             return true;
         }
-        let seek_drag = self.seek.read(cx).drag;
+        let seek_drag = self.seek.read(cx).is_dragging();
         let hover = if shown && !seek_drag && f.contains(x, y) {
             m.hit(x, y).filter(|c| self.enabled(*c))
         } else {
@@ -139,7 +149,7 @@ impl Viewer {
         let (x, y) = (f32::from(p.x), f32::from(p.y));
         if self.volume_visible(cx) && m.in_popup(x, y) && y < f.top {
             self.volume.update(cx, |v, _| v.drag = true);
-            self.image_pane.update(cx, |p, _| p.media_click = false);
+            self.image_pane.update(cx, |p, _| p.set_media_click(false));
             self.command(ViewerCommand::SetVolume(m.volume_at(y)), cx);
             return true;
         }
@@ -149,10 +159,7 @@ impl Viewer {
         let Some(c) = m.hit(x, y) else {
             return false;
         };
-        self.image_pane.update(cx, |p, _| {
-            p.media_click = false;
-            p.clicks = Default::default();
-        });
+        self.image_pane.update(cx, |p, _| p.reset_media_click());
         if self.enabled(c) {
             let command = match c {
                 Control::Previous => ViewerCommand::StepMedia(Direction::Previous),
@@ -161,7 +168,7 @@ impl Viewer {
                 Control::Speaker => ViewerCommand::ToggleMute,
             };
             self.command(command, cx);
-            self.seek.update(cx, |s, _| s.revealed = f.floating);
+            self.seek.update(cx, |s, _| s.set_revealed(f.floating));
         }
         true
     }
@@ -283,7 +290,7 @@ impl Viewer {
         cx: &App,
     ) -> Stateful<Div> {
         let track = self.controls(f).track;
-        let ratio = track.ratio(self.seek.read(cx).x);
+        let ratio = track.ratio(self.seek.read(cx).pointer_x());
         let x = track.left + ratio * track.width;
         let text =
             layout::format_duration(f64::from(ratio) * self.service.view_model().media().duration);

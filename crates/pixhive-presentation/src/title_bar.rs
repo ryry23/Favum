@@ -9,11 +9,35 @@ const PREVIEW_WIDTH: f32 = 200.;
 const PREVIEW_HEIGHT: f32 = 150.;
 #[derive(Default)]
 pub(super) struct TitleBar {
-    pub drag: Option<TabDrag>,
-    pub hover_tab: Option<usize>,
-    pub preview: TabPreview,
-    pub tip_at: Option<Instant>,
-    pub hover_nav: Option<usize>,
+    drag: Option<TabDrag>,
+    hover_tab: Option<usize>,
+    preview: TabPreview,
+    tip_at: Option<Instant>,
+    hover_nav: Option<usize>,
+}
+
+impl TitleBar {
+    pub(super) fn clear_hover(&mut self) {
+        self.hover_nav = None;
+        self.hover_tab = None;
+        self.tip_at = None;
+    }
+    pub(super) fn clear_tab_hover(&mut self) {
+        self.hover_tab = None;
+        self.tip_at = None;
+    }
+    pub(super) fn clear_nav_hover(&mut self) {
+        self.hover_nav = None;
+    }
+    pub(super) fn cancel_drag(&mut self) -> bool {
+        self.drag.take().is_some()
+    }
+    pub(super) fn is_dragging(&self) -> bool {
+        self.drag.is_some()
+    }
+    pub(super) fn clear_preview(&mut self, window: &mut Window) {
+        self.preview.clear(window);
+    }
 }
 
 impl EventEmitter<ViewerCommand> for TitleBar {}
@@ -156,7 +180,7 @@ impl Viewer {
         cx: &mut Context<Self>,
     ) {
         let width = f32::from(window.viewport_size().width);
-        let split = split_width(width, self.sidebar.read(cx).width);
+        let split = split_width(width, self.sidebar.read(cx).width());
         let count = self.service.view_model().tab_count();
         let x = f32::from(p.x);
         let y = f32::from(p.y);
@@ -480,7 +504,7 @@ impl Viewer {
         let count = self.service.view_model().tab_count();
         if count > 0 {
             let width = f32::from(window.viewport_size().width);
-            let split = split_width(width, self.sidebar.read(cx).width);
+            let split = split_width(width, self.sidebar.read(cx).width());
             let used = 4. * 38.;
             bar = bar.child(drag(split - used));
             let margin = tab_margin(width, split, count);
