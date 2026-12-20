@@ -14,18 +14,24 @@ $timer = [Diagnostics.Stopwatch]::StartNew()
 $logDir = Join-Path $PSScriptRoot ("target/verification/" + [DateTime]::Now.ToString('yyyyMMdd-HHmmss-fff'))
 $steps = [Collections.Generic.List[object]]::new()
 $passed = 0
+$stepIndex = 0
+$totalSteps = 2
 
 function Invoke-Check([string]$Name, [string]$Executable, [string[]]$Arguments, [switch]$Tests) {
+    $script:stepIndex++
     $log = Join-Path $logDir "$Name.log"
     $stepTimer = [Diagnostics.Stopwatch]::StartNew()
+    Write-Host "[$script:stepIndex/$totalSteps] $Name ..."
     # Windows PowerShell 5 turns a native program's stderr into a terminating error.
     $preference = $ErrorActionPreference
     $ErrorActionPreference = 'Continue'
     & $Executable @Arguments *> $log
     $code = $LASTEXITCODE
     $ErrorActionPreference = $preference
-    $steps.Add(@{ name = $Name; exitCode = $code; seconds = [math]::Round($stepTimer.Elapsed.TotalSeconds, 2); log = $log })
+    $elapsed = [math]::Round($stepTimer.Elapsed.TotalSeconds, 2)
+    $steps.Add(@{ name = $Name; exitCode = $code; seconds = $elapsed; log = $log })
     if ($code -ne 0) {
+        Write-Host "[$script:stepIndex/$totalSteps] $Name failed (${elapsed}s)"
         Get-Content -LiteralPath $log -Tail 25 | Write-Output
         throw "$Name failed (exit $code)"
     }
@@ -36,6 +42,9 @@ function Invoke-Check([string]$Name, [string]$Executable, [string[]]$Arguments, 
         }
         if ($count -eq 0) { throw "$Name ran no tests; inspect $log" }
         $script:passed += $count
+        Write-Host "[$script:stepIndex/$totalSteps] $Name ok (${elapsed}s, $count passed)"
+    } else {
+        Write-Host "[$script:stepIndex/$totalSteps] $Name ok (${elapsed}s)"
     }
 }
 
@@ -52,8 +61,9 @@ try {
     $paths += @(& $gitExe ls-files --others --exclude-standard 2>> "$logDir/discovery.log")
     if ($LASTEXITCODE -ne 0) { throw 'Cannot list untracked files' }
     if ($Scope -eq 'Auto') { $Scope = Get-VerificationScope $paths }
+    $willBuild = $Scope -ne 'Docs' -and -not $SkipBuild -and -not $Fast
+    $totalSteps = if ($Scope -eq 'Docs') { 2 } elseif ($willBuild) { 7 } else { 6 }
     if ($PlanOnly) {
-        $willBuild = $Scope -ne 'Docs' -and -not $SkipBuild -and -not $Fast
         Write-Output "Scope: $Scope; fast: $($Fast.IsPresent); release build: $willBuild"
         Write-Output 'Real GUI: required only for changed visuals/native integration; see docs/TESTING.md.'
         exit 0
