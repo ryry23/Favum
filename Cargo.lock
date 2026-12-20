@@ -3748,21 +3748,61 @@ version = "0.1.0"
 dependencies = [
  "async-channel",
  "dunce",
- "fast_image_resize",
  "gpui",
  "gpui_platform",
+ "pixhive-application",
+ "pixhive-domain",
+ "pixhive-infrastructure",
+ "pixhive-presentation",
+ "raw-window-handle",
+ "windows 0.61.3",
+ "windows-sys 0.61.2",
+]
+
+[[package]]
+name = "pixhive-application"
+version = "0.1.0"
+dependencies = [
+ "pixhive-domain",
+]
+
+[[package]]
+name = "pixhive-domain"
+version = "0.1.0"
+
+[[package]]
+name = "pixhive-infrastructure"
+version = "0.1.0"
+dependencies = [
+ "async-channel",
+ "dunce",
+ "fast_image_resize",
  "hayro",
  "image",
  "jpeg-decoder",
+ "pixhive-application",
+ "pixhive-domain",
  "png",
- "raw-window-handle",
  "rfd",
  "ron",
  "roxmltree 0.20.0",
  "serde",
  "windows 0.61.3",
- "windows-sys 0.61.2",
  "zip",
+]
+
+[[package]]
+name = "pixhive-presentation"
+version = "0.1.0"
+dependencies = [
+ "async-channel",
+ "dunce",
+ "gpui",
+ "image",
+ "pixhive-application",
+ "pixhive-domain",
+ "raw-window-handle",
+ "windows-sys 0.61.2",
 ]
 
 [[package]]

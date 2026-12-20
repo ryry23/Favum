@@ -370,11 +370,15 @@ fn find_violations(layer: &str, module: &[String], source: &str) -> Vec<String> 
 
 #[test]
 fn layer_dependencies_point_inward() {
-    let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("src");
+    let manifest_dir = Path::new(env!("CARGO_MANIFEST_DIR"));
     for layer in ["domain", "application", "infrastructure", "presentation"] {
-        for path in sources(&root.join(layer)) {
+        let layer_root = manifest_dir
+            .join("crates")
+            .join(format!("pixhive-{layer}"))
+            .join("src");
+        for path in sources(&layer_root) {
             let source = std::fs::read_to_string(&path).unwrap();
-            let module = module_segments(&root, &path);
+            let module = module_segments(&layer_root, &path);
             let violations = find_violations(layer, &module, &source);
             assert!(
                 violations.is_empty(),

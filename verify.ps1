@@ -56,15 +56,15 @@ try {
         . "$PSScriptRoot/scripts/toolchain.ps1"
         Use-PixHiveToolchain | Out-Null
         Invoke-Check 'format' 'cargo' @('fmt', '--', '--check')
-        $testArgs = @('test', '--release', '--locked', '--bin', 'pixhive')
+        $testArgs = @('test', '--release', '--locked', '--workspace', '--lib')
         $buildArgs = @('-NoProfile', '-File', "$PSScriptRoot/build.ps1")
-        if ($Scope -eq 'Presentation') { $testArgs += 'presentation::' }
+        if ($Scope -eq 'Presentation') { $testArgs = @('test', '--release', '--locked', '-p', 'pixhive-presentation') }
         if ($Scope -eq 'Infrastructure') {
-            $testArgs += @('--', '--skip', 'domain::', '--skip', 'presentation::')
+            $testArgs = @('test', '--release', '--locked', '-p', 'pixhive-infrastructure', '-p', 'pixhive-application')
         }
         Invoke-Check 'unit' 'cargo' $testArgs -Tests
         Invoke-Check 'architecture' 'cargo' @('test', '--release', '--locked', '--test', 'architecture') -Tests
-        Invoke-Check 'clippy' 'cargo' @('clippy', '--release', '--locked', '--all-targets', '--no-deps', '--', '-D', 'warnings')
+        Invoke-Check 'clippy' 'cargo' @('clippy', '--release', '--locked', '--workspace', '--all-targets', '--no-deps', '--', '-D', 'warnings')
         if (-not $SkipBuild) {
             Invoke-Check 'release' $shell $buildArgs
         }

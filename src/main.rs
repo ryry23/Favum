@@ -1,8 +1,7 @@
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
-mod application;
-mod domain;
-mod infrastructure;
-mod presentation;
+use pixhive_application as application;
+use pixhive_infrastructure as infrastructure;
+use pixhive_presentation as presentation;
 
 use application::viewing::ViewerService;
 use gpui::{prelude::*, *};
@@ -15,6 +14,7 @@ use std::sync::Arc;
 
 fn main() {
     gpui_platform::application().run(|cx: &mut App| {
+        cx.bind_keys(presentation::key_bindings());
         let data = data_dir();
         let window_store = std::rc::Rc::new(WindowStateStore::new(data.join("window.ron")));
         let initial = window_store
