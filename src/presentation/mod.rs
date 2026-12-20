@@ -1,4 +1,5 @@
 mod sidebar;
+mod theme;
 mod title_bar;
 mod window;
 use crate::domain::navigation::Step;

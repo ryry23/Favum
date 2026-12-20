@@ -31,7 +31,11 @@ fn tab_icon(kind: TabKind, active: bool, icon_size: f32) -> Div {
         .flex_none()
         .font_family("Segoe MDL2 Assets")
         .text_size(px(icon_size))
-        .text_color(rgb(if active { 0xffffff } else { 0x9fa3aa }))
+        .text_color(rgb(if active {
+            theme::TEXT_PRIMARY
+        } else {
+            theme::TEXT_MUTED
+        }))
         .child(glyph)
 }
 fn tip_bounds(width: f32, origin: f32) -> (f32, f32) {
@@ -160,18 +164,25 @@ impl Viewer {
         } else {
             TAB_ICON
         };
+        let hovered = self.hover_tab == Some(index);
         let mut tab = div()
             .id(("tab", index))
-            .h_full()
+            .h(px(28.))
+            .my(px(4.))
+            .mr(px(4.))
             .flex_none()
             .w(px(width))
             .overflow_hidden()
             .flex()
             .items_center()
-            .border_r_1()
-            .border_color(rgb(0x191a1c))
-            .bg(rgb(if active { 0x353940 } else { 0x242528 }))
-            .text_color(rgb(if active { 0xffffff } else { 0xbfc3c9 }))
+            .rounded(px(theme::RADIUS_UI))
+            .text_color(rgb(if active {
+                theme::TEXT_PRIMARY
+            } else if hovered {
+                theme::TEXT_SECONDARY
+            } else {
+                theme::TEXT_MUTED
+            }))
             .on_hover(cx.listener(move |v, over: &bool, _, cx| {
                 if *over && v.tab_drag.is_none() && v.menu.is_none() && !v.service.is_picking() {
                     if v.hover_tab != Some(index) {
@@ -203,22 +214,13 @@ impl Viewer {
                     v.command(ViewerCommand::CloseTab(index), cx);
                 }),
             );
-        {
-            tab = tab
-                .bg(rgb(if active { 0x242424 } else { 0x141414 }))
-                .border_color(rgb(sidebar::LINE));
-        }
         if active {
-            tab = tab.child(
-                div()
-                    .absolute()
-                    .bottom_0()
-                    .w_full()
-                    .h(px(2.))
-                    .bg(rgb(0xc9b8a8)),
-            );
+            tab = tab
+                .bg(rgb(theme::BG_ACTIVE))
+                .border_1()
+                .border_color(rgb(theme::BORDER_ACTIVE));
         } else {
-            tab = tab.hover(|s| s.bg(rgb(0x202020)));
+            tab = tab.hover(|s| s.bg(rgb(theme::BG_HOVER)));
         }
         let content = div()
             .flex()
@@ -255,7 +257,7 @@ impl Viewer {
                     }),
                 ),
         );
-        if width >= 44. {
+        if width >= 44. && (active || hovered) {
             tab = tab.child(
                 div()
                     .id(("tab-close", index))
@@ -289,7 +291,7 @@ impl Viewer {
             .right_0()
             .h(px(HEIGHT))
             .flex()
-            .bg(rgb(0x141414));
+            .bg(rgb(theme::BG_BASE));
         let mut tip = None;
         for (i, (icon, label, step)) in BUTTONS.into_iter().enumerate() {
             let enabled = step.map_or(!self.service.is_picking(), |step| {

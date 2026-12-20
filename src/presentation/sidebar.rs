@@ -11,7 +11,6 @@ struct NavSpec {
     menu: fn(PathBuf) -> menus::MenuTarget,
 }
 pub(super) const SAND: u32 = 0xc9b8a8;
-pub(super) const LINE: u32 = 0x303030;
 pub(super) const RULE: u32 = 0x48494c;
 
 fn nav_name_command(open_with: fn(PathBuf) -> ViewerCommand, path: PathBuf) -> ViewerCommand {
@@ -51,9 +50,17 @@ impl Viewer {
             .items_center()
             .px_2()
             .gap_1()
-            .bg(rgb(if selected { 0x36312d } else { 0x171717 }))
+            .bg(rgb(if selected {
+                theme::BG_ACTIVE
+            } else {
+                theme::BG_SIDEBAR
+            }))
             .text_size(px(11.))
-            .text_color(rgb(if selected { 0xffffff } else { 0xb2b2b2 }))
+            .text_color(rgb(if selected {
+                theme::TEXT_PRIMARY
+            } else {
+                theme::TEXT_MUTED
+            }))
             .child(
                 div()
                     .id(match group {
@@ -190,18 +197,24 @@ impl Viewer {
             .id(id)
             .flex_none()
             .h(px(28.))
-            .w_full()
+            .mx(px(6.))
             .flex()
             .items_center()
             .px_2()
             .gap_1()
+            .rounded(px(theme::RADIUS_UI))
             .bg(rgb(if selected {
-                0x36312d
-            } else if spec.star {
-                0x241f1c
+                theme::BG_ACTIVE
             } else {
-                0x171717
+                theme::BG_SIDEBAR
             }))
+            .hover(|s| {
+                if selected {
+                    s
+                } else {
+                    s.bg(rgb(theme::BG_HOVER))
+                }
+            })
             .on_hover(cx.listener({
                 let target = path.clone();
                 move |v, over: &bool, _, cx| {
@@ -265,20 +278,24 @@ impl Viewer {
         if spec.star {
             row = row.child(glyph("\u{e735}", 12.).text_color(rgb(SAND)));
         }
-        row.text_color(rgb(if selected { 0xffffff } else { 0xd6d6d6 }))
-            .child(
-                div()
-                    .id(("nav-name", path_id(&path)))
-                    .flex_1()
-                    .min_w_0()
-                    .truncate()
-                    .cursor_pointer()
-                    .child(label)
-                    .on_click(cx.listener(move |v, _, _, cx| {
-                        v.command(nav_name_command(spec.open_with, path.clone()), cx);
-                    })),
-            )
-            .into_any_element()
+        row.text_color(rgb(if selected {
+            theme::TEXT_PRIMARY
+        } else {
+            theme::TEXT_MUTED
+        }))
+        .child(
+            div()
+                .id(("nav-name", path_id(&path)))
+                .flex_1()
+                .min_w_0()
+                .truncate()
+                .cursor_pointer()
+                .child(label)
+                .on_click(cx.listener(move |v, _, _, cx| {
+                    v.command(nav_name_command(spec.open_with, path.clone()), cx);
+                })),
+        )
+        .into_any_element()
     }
 }
 pub(super) fn media_icon() -> Div {
