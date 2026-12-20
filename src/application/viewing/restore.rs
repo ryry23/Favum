@@ -169,7 +169,8 @@ impl ViewerService {
             tabs.remove(active)
         };
         self.tab.browser.contents = state.contents;
-        self.nav.retain_known(&self.favorites, &self.opened);
+        self.nav
+            .retain_known(self.library.favorites(), self.library.opened());
         self.background_tabs.tabs = tabs;
         self.active = active;
         self.activate();

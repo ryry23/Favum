@@ -7,8 +7,11 @@ use crate::{
         ports::{BackgroundEvent, BackgroundPort, MediaSnapshot, SettingsStore, TabPreviewRequest},
         settings::{AppSettings, NavExpand, NavGroup, thumbnail_edge, thumbnail_pitch, volume},
     },
-    domain::navigation::{Step, contains},
-    domain::viewing::{Direction, DisplayMode},
+    domain::{
+        library::Library,
+        navigation::{Step, contains},
+        viewing::{Direction, DisplayMode},
+    },
 };
 use std::{
     collections::{HashMap, HashSet},
@@ -65,9 +68,7 @@ mod tabs;
 #[path = "visit.rs"]
 mod visit;
 pub(crate) struct ViewerService {
-    favorites: Vec<PathBuf>,
-    opened: Vec<PathBuf>,
-    recent: Vec<PathBuf>,
+    library: Library,
     nav: NavExpand,
     nav_branches: HashMap<PathBuf, Vec<PathBuf>>,
     nav_pending: HashSet<PathBuf>,
@@ -119,13 +120,13 @@ impl ViewerService {
         self.tab.root.as_ref()
     }
     pub fn favorites(&self) -> impl Iterator<Item = &PathBuf> {
-        self.favorites.iter()
+        self.library.favorites().iter()
     }
     pub fn opened(&self) -> impl Iterator<Item = &PathBuf> {
-        self.opened.iter()
+        self.library.opened().iter()
     }
     pub fn recent(&self) -> impl Iterator<Item = &PathBuf> {
-        self.recent.iter()
+        self.library.recent().iter()
     }
     pub fn tree_open(&self) -> Option<&PathBuf> {
         self.nav.expanded_root(NavGroup::Opened)
@@ -165,9 +166,7 @@ impl ViewerService {
         let restored = settings.root.take();
         let folder = settings.folder.take();
         let mut service = Self {
-            favorites: settings.favorites,
-            opened: settings.opened,
-            recent: settings.recent,
+            library: Library::new(settings.favorites, settings.opened, settings.recent),
             nav: settings.nav,
             nav_branches: HashMap::new(),
             nav_pending: HashSet::new(),
@@ -211,7 +210,7 @@ impl ViewerService {
     pub fn current_contents(&self) -> Option<Arc<FolderContents>> {
         if self.tab.favorites_list {
             return Some(Arc::new(FolderContents {
-                folders: self.favorites.clone(),
+                folders: self.library.favorites().to_vec(),
                 ..Default::default()
             }));
         }
@@ -309,7 +308,8 @@ impl ViewerService {
             return;
         }
         let origin = self
-            .favorites
+            .library
+            .favorites()
             .iter()
             .find(|favorite| *favorite == &folder)
             .cloned()
@@ -369,9 +369,9 @@ impl ViewerService {
             .save(&AppSettings {
                 tabs: Some(self.snapshot()),
                 active: self.active,
-                favorites: self.favorites.clone(),
-                opened: self.opened.clone(),
-                recent: self.recent.clone(),
+                favorites: self.library.favorites().to_vec(),
+                opened: self.library.opened().to_vec(),
+                recent: self.library.recent().to_vec(),
                 root: self.tab.root.clone(),
                 folder: self.folder().cloned(),
                 display_mode: self.display_mode,
@@ -388,16 +388,12 @@ impl ViewerService {
         (self.tab.nav.offset, self.tab.nav.reveal)
     }
     fn can_explore(&self, path: &Path) -> bool {
-        self.opened.iter().any(|opened| contains(opened, path))
-            || self
-                .favorites
-                .iter()
-                .any(|favorite| contains(favorite, path))
-            || self.root().is_some_and(|root| contains(root, path))
+        self.library
+            .can_explore(self.root().map(PathBuf::as_path), path)
     }
     fn root_for(&self, path: &Path) -> Option<PathBuf> {
         let mut best = self.root().filter(|root| contains(root, path));
-        for opened in &self.opened {
+        for opened in self.library.opened() {
             if contains(opened, path)
                 && best.is_none_or(|current| {
                     opened.components().count() > current.components().count()
@@ -409,30 +405,26 @@ impl ViewerService {
         best.cloned()
     }
     pub(super) fn remember_recent(&mut self, path: PathBuf) {
-        self.recent.retain(|item| item != &path);
-        self.recent.insert(0, path);
-        self.recent.truncate(10);
+        self.library.remember_recent(path);
     }
     fn add_favorite(&mut self, path: PathBuf) {
-        if !self.favorites.iter().any(|favorite| favorite == &path) {
-            self.favorites.push(path);
-            self.nav.retain_known(&self.favorites, &self.opened);
+        if self.library.add_favorite(path) {
+            self.nav
+                .retain_known(self.library.favorites(), self.library.opened());
             self.save();
         }
     }
     fn remove_favorite(&mut self, path: PathBuf) {
-        let Some(index) = self.favorites.iter().position(|favorite| favorite == &path) else {
+        if !self.library.remove_favorite(&path) {
             return;
-        };
-        self.favorites.remove(index);
+        }
         self.nav.forget_origin(NavGroup::Favorites, &path);
         self.save();
     }
     fn remove_opened(&mut self, path: PathBuf) {
-        let Some(index) = self.opened.iter().position(|opened| opened == &path) else {
+        if !self.library.remove_opened(&path) {
             return;
-        };
-        self.opened.remove(index);
+        }
         self.nav.forget_origin(NavGroup::Opened, &path);
         let mut tab = self.tab_count();
         while tab > 0 {
@@ -443,7 +435,7 @@ impl ViewerService {
         }
         if self
             .root()
-            .is_some_and(|root| !self.opened.iter().any(|opened| opened == root))
+            .is_some_and(|root| !self.library.opened().iter().any(|opened| opened == root))
             && self.folder().is_none()
         {
             self.tab.root = None;
@@ -487,15 +479,11 @@ impl ViewerService {
         self.save();
     }
     fn origin_in(&self, group: NavGroup, path: &Path) -> Option<PathBuf> {
-        let roots = match group {
-            NavGroup::Favorites => &self.favorites,
-            NavGroup::Opened => &self.opened,
-        };
-        roots
-            .iter()
-            .filter(|root| contains(root, path))
-            .max_by_key(|root| root.components().count())
-            .cloned()
+        match group {
+            NavGroup::Favorites => self.library.favorite_origin(path),
+            NavGroup::Opened => self.library.opened_origin(path),
+        }
+        .map(Path::to_path_buf)
     }
     pub(super) fn reveal_current(&mut self) {
         let Some(folder) = self.folder().cloned() else {
@@ -504,9 +492,14 @@ impl ViewerService {
         let Some(root) = self.tab.root.clone() else {
             return;
         };
-        if self.favorites.iter().any(|favorite| favorite == &root) {
+        if self
+            .library
+            .favorites()
+            .iter()
+            .any(|favorite| favorite == &root)
+        {
             self.nav.reveal(NavGroup::Favorites, &root, &folder);
-        } else if self.opened.iter().any(|opened| opened == &root) {
+        } else if self.library.opened().iter().any(|opened| opened == &root) {
             self.nav.reveal(NavGroup::Opened, &root, &folder);
         }
     }
@@ -543,22 +536,10 @@ impl ViewerService {
         self.save();
     }
     fn align_opened(&mut self, requested: &Path, canonical: &Path) {
-        if requested == canonical {
-            return;
-        }
-        let Some(index) = self.opened.iter().position(|path| path == requested) else {
-            return;
-        };
-        if self.opened.iter().any(|path| path == canonical) {
-            self.opened.remove(index);
-        } else {
-            self.opened[index] = canonical.to_path_buf();
-        }
+        self.library.align_opened(requested, canonical);
     }
     fn open_registered(&mut self, path: PathBuf) {
-        if !self.opened.iter().any(|opened| opened == &path) {
-            self.opened.push(path.clone());
-        }
+        self.library.register_opened(path.clone());
         if self.root() == Some(&path) {
             if self.folder() != Some(&path) {
                 self.go_to(path, None);
@@ -656,11 +637,24 @@ impl ViewerService {
             ViewerCommand::OpenFavoritesIndex => self.open_favorites_index(),
             ViewerCommand::ToggleFavorite(path)
                 if !self.picking
-                    && (self.favorites.iter().any(|favorite| favorite == &path)
+                    && (self
+                        .library
+                        .favorites()
+                        .iter()
+                        .any(|favorite| favorite == &path)
                         || self.root().is_some_and(|root| contains(root, &path))
-                        || self.opened.iter().any(|opened| contains(opened, &path))) =>
+                        || self
+                            .library
+                            .opened()
+                            .iter()
+                            .any(|opened| contains(opened, &path))) =>
             {
-                if self.favorites.iter().any(|favorite| favorite == &path) {
+                if self
+                    .library
+                    .favorites()
+                    .iter()
+                    .any(|favorite| favorite == &path)
+                {
                     self.remove_favorite(path);
                 } else {
                     self.add_favorite(path);
@@ -826,7 +820,7 @@ impl ViewerService {
 }
 impl Drop for ViewerService {
     fn drop(&mut self) {
-        if self.root().is_some() || self.tab.favorites_list || !self.opened.is_empty() {
+        if self.root().is_some() || self.tab.favorites_list || !self.library.opened().is_empty() {
             self.save();
         }
     }
