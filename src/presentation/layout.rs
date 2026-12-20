@@ -59,10 +59,91 @@ pub(super) fn anchored_offset(
 }
 
 pub(super) const SEEK_HIT: f32 = 24.;
-pub(super) const SEEK_BAR: f32 = 3.;
-pub(super) const SEEK_BAR_ACTIVE: f32 = 6.;
+pub(super) const SEEK_BAR: f32 = 4.;
+pub(super) const SEEK_BAR_ACTIVE: f32 = 5.;
 pub(super) const SEEK_PREVIEW: f32 = 120.;
-pub(super) const SEEK_THUMB: f32 = 10.;
+pub(super) const SEEK_THUMB: f32 = 8.;
+pub(super) const SEEK_THUMB_ACTIVE: f32 = 12.;
+const FOOTER_HEIGHT: f32 = 38.;
+const FOOTER_INSET_X: f32 = 18.;
+const FOOTER_BOTTOM_SAFE: f32 = 10.;
+const FS_FOOTER_BOTTOM: f32 = 18.;
+const FS_FOOTER_INSET_X: f32 = 20.;
+
+#[derive(Clone, Copy)]
+pub(super) struct FooterRect {
+    pub left: f32,
+    pub top: f32,
+    pub width: f32,
+    pub height: f32,
+    pub floating: bool,
+}
+impl FooterRect {
+    pub fn contains(self, x: f32, y: f32) -> bool {
+        x >= self.left && x < self.left + self.width && y >= self.top && y < self.top + self.height
+    }
+    pub fn revealed(self, x: f32, y: f32, height: f32, was_visible: bool) -> bool {
+        !self.floating
+            || in_seek_band(y, height, SEEK_REVEAL)
+            || (was_visible && self.contains(x, y))
+    }
+}
+#[derive(Clone, Copy)]
+pub(super) struct TrackRect {
+    pub left: f32,
+    pub width: f32,
+    pub center: f32,
+}
+impl TrackRect {
+    pub fn ratio(self, x: f32) -> f32 {
+        seek_t(x, self.left, self.width)
+    }
+}
+pub(super) fn footer_rect(left: f32, width: f32, height: f32, fullscreen: bool) -> FooterRect {
+    let pane = (width - left).max(0.);
+    let inset = if fullscreen {
+        FS_FOOTER_INSET_X.min(pane / 2.)
+    } else {
+        0.
+    };
+    let bottom = (height - if fullscreen { FS_FOOTER_BOTTOM } else { 0. }).max(0.);
+    let h = FOOTER_HEIGHT.min(bottom);
+    FooterRect {
+        left: left + inset,
+        top: bottom - h,
+        width: pane - 2. * inset,
+        height: h,
+        floating: fullscreen,
+    }
+}
+pub(super) fn content_bottom(height: f32, fullscreen: bool, shown: bool) -> f32 {
+    if shown && !fullscreen {
+        (height - FOOTER_HEIGHT).max(0.)
+    } else {
+        height
+    }
+}
+pub(super) fn track_rect(footer: FooterRect, left_slot: f32, right_slot: f32) -> TrackRect {
+    let start = (FOOTER_INSET_X + left_slot.max(0.)).min(footer.width);
+    let center = if footer.floating {
+        footer.height / 2.
+    } else {
+        (footer.height - FOOTER_BOTTOM_SAFE - SEEK_HIT / 2.).max(0.)
+    };
+    TrackRect {
+        left: footer.left + start,
+        width: (footer.width - start - FOOTER_INSET_X - right_slot.max(0.)).max(0.),
+        center: footer.top + center,
+    }
+}
+pub(super) fn in_seek_hit(x: f32, y: f32, footer: FooterRect, track: TrackRect) -> bool {
+    footer.contains(x, y)
+        && track.width > 0.
+        && x >= track.left
+        && x <= track.left + track.width
+        && y >= track.center - SEEK_HIT / 2.
+        && y < track.center + SEEK_HIT / 2.
+}
 pub(super) const SEEK_REVEAL: f32 = 32.;
 pub(super) const VOLUME_BAR_W: f32 = 4.;
 pub(super) const VOLUME_BAR_H: f32 = 96.;
@@ -106,9 +187,9 @@ pub(super) fn in_seek_band(y: f32, height: f32, band: f32) -> bool {
 
 /// Right-edge volume track: `[left, top, width, height]`. Sits above the seek hit band.
 pub(super) fn volume_track(pane_left: f32, width: f32, height: f32) -> [f32; 4] {
-    let bar_h = VOLUME_BAR_H.min((height - SEEK_HIT - VOLUME_INSET * 2.).max(0.));
+    let bar_h = VOLUME_BAR_H.min((height - VOLUME_INSET * 2.).max(0.));
     let left = (width - VOLUME_INSET - VOLUME_BAR_W).max(pane_left);
-    let top = (height - SEEK_HIT - VOLUME_INSET - bar_h).max(0.);
+    let top = (height - VOLUME_INSET - bar_h).max(0.);
     [left, top, VOLUME_BAR_W, bar_h]
 }
 
@@ -230,13 +311,58 @@ mod tests {
         assert!(!in_seek_band(690., 720., SEEK_HIT));
     }
     #[test]
+    fn footer_hit_excludes_edges_and_reserves_content() {
+        for (w, h) in [(800., 720.), (1920., 1080.)] {
+            let f = footer_rect(200., w, h, false);
+            let t = track_rect(f, 0., 0.);
+            assert_eq!(
+                (f.top, t.left, t.left + t.width, t.center),
+                (h - 38., 218., w - 18., h - 22.)
+            );
+            assert_eq!(content_bottom(h, false, true), f.top);
+            assert_eq!(content_bottom(h, false, false), h);
+            assert!(in_seek_hit(218., h - 34., f, t));
+            assert!(in_seek_hit(w - 18., h - 10.1, f, t));
+            assert!(!in_seek_hit(217., t.center, f, t));
+            for offset in 0..=10 {
+                assert!(!in_seek_hit(300., h - offset as f32, f, t));
+            }
+        }
+    }
+    #[test]
+    fn floating_footer_stays_visible_over_track_without_resizing() {
+        let f = footer_rect(0., 800., 720., true);
+        let t = track_rect(f, 0., 0.);
+        assert_eq!((f.left, f.top, f.width, t.center), (20., 664., 760., 683.));
+        assert_eq!(content_bottom(720., true, true), 720.);
+        assert!(f.revealed(100., 700., 720., false));
+        assert!(f.revealed(100., 670., 720., true));
+        assert!(!f.revealed(100., 660., 720., true));
+        assert!(in_seek_hit(100., 683., f, t));
+        assert!(!in_seek_hit(100., 711., f, t));
+    }
+    #[test]
+    fn slots_and_narrow_track_clamp() {
+        let f = footer_rect(200., 800., 720., false);
+        let t = track_rect(f, 80., 120.);
+        assert_eq!((t.left, t.width), (298., 364.));
+        assert_eq!(t.ratio(480.), 0.5);
+        assert_eq!(t.ratio(0.), 0.);
+        assert_eq!(t.ratio(800.), 1.);
+        let f = footer_rect(200., 230., 720., false);
+        let t = track_rect(f, 80., 120.);
+        assert_eq!(t.width, 0.);
+        assert!(!in_seek_hit(t.left, t.center, f, t));
+    }
+    #[test]
     fn volume_track_stays_on_the_right_above_the_seek_bar() {
-        let [left, top, width, height] = volume_track(200., 800., 720.);
+        let [left, top, width, height] =
+            volume_track(200., 800., content_bottom(720., false, true));
         assert_eq!(width, VOLUME_BAR_W);
         assert_eq!(height, VOLUME_BAR_H);
         assert_eq!(left, 800. - VOLUME_INSET - VOLUME_BAR_W);
-        assert_eq!(top, 720. - SEEK_HIT - VOLUME_INSET - VOLUME_BAR_H);
-        assert!(top + height <= 720. - SEEK_HIT);
+        assert_eq!(top, 720. - FOOTER_HEIGHT - VOLUME_INSET - VOLUME_BAR_H);
+        assert!(top + height <= 720. - FOOTER_HEIGHT);
         assert_eq!(volume_fill_h(height, 0.5), height * 0.5);
         assert_eq!(volume_fill_h(height, 2.), height);
     }

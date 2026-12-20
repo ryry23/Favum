@@ -1,8 +1,10 @@
+use super::layout::{FooterRect, TrackRect};
 use super::*;
 use crate::{application::loading::ImageRequest, domain::viewing::DisplayUnit};
 
 #[derive(Default)]
 pub(super) struct SeekBar {
+    pub revealed: bool,
     pub hover: bool,
     pub drag: bool,
     pub preview: Option<usize>,
@@ -23,57 +25,39 @@ impl Viewer {
     fn media_seek(&self) -> bool {
         self.service.viewing_media() && self.service.media().duration > 0.
     }
-    fn media_ratio_at(&self, x: f32, left: f32, pane_width: f32) -> f64 {
-        f64::from(layout::seek_t(x, left, pane_width).clamp(0., 1.))
-    }
-    pub(super) fn seek_visible(&self, fullscreen: bool, height: f32) -> bool {
-        if !self.service.state().viewing || self.menu.is_some() {
-            return false;
-        }
-        if self.service.viewing_media() {
-            if !self.media_seek() {
-                return false;
+    pub(super) fn footer_available(&self) -> bool {
+        self.service.state().viewing
+            && self.menu.is_none()
+            && if self.service.viewing_media() {
+                self.media_seek()
+            } else {
+                self.seek_count() > 0
             }
-        } else if self.seek_count() == 0 {
-            return false;
+    }
+    fn seek_enabled(&self) -> bool {
+        if self.service.viewing_media() {
+            self.media_seek()
+        } else {
+            self.service
+                .state()
+                .seek_enabled(self.service.display_mode(), self.seek_count())
         }
-        !fullscreen
-            || self.seek.drag
-            || self.seek.hover
-            || layout::in_seek_band(self.seek.y, height, layout::SEEK_REVEAL)
     }
-    pub(super) fn seek_hit(
-        &self,
-        position: Point<Pixels>,
-        left: f32,
-        width: f32,
-        height: f32,
-        fullscreen: bool,
-    ) -> bool {
-        let x = f32::from(position.x);
-        let y = f32::from(position.y);
-        self.seek_visible(fullscreen, height)
-            && x >= left
-            && x < width
-            && layout::in_seek_band(y, height, layout::SEEK_HIT)
-    }
-    fn seek_index_at(&self, x: f32, left: f32, pane_width: f32) -> Option<usize> {
-        let count = self.seek_count();
-        let t = layout::seek_t(x, left, pane_width);
-        let ratio = layout::seek_ratio(t, self.seek_to_left());
-        layout::seek_index(ratio, count)
+    fn seek_index_at(&self, track: TrackRect) -> Option<usize> {
+        layout::seek_index(
+            layout::seek_ratio(track.ratio(self.seek.x), self.seek_to_left()),
+            self.seek_count(),
+        )
     }
     pub(super) fn track_seek_pointer(
         &mut self,
         position: Point<Pixels>,
-        left: f32,
-        width: f32,
+        footer: FooterRect,
         height: f32,
-        fullscreen: bool,
         cx: &mut Context<Self>,
     ) {
-        if !self.service.state().viewing {
-            if self.seek.hover || self.seek.drag || self.seek.preview.is_some() {
+        if !self.footer_available() {
+            if self.seek.hover || self.seek.drag || self.seek.revealed {
                 self.clear_seek();
                 cx.notify();
             }
@@ -81,83 +65,72 @@ impl Viewer {
         }
         let x = f32::from(position.x);
         let y = f32::from(position.y);
+        let track = layout::track_rect(footer, 0., 0.);
+        let revealed =
+            footer.floating && footer.revealed(x, y, height, self.seek.revealed || self.seek.drag);
+        let hover = (!footer.floating || revealed) && layout::in_seek_hit(x, y, footer, track);
+        let changed = hover != self.seek.hover || revealed != self.seek.revealed;
         self.seek.x = x;
         self.seek.y = y;
-        let over = self.seek_hit(position, left, width, height, fullscreen)
-            || (self.seek.drag && x >= left && x < width);
-        if self.seek.drag || over {
-            self.seek.hover = over || self.seek.drag;
-            self.seek.preview = if self.service.viewing_media() {
-                None
+        self.seek.hover = hover;
+        self.seek.revealed = revealed;
+        if changed || hover || self.seek.drag {
+            self.seek.preview = if (hover || self.seek.drag) && !self.service.viewing_media() {
+                self.seek_index_at(track)
             } else {
-                self.seek_index_at(x.clamp(left, width), left, width - left)
+                None
             };
             cx.notify();
-        } else if self.seek.hover || self.seek.preview.is_some() {
-            self.seek.hover = false;
-            if !self.seek.drag {
-                self.seek.preview = None;
-            }
-            cx.notify();
-        } else if fullscreen {
-            let reveal = layout::in_seek_band(y, height, layout::SEEK_REVEAL);
-            if reveal {
-                cx.notify();
-            }
         }
     }
     pub(super) fn begin_seek(
         &mut self,
         position: Point<Pixels>,
-        left: f32,
-        width: f32,
-        height: f32,
-        fullscreen: bool,
+        footer: FooterRect,
         cx: &mut Context<Self>,
     ) -> bool {
-        self.seek.x = f32::from(position.x);
-        self.seek.y = f32::from(position.y);
-        if self.menu.is_some()
-            || self.service.is_picking()
-            || !self.seek_hit(position, left, width, height, fullscreen)
-        {
+        let x = f32::from(position.x);
+        let y = f32::from(position.y);
+        if !footer.contains(x, y) {
             return false;
         }
-        self.seek.drag = true;
-        self.seek.hover = true;
-        self.seek.preview = if self.service.viewing_media() {
-            None
-        } else {
-            self.seek_index_at(self.seek.x, left, width - left)
-        };
         self.image_clicks = Default::default();
-        cx.notify();
+        self.media_click = false;
+        let track = layout::track_rect(footer, 0., 0.);
+        if !self.service.is_picking()
+            && self.seek_enabled()
+            && layout::in_seek_hit(x, y, footer, track)
+        {
+            self.seek.x = x;
+            self.seek.y = y;
+            self.seek.drag = true;
+            self.seek.hover = true;
+            if !self.service.viewing_media() {
+                self.seek.preview = self.seek_index_at(track);
+            }
+            cx.notify();
+        }
         true
     }
-    pub(super) fn finish_seek(&mut self, left: f32, width: f32, cx: &mut Context<Self>) {
+    pub(super) fn finish_seek(&mut self, footer: FooterRect, cx: &mut Context<Self>) {
         if !self.seek.drag {
             return;
         }
-        let media = self.service.viewing_media();
-        let ratio =
-            media.then(|| self.media_ratio_at(self.seek.x.clamp(left, width), left, width - left));
-        let index = (!media)
-            .then(|| self.seek_index_at(self.seek.x.clamp(left, width), left, width - left))
-            .flatten();
+        let track = layout::track_rect(footer, 0., 0.);
         self.seek.drag = false;
         self.seek.preview = None;
-        self.seek.hover = false;
-        if let Some(ratio) = ratio {
-            self.command(ViewerCommand::SeekMedia(ratio), cx);
-        } else if let Some(index) = index
-            && self
-                .service
-                .state()
-                .seek_enabled(self.service.display_mode(), self.seek_count())
-        {
-            self.command(ViewerCommand::Seek(index), cx);
-        } else {
+        self.seek.hover = layout::in_seek_hit(self.seek.x, self.seek.y, footer, track);
+        if !self.footer_available() || !self.seek_enabled() || track.width <= 0. {
             cx.notify();
+            return;
+        }
+        if self.service.viewing_media() {
+            self.command(
+                ViewerCommand::SeekMedia(f64::from(track.ratio(self.seek.x))),
+                cx,
+            );
+        } else if let Some(index) = self.seek_index_at(track) {
+            self.command(ViewerCommand::Seek(index), cx);
         }
     }
     pub(super) fn cancel_seek(&mut self, cx: &mut Context<Self>) -> bool {
@@ -217,109 +190,97 @@ impl Viewer {
     pub(super) fn attach_seek_bar(
         &mut self,
         mut root: Stateful<Div>,
-        left: f32,
-        width: f32,
-        height: f32,
-        fullscreen: bool,
+        footer: FooterRect,
         scale: f32,
     ) -> Stateful<Div> {
-        if !self.seek_visible(fullscreen, height) {
-            return root;
-        }
-        let pane_width = (width - left).max(0.);
+        let track = layout::track_rect(footer, 0., 0.);
         let count = self.seek_count();
         let mode = self.service.display_mode();
         let media = self.service.viewing_media();
-        let enabled = if media {
-            self.media_seek()
-        } else {
-            self.service.state().seek_enabled(mode, count)
-        };
-        let active = self.seek.hover || self.seek.drag;
+        let enabled = self.seek_enabled();
+        let active = enabled && (self.seek.hover || self.seek.drag);
         let bar_h = if active {
             layout::SEEK_BAR_ACTIVE
         } else {
             layout::SEEK_BAR
         };
-        let fill = if media {
-            let duration = self.service.media().duration.max(f64::EPSILON);
-            let position = if self.seek.drag {
-                self.media_ratio_at(self.seek.x.clamp(left, width), left, pane_width) * duration
-            } else {
-                self.service.media().position
-            };
-            (position / duration).clamp(0., 1.) as f32
+        let reverse = !media && self.seek_to_left();
+        let fill = if !enabled {
+            0.5
+        } else if self.seek.drag {
+            layout::seek_ratio(track.ratio(self.seek.x), reverse)
+        } else if media {
+            let m = self.service.media();
+            (m.position / m.duration).clamp(0., 1.) as f32
         } else {
             let (progress, last) = self
                 .service
                 .state()
                 .seek_progress(mode, count)
                 .unwrap_or((0, false));
-            if enabled {
-                layout::seek_progress(progress, count, last)
-            } else {
-                0.5
-            }
+            layout::seek_progress(progress, count, last)
         };
-        let thumb_t = if media {
-            fill
+        let panel = div()
+            .absolute()
+            .left(px(footer.left))
+            .top(px(footer.top))
+            .w(px(footer.width))
+            .h(px(footer.height));
+        root = root.child(if footer.floating {
+            panel
+                .rounded(px(8.))
+                .bg(rgba(0x141414e0))
+                .border_1()
+                .border_color(rgb(0x3e3e3e))
         } else {
-            layout::seek_ratio(fill, self.seek_to_left())
-        };
-        let track_top = height - bar_h;
-        root = root.child(
-            div()
-                .absolute()
-                .left(px(left))
-                .top(px(height - layout::SEEK_HIT))
-                .w(px(pane_width))
-                .h(px(layout::SEEK_HIT)),
-        );
-        let fill_w = pane_width * fill;
-        let reverse = !media && self.seek_to_left();
-        let (fill_left, rest_left, rest_w) = if reverse {
-            (left + pane_width - fill_w, left, pane_width - fill_w)
-        } else {
-            (left, left + fill_w, pane_width - fill_w)
-        };
-        root = root.child(
-            div()
-                .absolute()
-                .left(px(rest_left))
-                .top(px(track_top))
-                .w(px(rest_w.max(0.)))
-                .h(px(bar_h))
-                .bg(rgb(0x3a3a3a)),
-        );
-        root = root.child(
-            div()
-                .absolute()
-                .left(px(fill_left))
-                .top(px(track_top))
-                .w(px(fill_w.max(0.)))
-                .h(px(bar_h))
-                .bg(rgb(0xbdbdbd)),
-        );
-        if active && enabled {
-            let thumb = layout::SEEK_THUMB;
-            let thumb_x = (left + thumb_t * pane_width - thumb / 2.)
-                .clamp(left, (left + pane_width - thumb).max(left));
-            root = root.child(
-                div()
-                    .absolute()
-                    .left(px(thumb_x))
-                    .top(px(height - thumb))
-                    .w(px(thumb))
-                    .h(px(thumb))
-                    .rounded_full()
-                    .bg(rgb(0xf0f0f0)),
-            );
+            panel
+                .bg(rgb(0x141414))
+                .border_t_1()
+                .border_color(rgb(0x303030))
+        });
+        if track.width <= 0. {
+            return root;
         }
-        if active
-            && !media
-            && let Some(index) = self.seek.preview
-        {
-            root = self.attach_seek_preview(root, index, left, pane_width, height, scale);
+        let line = |x: f32, w: f32, color: u32| {
+            div()
+                .absolute()
+                .left(px(x))
+                .top(px(track.center - bar_h / 2.))
+                .w(px(w))
+                .h(px(bar_h))
+                .rounded(px(bar_h / 2.))
+                .bg(rgb(color))
+        };
+        root = root.child(line(track.left, track.width, 0x3d3d3d));
+        let fill_w = track.width * fill;
+        if enabled && fill_w > 0. {
+            let start = if reverse {
+                track.left + track.width - fill_w
+            } else {
+                track.left
+            };
+            root = root.child(line(start, fill_w, 0xc9b8a8));
+        }
+        let (thumb, color) = if active {
+            (layout::SEEK_THUMB_ACTIVE, 0xf5f5f5)
+        } else {
+            (layout::SEEK_THUMB, 0xe5dcd2)
+        };
+        let thumb = thumb.min(track.width);
+        let offset = (layout::seek_ratio(fill, reverse) * track.width - thumb / 2.)
+            .clamp(0., track.width - thumb);
+        root = root.child(
+            div()
+                .absolute()
+                .left(px(track.left + offset))
+                .top(px(track.center - thumb / 2.))
+                .w(px(thumb))
+                .h(px(thumb))
+                .rounded_full()
+                .bg(rgb(color)),
+        );
+        if !media && let Some(index) = self.seek.preview {
+            root = self.attach_seek_preview(root, index, track, footer.top, scale);
         }
         root
     }
@@ -327,9 +288,8 @@ impl Viewer {
         &mut self,
         mut root: Stateful<Div>,
         index: usize,
-        left: f32,
-        pane_width: f32,
-        height: f32,
+        track: TrackRect,
+        footer_top: f32,
         scale: f32,
     ) -> Stateful<Div> {
         let count = self.seek_count();
@@ -356,18 +316,21 @@ impl Viewer {
         if ratios.is_empty() {
             return root;
         }
-        let mut preview_h = layout::SEEK_PREVIEW;
+        if track.width <= 4. || footer_top <= 12. {
+            return root;
+        }
+        let mut preview_h = layout::SEEK_PREVIEW.min(footer_top - 12.);
         let mut widths: Vec<f32> = ratios.iter().map(|ratio| ratio * preview_h).collect();
         let mut total: f32 = widths.iter().sum();
-        let max_w = (pane_width - 16.).max(1.);
+        let max_w = track.width - 4.;
         if total > max_w {
             let scale = max_w / total;
             preview_h *= scale;
             widths = ratios.iter().map(|ratio| ratio * preview_h).collect();
             total = widths.iter().sum();
         }
-        let origin = layout::preview_left(self.seek.x, total, left, pane_width);
-        let top = (height - layout::SEEK_HIT - 8. - preview_h).max(0.);
+        let origin = layout::preview_left(self.seek.x, total, track.left + 2., track.width - 4.);
+        let top = footer_top - 10. - preview_h;
         let edge = layout::thumbnail_request(layout::SEEK_PREVIEW, scale);
         let requests = self.requests_for_unit(&unit, edge, edge);
         let order: Vec<usize> = if self.service.display_mode() == DisplayMode::ToRight {

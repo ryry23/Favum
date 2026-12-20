@@ -20,7 +20,7 @@ impl Viewer {
         }
         let preview = self.seek_preview_requests(window.scale_factor());
         let frame_w = layout::view_bound(width, window.scale_factor());
-        let frame_h = layout::view_bound(height, window.scale_factor());
+        let frame_h = layout::view_bound(height - top, window.scale_factor());
         let state = self.service.state();
         let count = self.service.view_count();
         let request_at = |index: usize| {

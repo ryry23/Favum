@@ -248,6 +248,10 @@ impl Render for Viewer {
         } else {
             0.
         };
+        let footer = layout::footer_rect(left, width, height, fullscreen);
+        let shown =
+            self.footer_available() && (!fullscreen || self.seek.revealed || self.seek.drag);
+        let bottom = layout::content_bottom(height, fullscreen, shown).max(top);
         let inside = move |p: Point<Pixels>| p.y >= px(top) && p.x >= px(left);
         self.release_view_for_list();
         let list = if !fullscreen {
@@ -320,7 +324,7 @@ impl Render for Viewer {
                         cx.notify();
                     }
                 }
-                this.track_seek_pointer(e.position, left, width, height, fullscreen, cx);
+                this.track_seek_pointer(e.position, footer, height, cx);
             }))
             .on_mouse_up(
                 MouseButton::Left,
@@ -329,7 +333,7 @@ impl Render for Viewer {
                     this.track_tab(e.position, window, true, cx);
                     this.seek.x = f32::from(e.position.x);
                     this.seek.y = f32::from(e.position.y);
-                    this.finish_seek(left, width, cx);
+                    this.finish_seek(footer, cx);
                     if this.media_click {
                         this.media_click = false;
                         this.command(ViewerCommand::TogglePlayback, cx);
@@ -454,18 +458,13 @@ impl Render for Viewer {
             .on_mouse_down(
                 MouseButton::Left,
                 cx.listener(move |this, event: &MouseDownEvent, window, cx| {
-                    if this.begin_seek(event.position, left, width, height, fullscreen, cx) {
+                    if shown && this.begin_seek(event.position, footer, cx) {
                         return;
                     }
                     let in_image = this.menu.is_none()
                         && this.service.state().viewing
                         && !this.service.is_picking()
-                        && inside(event.position)
-                        && !layout::in_seek_band(
-                            f32::from(event.position.y),
-                            height,
-                            layout::SEEK_HIT,
-                        );
+                        && inside(event.position);
                     let in_band = in_image
                         && image_pane::in_maximize_band(
                             f32::from(event.position.x) - left,
@@ -539,9 +538,11 @@ impl Render for Viewer {
                     cx,
                 );
             }));
-        root = self.attach_images(root, window, left, top, width, height);
-        root = self.attach_seek_bar(root, left, width, height, fullscreen, window.scale_factor());
-        root = self.attach_volume_bar(root, left, width, height);
+        root = self.attach_images(root, window, left, top, width, bottom);
+        if shown {
+            root = self.attach_seek_bar(root, footer, window.scale_factor());
+        }
+        root = self.attach_volume_bar(root, left, width, if shown { footer.top } else { height });
         if let Some(list) = list {
             root = root.child(list);
         }
