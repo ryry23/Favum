@@ -29,6 +29,8 @@ pub use service::{ViewerCommand, ViewerService};
 pub use state::ViewerState;
 
 #[cfg(test)]
+mod bench;
+#[cfg(test)]
 mod harness;
 #[cfg(test)]
 mod tests;

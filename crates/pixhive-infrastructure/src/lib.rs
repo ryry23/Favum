@@ -6,3 +6,6 @@ pub mod persistence;
 mod playback;
 pub mod runtime;
 pub mod window_state;
+
+#[cfg(test)]
+mod bench;
