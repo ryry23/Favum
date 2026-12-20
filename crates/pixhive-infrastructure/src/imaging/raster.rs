@@ -55,8 +55,8 @@ pub(super) fn downscale_file(
     path: &Path,
     format: image::ImageFormat,
     edge: u32,
+    orientation: Orientation,
 ) -> Result<Option<DecodedImage>, String> {
-    let orientation = header_orientation(path);
     let scaled = match format {
         image::ImageFormat::Png => downscale_png_read(
             BufReader::new(File::open(path).map_err(|e| e.to_string())?),
@@ -82,15 +82,6 @@ pub(super) fn downscale_bmp_read(
     edge: u32,
 ) -> Result<Option<DecodedImage>, String> {
     downscale_bmp(reader, edge)
-}
-
-fn header_orientation(path: &Path) -> Orientation {
-    use image::{ImageDecoder, ImageReader};
-    ImageReader::open(path)
-        .ok()
-        .and_then(|reader| reader.into_decoder().ok())
-        .and_then(|mut decoder| decoder.orientation().ok())
-        .unwrap_or(Orientation::NoTransforms)
 }
 
 fn orient(image: DecodedImage, orientation: Orientation) -> DecodedImage {

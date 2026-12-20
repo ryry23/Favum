@@ -33,6 +33,30 @@ fn extension_is(path: &Path, candidates: &[&str]) -> bool {
                 .any(|candidate| candidate.eq_ignore_ascii_case(ext))
         })
 }
+struct FileHeader {
+    size: ImageMetadata,
+    orientation: Orientation,
+    format: Option<ImageFormat>,
+}
+fn read_header(path: &Path) -> Option<FileHeader> {
+    let reader = ImageReader::open(path).ok()?;
+    let format = reader.format();
+    let mut decoder = reader.into_decoder().ok()?;
+    let (mut width, mut height) = decoder.dimensions();
+    let orientation = decoder.orientation().unwrap_or(Orientation::NoTransforms);
+    use image::metadata::Orientation::*;
+    if matches!(
+        orientation,
+        Rotate90 | Rotate270 | Rotate90FlipH | Rotate270FlipH
+    ) {
+        std::mem::swap(&mut width, &mut height);
+    }
+    Some(FileHeader {
+        size: ImageMetadata { width, height },
+        orientation,
+        format,
+    })
+}
 pub(super) fn metadata(path: &Path) -> ImageMetadata {
     if raw_preview::is_raw(path) {
         return raw_preview::read_file(path)
@@ -40,37 +64,27 @@ pub(super) fn metadata(path: &Path) -> ImageMetadata {
             .and_then(|bytes| bytes_metadata(&bytes))
             .unwrap_or_default();
     }
-    let result = (|| -> Result<ImageMetadata, Box<dyn std::error::Error>> {
-        let mut decoder = ImageReader::open(path)?.into_decoder()?;
-        let (mut width, mut height) = decoder.dimensions();
-        use image::metadata::Orientation::*;
-        if matches!(
-            decoder.orientation()?,
-            Rotate90 | Rotate270 | Rotate90FlipH | Rotate270FlipH
-        ) {
-            std::mem::swap(&mut width, &mut height);
-        }
-        Ok(ImageMetadata { width, height })
-    })();
-    result.unwrap_or_default()
+    read_header(path).map(|h| h.size).unwrap_or_default()
 }
 pub(super) fn decode(path: &Path, frame_w: u32, frame_h: u32) -> Result<DecodedImage, String> {
     if raw_preview::is_raw(path) {
         let bytes = raw_preview::read_file(path)?;
         return decode_bytes(&bytes, frame_w, frame_h);
     }
-    let size = metadata(path);
+    let header = read_header(path);
+    let (size, orientation, format) = match header {
+        Some(h) => (h.size, h.orientation, h.format),
+        None => (ImageMetadata::default(), Orientation::NoTransforms, None),
+    };
     let edge = fit_long_side(size.width, size.height, frame_w, frame_h);
     let result = (|| -> Result<DecodedImage, Box<dyn std::error::Error>> {
-        let reader = ImageReader::open(path)?;
-        let format = reader.format();
         if matches!(format, Some(ImageFormat::Png | ImageFormat::Bmp))
-            && let Some(scaled) = raster::downscale_file(path, format.unwrap(), edge)?
+            && let Some(scaled) = raster::downscale_file(path, format.unwrap(), edge, orientation)?
         {
             return Ok(scaled);
         }
         if format != Some(ImageFormat::Jpeg) {
-            return full(reader, edge);
+            return full(ImageReader::open(path)?, edge);
         }
         let bytes = std::fs::read(path)?;
         match scaled_jpeg(&bytes, edge) {
