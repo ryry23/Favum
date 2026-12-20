@@ -1,6 +1,7 @@
 mod service;
 mod state;
 mod tab;
+mod tab_content;
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) enum TabKind {
     FavoritesList,

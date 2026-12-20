@@ -4,3 +4,4 @@ mod filesystem;
 mod imaging;
 pub(crate) mod persistence;
 mod playback;
+pub(crate) mod window_state;

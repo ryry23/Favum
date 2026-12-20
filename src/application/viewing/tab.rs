@@ -1,4 +1,4 @@
-use super::ViewerState;
+use super::{TabKind, ViewerState};
 use crate::application::{
     browsing::{BrowserState, FolderContents},
     navigation::Navigation,
@@ -129,6 +129,21 @@ impl TabState {
             ..Default::default()
         };
         self.record_image();
+    }
+    pub(super) fn kind(&self) -> TabKind {
+        if self.favorites_list {
+            TabKind::FavoritesList
+        } else if !self.viewer.viewing {
+            TabKind::Folder
+        } else if self.document.is_some() {
+            TabKind::Document
+        } else if self.media.is_some() {
+            TabKind::Media
+        } else if self.image().is_some() {
+            TabKind::Image
+        } else {
+            TabKind::Folder
+        }
     }
     pub(super) fn clear_open(&mut self) {
         self.document = None;

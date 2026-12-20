@@ -54,7 +54,7 @@ pub(crate) struct TabPreviewTarget {
     pub path: PathBuf,
     pub frame: Option<u32>,
 }
-#[derive(Clone, Debug)]
+#[derive(Clone, Debug, PartialEq, Eq)]
 pub(crate) struct TabPreviewRequest {
     pub id: u64,
     pub target: TabPreviewTarget,

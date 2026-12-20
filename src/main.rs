@@ -9,32 +9,28 @@ use gpui::{prelude::*, *};
 use infrastructure::{
     background::WorkerBackend,
     persistence::{FileSettingsStore, data_dir},
+    window_state::{SavedWindow, WindowStateStore},
 };
 use std::sync::Arc;
 
 fn main() {
     gpui_platform::application().run(|cx: &mut App| {
         let data = data_dir();
-        let file = data.join("window.ron");
-        let initial = std::fs::read_to_string(&file)
-            .ok()
-            .and_then(|s| ron::from_str::<([f32; 4], bool)>(&s).ok())
-            .and_then(|([x, y, w, h], max)| {
-                if ![x, y, w, h].iter().all(|n| n.is_finite())
-                    || !(360.0..=32768.).contains(&w)
-                    || !(240.0..=32768.).contains(&h)
-                {
+        let window_store = std::rc::Rc::new(WindowStateStore::new(data.join("window.ron")));
+        let initial = window_store
+            .load()
+            .and_then(|state| {
+                let b = Bounds::new(
+                    point(px(state.x), px(state.y)),
+                    size(px(state.width), px(state.height)),
+                );
+                if !cx.displays().iter().any(|d| {
+                    d.bounds()
+                        .contains(&point(px(state.x + state.width / 2.), px(state.y + 14.)))
+                }) {
                     return None;
                 }
-                let b = Bounds::new(point(px(x), px(y)), size(px(w), px(h)));
-                if !cx
-                    .displays()
-                    .iter()
-                    .any(|d| d.bounds().contains(&point(px(x + w / 2.), px(y + 14.))))
-                {
-                    return None;
-                }
-                Some(if max {
+                Some(if state.maximized {
                     WindowBounds::Maximized(b)
                 } else {
                     WindowBounds::Windowed(b)
@@ -80,11 +76,15 @@ fn main() {
         cx.on_window_closed(move |cx, _| {
             let state = saved.get();
             let b = state.get_bounds();
-            let coords = [b.origin.x, b.origin.y, b.size.width, b.size.height].map(f32::from);
-            if let Ok(s) = ron::to_string(&(coords, matches!(state, WindowBounds::Maximized(_)))) {
-                let _ = std::fs::create_dir_all(file.parent().unwrap());
-                let _ = std::fs::write(&file, s);
-            }
+            let [x, y, width, height] =
+                [b.origin.x, b.origin.y, b.size.width, b.size.height].map(f32::from);
+            window_store.save(SavedWindow {
+                x,
+                y,
+                width,
+                height,
+                maximized: matches!(state, WindowBounds::Maximized(_)),
+            });
             if cx.windows().is_empty() {
                 cx.quit();
             }

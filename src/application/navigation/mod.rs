@@ -2,7 +2,7 @@ use super::browsing::FolderContents;
 use crate::domain::navigation::{NavigationHistory, Step, contains};
 use std::path::{Path, PathBuf};
 
-#[derive(Clone)]
+#[derive(Clone, Debug)]
 pub(crate) enum Destination {
     Root(PathBuf),
     Restore(PathBuf, Option<PathBuf>),

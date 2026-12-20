@@ -17,22 +17,7 @@ impl ViewerService {
             + usize::from(self.folder().is_some() || self.tab.favorites_list)
     }
     pub fn tab_kind(&self, i: usize) -> TabKind {
-        let Some(tab) = self.tab_at(i) else {
-            return TabKind::Folder;
-        };
-        if tab.favorites_list {
-            TabKind::FavoritesList
-        } else if !tab.viewer.viewing {
-            TabKind::Folder
-        } else if tab.document.is_some() {
-            TabKind::Document
-        } else if tab.media.is_some() {
-            TabKind::Media
-        } else if tab.image().is_some() {
-            TabKind::Image
-        } else {
-            TabKind::Folder
-        }
+        self.tab_at(i).map_or(TabKind::Folder, TabState::kind)
     }
     pub fn tab_tip_path(&self, i: usize) -> Option<&PathBuf> {
         match self.tab_kind(i) {
