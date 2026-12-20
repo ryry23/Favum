@@ -187,8 +187,10 @@ impl ImageCache {
     ) -> (Vec<ImageRequest>, Vec<ImageRequest>) {
         let mut retained = current.to_vec();
         retained.extend_from_slice(next);
+        let retained_set: HashSet<&ImageRequest> = retained.iter().collect();
+        let displayed_set: HashSet<&ImageRequest> = self.displayed.iter().collect();
         self.ready.retain(|r, image| {
-            if retained.contains(r) || self.displayed.contains(r) {
+            if retained_set.contains(r) || displayed_set.contains(r) {
                 true
             } else {
                 retire(image.clone());
@@ -196,14 +198,17 @@ impl ImageCache {
             }
         });
         self.errors
-            .retain(|r| retained.contains(r) || self.displayed.contains(r));
+            .retain(|r| retained_set.contains(r) || displayed_set.contains(r));
+        let current_set: HashSet<&ImageRequest> = current.iter().collect();
         let complete = current
             .iter()
             .all(|r| self.ready.contains_key(r) || self.failed(r));
         let missing = retained
             .iter()
             .filter(|r| {
-                (complete || current.contains(r)) && !self.ready.contains_key(r) && !self.failed(r)
+                (complete || current_set.contains(r))
+                    && !self.ready.contains_key(r)
+                    && !self.failed(r)
             })
             .cloned()
             .collect();
