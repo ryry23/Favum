@@ -410,12 +410,8 @@ impl Viewer {
                         };
                         if hit {
                             self.browser.update(cx, |b, _| {
-                                b.tree_offset = reveal_nav_offset(
-                                    b.tree_offset,
-                                    y,
-                                    row.height(),
-                                    nav_height,
-                                );
+                                b.tree_offset =
+                                    reveal_nav_offset(b.tree_offset, y, row.height(), nav_height);
                             });
                             break;
                         }
@@ -424,9 +420,9 @@ impl Viewer {
                 }
                 self.browser.update(cx, |b, _| b.reveal_tree = false);
             }
-            let range = self
-                .browser
-                .update(cx, |b, _| visible_nav(&heights, nav_height, &mut b.tree_offset));
+            let range = self.browser.update(cx, |b, _| {
+                visible_nav(&heights, nav_height, &mut b.tree_offset)
+            });
             let tree_offset = self.browser.read(cx).tree_offset;
             let mut top = heights.iter().take(range.start).sum::<f32>() - tree_offset;
             let mut drawn = Vec::new();

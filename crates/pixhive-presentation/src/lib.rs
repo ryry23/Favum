@@ -171,7 +171,11 @@ impl Viewer {
         );
     }
     /// `Some` consumes the scroll so the list does not move. `None` leaves it alone.
-    fn thumbnail_wheel_steps(&mut self, event: &ScrollEvent, cx: &mut Context<Self>) -> Option<i32> {
+    fn thumbnail_wheel_steps(
+        &mut self,
+        event: &ScrollEvent,
+        cx: &mut Context<Self>,
+    ) -> Option<i32> {
         if !Self::control_only(event.modifiers) || self.service.view_model().state().viewing {
             return None;
         }
