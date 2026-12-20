@@ -543,4 +543,17 @@ mod tests {
         assert_eq!(writes, 1);
         assert_eq!(loaded.folder.as_deref(), Some(std::path::Path::new("two")));
     }
+    #[test]
+    fn broken_settings_file_returns_parse_error_on_load() {
+        use crate::application::ports::SettingsStore;
+        let dir = std::env::temp_dir().join(format!("pixhive-badron-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).unwrap();
+        std::fs::write(dir.join("app-settings.ron"), "not valid ron (").unwrap();
+        let mut store = FileSettingsStore::new(dir.clone());
+        let err = store.load().unwrap_err();
+        drop(store);
+        std::fs::remove_dir_all(&dir).unwrap();
+        assert!(!err.is_empty());
+    }
 }

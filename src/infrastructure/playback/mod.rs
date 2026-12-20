@@ -1070,12 +1070,36 @@ mod tests {
         loop {
             let snapshot = player.snapshot();
             if snapshot.ready {
-                assert!(snapshot.error.is_some());
+                assert_eq!(snapshot.error.as_deref(), Some("ファイルを開けません"));
                 break;
             }
             assert!(started.elapsed() < Duration::from_secs(3));
             thread::sleep(Duration::from_millis(10));
         }
+    }
+    #[cfg(windows)]
+    #[test]
+    fn unstarted_or_corrupt_media_reports_playback_error_messages() {
+        let dir = std::env::temp_dir().join(format!("pixhive-playerr-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).unwrap();
+        let canonical = std::fs::canonicalize(&dir).unwrap();
+        let broken = canonical.join("broken.mp4");
+        std::fs::write(&broken, b"not a valid mp4").unwrap();
+
+        let player = MediaPlayer::new(Arc::new(|| {}));
+        player.open(2, canonical.clone(), broken);
+        let started = Instant::now();
+        loop {
+            let snapshot = player.snapshot();
+            if snapshot.ready {
+                assert_eq!(snapshot.error.as_deref(), Some("ファイルを開けません"));
+                break;
+            }
+            assert!(started.elapsed() < Duration::from_secs(3));
+            thread::sleep(Duration::from_millis(10));
+        }
+        let _ = std::fs::remove_dir_all(&dir);
     }
     #[test]
     fn video_frames_wait_until_their_timestamp() {

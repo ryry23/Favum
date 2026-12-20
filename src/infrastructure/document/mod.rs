@@ -291,8 +291,9 @@ mod tests {
     use super::*;
     use std::io::Write;
 
-    fn epub(images: &[(&str, Vec<u8>)]) -> std::path::PathBuf {
-        let path = std::env::temp_dir().join(format!("pixhive-book-{}.epub", std::process::id()));
+    fn epub_named(tag: &str, images: &[(&str, Vec<u8>)]) -> std::path::PathBuf {
+        let path =
+            std::env::temp_dir().join(format!("pixhive-book-{tag}-{}.epub", std::process::id()));
         let file = File::create(&path).unwrap();
         let mut zip = zip::ZipWriter::new(file);
         let opts = zip::write::SimpleFileOptions::default();
@@ -328,6 +329,10 @@ mod tests {
         path
     }
 
+    fn epub(images: &[(&str, Vec<u8>)]) -> std::path::PathBuf {
+        epub_named("spine", images)
+    }
+
     #[test]
     fn epub_reads_images_in_spine_order() {
         let mut first = Vec::new();
@@ -346,5 +351,39 @@ mod tests {
         let frame = decode_frame(&path, 0, 256, 256).unwrap();
         assert_eq!(frame.size, [4, 8]);
         std::fs::remove_file(path).unwrap();
+    }
+
+    #[test]
+    fn document_error_messages_cover_unsupported_empty_and_protected_files() {
+        assert_eq!(
+            outline(Path::new("unsupported.txt")).err().as_deref(),
+            Some("ファイルを開けません")
+        );
+
+        let empty_epub = epub_named("empty", &[]);
+        assert_eq!(
+            outline(&empty_epub).err().as_deref(),
+            Some("このファイルには画像がありません")
+        );
+        std::fs::remove_file(empty_epub).unwrap();
+
+        let protected =
+            std::env::temp_dir().join(format!("pixhive-drm-{}.epub", std::process::id()));
+        {
+            let file = File::create(&protected).unwrap();
+            let mut zip = zip::ZipWriter::new(file);
+            zip.start_file(
+                "META-INF/encryption.xml",
+                zip::write::SimpleFileOptions::default(),
+            )
+            .unwrap();
+            zip.write_all(b"<encryption/>").unwrap();
+            zip.finish().unwrap();
+        }
+        assert_eq!(
+            outline(&protected).err().as_deref(),
+            Some("このファイルは保護されています")
+        );
+        std::fs::remove_file(protected).unwrap();
     }
 }

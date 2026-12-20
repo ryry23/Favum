@@ -306,9 +306,9 @@ fn tab_preview_checks_its_own_scope_and_does_not_use_display_queue() {
         };
         assert_eq!(returned, id);
         if id == 1 {
-            assert_eq!(result.unwrap().order, PixelOrder::Bgra);
+            assert_eq!(result.ok().unwrap().order, PixelOrder::Bgra);
         } else {
-            assert!(result.is_err());
+            assert_eq!(result.err().as_deref(), Some("画像を開けません"));
         }
     }
     assert!(worker.queue.0.lock().unwrap().in_flight.is_empty());

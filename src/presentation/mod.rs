@@ -6,6 +6,7 @@ use crate::domain::navigation::Step;
 mod browser;
 mod image_cache;
 mod image_pane;
+mod keymap;
 mod layout;
 mod menus;
 mod seek_bar;
@@ -13,7 +14,7 @@ mod volume;
 
 use crate::{
     application::{
-        settings::{THUMBNAIL_EDGE, step_thumbnail_edge, thumbnail_pitch},
+        settings::{step_thumbnail_edge, thumbnail_pitch},
         viewing::{ViewerCommand, ViewerService},
     },
     domain::viewing::{Direction, DisplayMode},
@@ -383,129 +384,54 @@ impl Render for Viewer {
                 }),
             )
             .on_key_down(cx.listener(|this, event: &KeyDownEvent, window, cx| {
-                let key = event.keystroke.key.as_str();
                 if this.tab_drag.take().is_some() {
                     cx.notify();
                     return;
                 }
-                if key == "escape" {
-                    this.escape(window, cx);
-                    return;
-                }
-                if this.menu.is_some() {
-                    return;
-                }
-                let viewing = this.service.state().viewing;
                 let mods = event.keystroke.modifiers;
-                if key == "space"
-                    && viewing
-                    && this.service.viewing_media()
-                    && mods == Modifiers::default()
-                    && !this.service.is_picking()
-                {
-                    if !event.is_held {
-                        this.command(ViewerCommand::TogglePlayback, cx);
+                let action = keymap::resolve_key(
+                    event.keystroke.key.as_str(),
+                    keymap::KeyMods {
+                        control: mods.control,
+                        alt: mods.alt,
+                        shift: mods.shift,
+                        platform: mods.platform,
+                        function: mods.function,
+                    },
+                    event.is_held,
+                    keymap::KeyContext {
+                        viewing: this.service.state().viewing,
+                        viewing_media: this.service.viewing_media(),
+                        fullscreen: window.is_fullscreen(),
+                        menu_open: this.menu.is_some(),
+                        picking: this.service.is_picking(),
+                        display_mode: this.service.display_mode(),
+                        tab_count: this.service.tab_count(),
+                        active_index: this.service.active_index(),
+                        list_selection: this.service.list_selection(),
+                        list_columns: this.browser.columns,
+                    },
+                );
+                match action {
+                    Some(keymap::KeyAction::Escape) => this.escape(window, cx),
+                    Some(keymap::KeyAction::ToggleFullscreen) => this.toggle_fullscreen(window, cx),
+                    Some(keymap::KeyAction::StepThumbnails(delta)) => {
+                        this.step_thumbnails(delta, cx)
                     }
-                    return;
-                }
-                if key == "f"
-                    && viewing
-                    && mods == Modifiers::default()
-                    && !this.service.is_picking()
-                {
-                    if !event.is_held {
-                        this.toggle_fullscreen(window, cx);
+                    Some(keymap::KeyAction::ApplyThumbnailEdge(edge)) => {
+                        this.apply_thumbnail_edge(edge, cx)
                     }
-                    return;
-                }
-                if window.is_fullscreen() && (mods != Modifiers::default() || key == "backspace") {
-                    return;
-                }
-                if mods.control && this.service.tab_count() > 0 {
-                    let i = this.service.active_index();
-                    let n = this.service.tab_count();
-                    match key {
-                        "w" => {
-                            this.command(ViewerCommand::CloseTab(i), cx);
-                            return;
+                    Some(keymap::KeyAction::Command {
+                        command,
+                        reveal_list,
+                    }) => {
+                        if reveal_list {
+                            this.browser.reveal = true;
                         }
-                        "=" | "+" if !viewing && Self::control_only(mods) => {
-                            this.step_thumbnails(1, cx);
-                            return;
-                        }
-                        "-" if !viewing && Self::control_only(mods) => {
-                            this.step_thumbnails(-1, cx);
-                            return;
-                        }
-                        "0" if !viewing && Self::control_only(mods) => {
-                            this.apply_thumbnail_edge(THUMBNAIL_EDGE, cx);
-                            return;
-                        }
-                        "tab" => {
-                            this.command(
-                                ViewerCommand::SelectTab(if mods.shift {
-                                    (i + n - 1) % n
-                                } else {
-                                    (i + 1) % n
-                                }),
-                                cx,
-                            );
-                            return;
-                        }
-                        _ => {}
+                        this.command(command, cx);
                     }
-                }
-                if mods.alt || key == "backspace" {
-                    let step = match key {
-                        "left" if mods.alt => Some(Step::Back),
-                        "right" if mods.alt => Some(Step::Forward),
-                        "up" if mods.alt => Some(Step::Up),
-                        "backspace" if mods == Modifiers::default() => Some(Step::Up),
-                        _ => None,
-                    };
-                    if let Some(step) = step {
-                        this.command(ViewerCommand::Navigate(step), cx);
-                    }
-                    return;
-                }
-                if key == "f5" && !window.is_fullscreen() && !this.service.is_picking() {
-                    this.command(ViewerCommand::RefreshFolder, cx);
-                    return;
-                }
-                let media = this.service.viewing_media();
-                let command = match key {
-                    "o" if event.keystroke.modifiers.control => Some(ViewerCommand::PickFolder),
-                    "enter" if !viewing => Some(ViewerCommand::OpenItem(
-                        this.service.list_selection().unwrap_or(0),
-                    )),
-                    "left" | "right" if viewing && !media => Some(image_pane::horizontal_command(
-                        key,
-                        this.service.display_mode() == DisplayMode::ToLeft,
-                    )),
-                    "right" if !media => Some(ViewerCommand::Next),
-                    "left" if !media => Some(ViewerCommand::Previous),
-                    "up" if !viewing => Some(ViewerCommand::MoveSelection(
-                        -(this.browser.columns as isize),
-                    )),
-                    "down" if !viewing => {
-                        Some(ViewerCommand::MoveSelection(this.browser.columns as isize))
-                    }
-                    "1" if viewing && !media => {
-                        Some(ViewerCommand::SetDisplayMode(DisplayMode::Single))
-                    }
-                    "2" if viewing && !media => {
-                        Some(ViewerCommand::SetDisplayMode(DisplayMode::ToLeft))
-                    }
-                    "3" if viewing && !media => {
-                        Some(ViewerCommand::SetDisplayMode(DisplayMode::ToRight))
-                    }
-                    _ => None,
-                };
-                if !viewing && matches!(key, "left" | "right" | "up" | "down") {
-                    this.browser.reveal = true;
-                }
-                if let Some(command) = command {
-                    this.command(command, cx);
+                    Some(keymap::KeyAction::RevealListOnly) => this.browser.reveal = true,
+                    None => {}
                 }
             }))
             .on_mouse_down(

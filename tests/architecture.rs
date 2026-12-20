@@ -1,4 +1,5 @@
 use std::path::{Path, PathBuf};
+
 fn sources(path: &Path) -> Vec<PathBuf> {
     let mut files = Vec::new();
     for entry in std::fs::read_dir(path).unwrap() {
@@ -11,51 +12,481 @@ fn sources(path: &Path) -> Vec<PathBuf> {
     }
     files
 }
+
+fn forbidden(layer: &str) -> &'static [&'static str] {
+    match layer {
+        "domain" => &[
+            "crate::application",
+            "crate::infrastructure",
+            "crate::presentation",
+            "gpui::",
+            "gpui",
+            "image::ImageReader",
+            "rfd::",
+            "rfd",
+            "std::fs",
+            "std::thread",
+        ],
+        "application" => &[
+            "crate::infrastructure",
+            "crate::presentation",
+            "gpui::",
+            "gpui",
+            "image::ImageReader",
+            "rfd::",
+            "rfd",
+            "std::fs",
+            "std::thread",
+        ],
+        "infrastructure" => &["crate::presentation", "gpui::", "gpui"],
+        _ => &[
+            "crate::infrastructure",
+            "std::fs",
+            "rfd::",
+            "rfd",
+            "image::ImageReader",
+        ],
+    }
+}
+
+/// Strips line comments (`//`), block comments (`/* ... */`), and string/char literals
+/// so dependency analysis does not trip on comments or error text while catching real references.
+fn strip_comments_and_literals(source: &str) -> String {
+    let bytes = source.as_bytes();
+    let mut out = String::with_capacity(source.len());
+    let mut i = 0;
+    while i < bytes.len() {
+        if i + 1 < bytes.len() && bytes[i] == b'/' && bytes[i + 1] == b'/' {
+            i += 2;
+            while i < bytes.len() && bytes[i] != b'\n' {
+                i += 1;
+            }
+            continue;
+        }
+        if i + 1 < bytes.len() && bytes[i] == b'/' && bytes[i + 1] == b'*' {
+            i += 2;
+            let mut depth = 1usize;
+            while i + 1 < bytes.len() && depth > 0 {
+                if bytes[i] == b'/' && bytes[i + 1] == b'*' {
+                    depth += 1;
+                    i += 2;
+                } else if bytes[i] == b'*' && bytes[i + 1] == b'/' {
+                    depth -= 1;
+                    i += 2;
+                } else {
+                    if bytes[i] == b'\n' {
+                        out.push('\n');
+                    }
+                    i += 1;
+                }
+            }
+            out.push(' ');
+            continue;
+        }
+        if bytes[i] == b'r' {
+            let mut hashes = 0usize;
+            let mut j = i + 1;
+            while j < bytes.len() && bytes[j] == b'#' {
+                hashes += 1;
+                j += 1;
+            }
+            if j < bytes.len() && bytes[j] == b'"' {
+                i = j + 1;
+                while i < bytes.len() {
+                    if bytes[i] == b'"'
+                        && i + hashes < bytes.len()
+                        && bytes[i + 1..=i + hashes].iter().all(|&b| b == b'#')
+                    {
+                        i += hashes + 1;
+                        break;
+                    }
+                    if bytes[i] == b'\n' {
+                        out.push('\n');
+                    }
+                    i += 1;
+                }
+                out.push_str("\"\"");
+                continue;
+            }
+        }
+        if bytes[i] == b'"' {
+            i += 1;
+            while i < bytes.len() {
+                if bytes[i] == b'\\' {
+                    i += 2;
+                    continue;
+                }
+                if bytes[i] == b'"' {
+                    i += 1;
+                    break;
+                }
+                if bytes[i] == b'\n' {
+                    out.push('\n');
+                }
+                i += 1;
+            }
+            out.push_str("\"\"");
+            continue;
+        }
+        let ch = source[i..].chars().next().unwrap();
+        out.push(ch);
+        i += ch.len_utf8();
+    }
+    out
+}
+
+fn expand_use_tree(tree: &str) -> Vec<String> {
+    let trimmed = tree.trim();
+    if trimmed.is_empty() {
+        return Vec::new();
+    }
+    let bytes = trimmed.as_bytes();
+    let mut depth = 0i32;
+    let mut parts = Vec::new();
+    let mut start = 0usize;
+    for (idx, &b) in bytes.iter().enumerate() {
+        match b {
+            b'{' => depth += 1,
+            b'}' => depth -= 1,
+            b',' if depth == 0 => {
+                parts.push(&trimmed[start..idx]);
+                start = idx + 1;
+            }
+            _ => {}
+        }
+    }
+    parts.push(&trimmed[start..]);
+    if parts.len() > 1 {
+        return parts.into_iter().flat_map(expand_use_tree).collect();
+    }
+
+    if let Some(open) = trimmed.find('{') {
+        let close = trimmed.rfind('}').unwrap_or(trimmed.len());
+        let prefix = trimmed[..open].trim().trim_end_matches("::");
+        let inner = &trimmed[open + 1..close];
+        return expand_use_tree(inner)
+            .into_iter()
+            .map(|sub| {
+                let sub = sub.trim();
+                if sub == "self" || sub.starts_with("self ") {
+                    prefix.to_string()
+                } else if prefix.is_empty() {
+                    sub.to_string()
+                } else {
+                    format!("{prefix}::{sub}")
+                }
+            })
+            .collect();
+    }
+
+    let path = trimmed
+        .split_once(" as ")
+        .map_or(trimmed, |(left, _)| left)
+        .trim();
+    vec![path.replace(' ', "")]
+}
+
+fn collect_use_paths(clean: &str) -> Vec<String> {
+    let mut paths = Vec::new();
+    let bytes = clean.as_bytes();
+    let mut i = 0usize;
+    while i < bytes.len() {
+        let is_word_start =
+            i == 0 || !(bytes[i - 1].is_ascii_alphanumeric() || bytes[i - 1] == b'_');
+        if is_word_start && clean[i..].starts_with("use") {
+            let after = i + 3;
+            if after < bytes.len() && bytes[after].is_ascii_whitespace() {
+                let mut end = after;
+                let mut brace_depth = 0i32;
+                while end < bytes.len() {
+                    match bytes[end] {
+                        b'{' => brace_depth += 1,
+                        b'}' => brace_depth -= 1,
+                        b';' if brace_depth <= 0 => break,
+                        _ => {}
+                    }
+                    end += 1;
+                }
+                if end < bytes.len() {
+                    let body = clean[after..end].trim_start_matches("::");
+                    paths.extend(expand_use_tree(body));
+                    i = end + 1;
+                    continue;
+                }
+            }
+        }
+        let ch = clean[i..].chars().next().unwrap();
+        i += ch.len_utf8();
+    }
+    paths
+}
+
+fn collect_inline_paths(clean: &str) -> Vec<String> {
+    let mut paths = Vec::new();
+    let mut token = String::new();
+    let mut chars = clean.chars().peekable();
+    while let Some(ch) = chars.next() {
+        if ch.is_ascii_alphanumeric() || ch == '_' {
+            token.push(ch);
+        } else if ch == ':' && chars.peek() == Some(&':') {
+            chars.next();
+            token.push_str("::");
+        } else {
+            if token.contains("::") {
+                paths.push(std::mem::take(&mut token));
+            } else {
+                token.clear();
+            }
+        }
+    }
+    if token.contains("::") {
+        paths.push(token);
+    }
+    paths
+}
+
+fn module_segments(src_root: &Path, file: &Path) -> Vec<String> {
+    let rel = file.strip_prefix(src_root).unwrap_or(file);
+    let mut segs: Vec<String> = rel
+        .components()
+        .map(|c| c.as_os_str().to_string_lossy().into_owned())
+        .collect();
+    if let Some(last) = segs.pop() {
+        let stem = last.strip_suffix(".rs").unwrap_or(&last);
+        if stem != "mod" && stem != "main" && stem != "lib" {
+            if segs.as_slice() == ["application", "viewing"]
+                && matches!(stem, "background_tabs" | "restore" | "tabs" | "visit")
+            {
+                segs.push("service".into());
+            }
+            segs.push(stem.into());
+        }
+    }
+    segs
+}
+
+/// Resolves relative paths (`super::...`, `self::...`) against every plausible module depth in the file
+/// (the file's own module and inline child modules such as `mod tests`).
+fn resolve_path(raw: &str, module: &[String], inline_mod_depth: usize) -> Vec<String> {
+    let raw = raw.trim_start_matches("::");
+    if !raw.starts_with("super::") && !raw.starts_with("self::") && raw != "super" && raw != "self"
+    {
+        return vec![raw.to_string()];
+    }
+    let mut resolved = Vec::new();
+    for extra in 0..=inline_mod_depth {
+        let mut base: Vec<&str> = module.iter().map(String::as_str).collect();
+        base.extend(std::iter::repeat_n("_inline", extra));
+        let mut rest = raw;
+        let mut ok = true;
+        loop {
+            if let Some(tail) = rest.strip_prefix("self::") {
+                rest = tail;
+            } else if rest == "self" {
+                rest = "";
+                break;
+            } else if let Some(tail) = rest.strip_prefix("super::") {
+                if base.pop().is_none() {
+                    ok = false;
+                    break;
+                }
+                rest = tail;
+            } else if rest == "super" {
+                if base.pop().is_none() {
+                    ok = false;
+                }
+                rest = "";
+                break;
+            } else {
+                break;
+            }
+        }
+        if !ok {
+            continue;
+        }
+        let mut full = String::from("crate");
+        for seg in &base {
+            if *seg != "_inline" {
+                full.push_str("::");
+                full.push_str(seg);
+            }
+        }
+        if !rest.is_empty() {
+            full.push_str("::");
+            full.push_str(rest);
+        }
+        if !resolved.contains(&full) {
+            resolved.push(full);
+        }
+    }
+    resolved
+}
+
+fn count_inline_mod_depth(clean: &str) -> usize {
+    clean.matches("mod ").count().min(4)
+}
+
+fn matches_forbidden(candidate: &str, rule: &str) -> bool {
+    if let Some(prefix) = rule.strip_suffix("::") {
+        candidate == prefix || candidate.starts_with(rule)
+    } else {
+        candidate == rule
+            || candidate
+                .strip_prefix(rule)
+                .is_some_and(|rest| rest.starts_with("::"))
+    }
+}
+
+fn find_violations(layer: &str, module: &[String], source: &str) -> Vec<String> {
+    let rules = forbidden(layer);
+    let mut violations = Vec::new();
+
+    for &rule in rules {
+        if (rule.contains("::") || rule.ends_with("::")) && source.contains(rule) {
+            violations.push(rule.to_string());
+        }
+    }
+
+    let clean = strip_comments_and_literals(source);
+    let inline_depth = count_inline_mod_depth(&clean);
+    let mut candidates = Vec::new();
+    for path in collect_use_paths(&clean)
+        .into_iter()
+        .chain(collect_inline_paths(&clean))
+    {
+        candidates.extend(resolve_path(&path, module, inline_depth));
+    }
+
+    for candidate in &candidates {
+        for &rule in rules {
+            if matches_forbidden(candidate, rule) && !violations.iter().any(|v| v == rule) {
+                violations.push(rule.to_string());
+            }
+        }
+    }
+
+    violations
+}
+
 #[test]
 fn layer_dependencies_point_inward() {
     let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("src");
     for layer in ["domain", "application", "infrastructure", "presentation"] {
         for path in sources(&root.join(layer)) {
             let source = std::fs::read_to_string(&path).unwrap();
-            let forbidden: &[&str] = match layer {
-                "domain" => &[
-                    "crate::application",
-                    "crate::infrastructure",
-                    "crate::presentation",
-                    "eframe::",
-                    "egui::",
-                    "gpui::",
-                    "image::ImageReader",
-                    "rfd::",
-                    "std::fs",
-                    "std::thread",
-                ],
-                "application" => &[
-                    "crate::infrastructure",
-                    "crate::presentation",
-                    "eframe::",
-                    "egui::",
-                    "gpui::",
-                    "image::ImageReader",
-                    "rfd::",
-                    "std::fs",
-                    "std::thread",
-                ],
-                "infrastructure" => &["crate::presentation", "eframe::", "egui::", "gpui::"],
-                _ => &[
-                    "crate::infrastructure",
-                    "std::fs",
-                    "rfd::",
-                    "image::ImageReader",
-                ],
-            };
-            for name in forbidden {
-                assert!(
-                    !source.contains(name),
-                    "{} crosses layer boundary: {name}",
-                    path.display()
-                );
-            }
+            let module = module_segments(&root, &path);
+            let violations = find_violations(layer, &module, &source);
+            assert!(
+                violations.is_empty(),
+                "{} crosses layer boundary: {}",
+                path.display(),
+                violations.join(", ")
+            );
         }
+    }
+}
+
+#[test]
+fn detector_catches_grouped_use_super_chains_and_direct_paths() {
+    let app_mod = vec![
+        "application".to_string(),
+        "viewing".to_string(),
+        "service".to_string(),
+    ];
+    let domain_mod = vec!["domain".to_string(), "image".to_string()];
+    let infra_mod = vec!["infrastructure".to_string(), "filesystem".to_string()];
+    let pres_mod = vec!["presentation".to_string(), "browser".to_string()];
+
+    let cases: &[(&str, &[String], &str, &str)] = &[
+        (
+            "grouped crate use",
+            &app_mod,
+            "use crate::{domain::image::Image, infrastructure::filesystem};",
+            "crate::infrastructure",
+        ),
+        (
+            "nested grouped crate use",
+            &app_mod,
+            "use crate::{application::ports, presentation::{theme, layout}};",
+            "crate::presentation",
+        ),
+        (
+            "grouped std use",
+            &app_mod,
+            "use std::{path::PathBuf, fs::File, thread};",
+            "std::fs",
+        ),
+        (
+            "super chain escaping application",
+            &app_mod,
+            "use super::super::super::infrastructure::persistence;",
+            "crate::infrastructure",
+        ),
+        (
+            "super chain inside inline tests mod",
+            &app_mod,
+            "mod tests { use super::super::super::super::infrastructure::x; }",
+            "crate::infrastructure",
+        ),
+        (
+            "direct path without use",
+            &pres_mod,
+            "fn f() { let _ = crate::infrastructure::filesystem::scan; }",
+            "crate::infrastructure",
+        ),
+        (
+            "super direct path without use",
+            &domain_mod,
+            "fn f() { let _ = super::super::application::viewing::ViewerState; }",
+            "crate::application",
+        ),
+        (
+            "bare crate import of gpui in infrastructure",
+            &infra_mod,
+            "use gpui;",
+            "gpui",
+        ),
+        (
+            "grouped image reader import in presentation",
+            &pres_mod,
+            "use image::{DynamicImage, ImageReader};",
+            "image::ImageReader",
+        ),
+    ];
+
+    for (name, module, snippet, expected) in cases {
+        let layer = module[0].as_str();
+        let found = find_violations(layer, module, snippet);
+        assert!(
+            found.iter().any(|v| v == expected),
+            "{name}: expected violation {expected:?}, got {found:?}"
+        );
+    }
+
+    let allowed: &[(&str, &[String], &str)] = &[
+        (
+            "super within same layer",
+            &app_mod,
+            "use super::super::ports::BackgroundPort;",
+        ),
+        (
+            "application importing domain via grouped use",
+            &app_mod,
+            "use crate::{application::ports, domain::viewing::DisplayMode};",
+        ),
+        (
+            "presentation importing gpui and application",
+            &pres_mod,
+            "use gpui::prelude::*; use crate::{application::viewing::ViewerCommand, domain::image::Image};",
+        ),
+    ];
+
+    for (name, module, snippet) in allowed {
+        let layer = module[0].as_str();
+        let found = find_violations(layer, module, snippet);
+        assert!(
+            found.is_empty(),
+            "{name}: expected no violations, got {found:?}"
+        );
     }
 }

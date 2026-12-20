@@ -444,6 +444,32 @@ mod tests {
         assert_eq!(contents.image_index(0), None);
         assert_eq!(contents.media_index(0), Some(0));
     }
+
+    #[test]
+    fn filesystem_error_messages_match_current_japanese_text() {
+        let base = std::env::temp_dir().join(format!("pixhive-fserr-{}", std::process::id()));
+        let _ = fs::remove_dir_all(&base);
+        let root = base.join("root");
+        fs::create_dir_all(&root).unwrap();
+        let _cleanup = TempDir(base.clone());
+        let canonical = visit(Destination::Root(root.clone())).unwrap().root;
+
+        // Outside scope returns exact Japanese text without spawning explorer.exe
+        assert_eq!(
+            open_in_explorer(&canonical, &base),
+            Err("エクスプローラを開けません".into())
+        );
+        assert_eq!(
+            scan(&canonical, &base).error.as_deref(),
+            Some("フォルダを開けません")
+        );
+        #[cfg(windows)]
+        assert_eq!(
+            explorer_args(&canonical.join("nonexistent.png")),
+            Err("エクスプローラを開けません".into())
+        );
+    }
+
     struct TempDir(PathBuf);
     impl Drop for TempDir {
         fn drop(&mut self) {
