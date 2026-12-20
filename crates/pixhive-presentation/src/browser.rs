@@ -632,7 +632,7 @@ impl Viewer {
                         .to_string_lossy()
                         .into_owned();
                     let cover = self.service.view_model().cover_image(&folder).map(|path| {
-                        self.image_cache.resolve(&self.service.request(
+                        self.image_cache.read(cx).resolve(&self.service.request(
                             path,
                             request_edge,
                             request_edge,
@@ -647,13 +647,13 @@ impl Viewer {
                         .overflow_hidden()
                         .child(div().w_full().flex_1().relative());
                     if let Some(request) = &cover
-                        && let Some(image) = self.image_cache.get(request)
+                        && let Some(image) = self.image_cache.read(cx).get(request)
                     {
                         let cover_edge = (drawn - 40.).max(1.);
                         let rect = layout::rects(
                             cover_edge,
                             cover_edge,
-                            &[self.image_cache.ratio(request).unwrap_or(1.)],
+                            &[self.image_cache.read(cx).ratio(request).unwrap_or(1.)],
                         )[0];
                         body = div()
                             .id(("thumbnail", i))
@@ -718,7 +718,7 @@ impl Viewer {
                                 .child(sidebar::folder_icon(true, false)),
                         );
                     }
-                    if let Some(request) = cover.filter(|request| !self.image_cache.failed(request))
+                    if let Some(request) = cover.filter(|request| !self.image_cache.read(cx).failed(request))
                     {
                         cover_wanted.push(request);
                     }
@@ -778,17 +778,17 @@ impl Viewer {
                 let Some(index) = c.image_index(i) else {
                     continue;
                 };
-                let r = self.image_cache.resolve(&self.service.request(
+                let r = self.image_cache.read(cx).resolve(&self.service.request(
                     c.images[index].path.clone(),
                     request_edge,
                     request_edge,
                 ));
-                if let Some(image) = self.image_cache.get(&r) {
+                if let Some(image) = self.image_cache.read(cx).get(&r) {
                     let image_edge = (drawn - 2.).max(1.);
                     let rect = layout::rects(
                         image_edge,
                         image_edge,
-                        &[self.image_cache.ratio(&r).unwrap_or(1.)],
+                        &[self.image_cache.read(cx).ratio(&r).unwrap_or(1.)],
                     )[0];
                     tile = tile.overflow_hidden().child(
                         img(image)
@@ -799,18 +799,18 @@ impl Viewer {
                             .h(px(rect[3]))
                             .object_fit(ObjectFit::Contain),
                     );
-                } else if self.image_cache.failed(&r) {
+                } else if self.image_cache.read(cx).failed(&r) {
                     tile = tile.child("×");
                 }
                 grid = grid.child(tile);
                 image_wanted.push(r);
             }
         }
-        let (keep, missing) = self
-            .image_cache
-            .prepare(&image_wanted, &cover_wanted, |image| {
+        let (keep, missing) = self.image_cache.update(cx, |cache, _| {
+            cache.prepare(&image_wanted, &cover_wanted, |image| {
                 let _ = window.drop_image(image);
-            });
+            })
+        });
         self.service.request_images(&keep, &image_wanted, missing);
         if let Some(e) = self.service.view_model().error()
             && self.service.view_model().tab_count() > 0

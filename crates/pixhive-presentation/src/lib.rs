@@ -26,7 +26,7 @@ use std::{sync::Arc, time::Instant};
 type MediaFrame = ((u64, u64), Arc<gpui::RenderImage>);
 pub struct Viewer {
     service: ViewerService,
-    image_cache: ImageCache,
+    image_cache: Entity<ImageCache>,
     focus: FocusHandle,
     menu: Option<menus::Popup>,
     tab_drag: Option<title_bar::TabDrag>,
@@ -78,7 +78,7 @@ impl Viewer {
         });
         Self {
             service,
-            image_cache: ImageCache::default(),
+            image_cache: cx.new(|_| ImageCache::default()),
             focus,
             menu: None,
             tab_drag: None,
@@ -271,7 +271,7 @@ impl Viewer {
 impl Render for Viewer {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let results = self.service.poll();
-        self.image_cache.accept(results);
+        self.image_cache.update(cx, |cache, _| cache.accept(results));
         let viewport = window.viewport_size();
         let width = f32::from(viewport.width);
         let height = f32::from(viewport.height);
@@ -288,7 +288,7 @@ impl Render for Viewer {
             && (!fullscreen || self.seek.revealed || self.seek.drag || self.volume_visible());
         let bottom = layout::content_bottom(height, fullscreen, shown).max(top);
         let inside = move |p: Point<Pixels>| p.y >= px(top) && p.x >= px(left);
-        self.release_view_for_list();
+        self.release_view_for_list(cx);
         let list = if !fullscreen {
             Some(self.browse(width, height, window, cx))
         } else {
@@ -531,9 +531,9 @@ impl Render for Viewer {
                     cx,
                 );
             }));
-        root = self.attach_images(root, window, left, top, width, bottom);
+        root = self.attach_images(root, window, left, top, width, bottom, cx);
         if shown {
-            root = self.attach_seek_bar(root, footer, window.scale_factor());
+            root = self.attach_seek_bar(root, footer, window.scale_factor(), cx);
         }
         if shown && self.service.view_model().viewing_media() {
             root = self.attach_controls(root, footer);

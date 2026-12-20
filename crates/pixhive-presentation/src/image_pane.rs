@@ -1,9 +1,10 @@
 use super::*;
 
 impl Viewer {
-    pub(super) fn release_view_for_list(&mut self) {
+    pub(super) fn release_view_for_list(&mut self, cx: &mut Context<Self>) {
         if !self.service.view_model().state().viewing {
-            self.image_cache.present(&[], &[]);
+            self.image_cache
+                .update(cx, |cache, _| cache.present(&[], &[]));
         }
     }
     pub(super) fn attach_images(
@@ -14,9 +15,10 @@ impl Viewer {
         top: f32,
         width: f32,
         height: f32,
+        cx: &mut Context<Self>,
     ) -> Stateful<Div> {
         if self.service.view_model().viewing_media() {
-            return self.attach_media(root, window, left, top, width, height);
+            return self.attach_media(root, window, left, top, width, height, cx);
         }
         let preview = self.seek_preview_requests(window.scale_factor());
         let frame_w = layout::view_bound(width, window.scale_factor());
@@ -51,11 +53,10 @@ impl Viewer {
         } else {
             vec![]
         };
+        let cache = self.image_cache.read(cx);
         let current: Vec<_> = indices
             .iter()
-            .filter_map(|index| {
-                request_at(*index).map(|request| self.image_cache.resolve(&request))
-            })
+            .filter_map(|index| request_at(*index).map(|request| cache.resolve(&request)))
             .collect();
         let mut groups: Vec<Vec<_>> = if state.viewing {
             state
@@ -68,9 +69,7 @@ impl Viewer {
                 .into_iter()
                 .map(|range| {
                     range
-                        .filter_map(|index| {
-                            request_at(index).map(|request| self.image_cache.resolve(&request))
-                        })
+                        .filter_map(|index| request_at(index).map(|request| cache.resolve(&request)))
                         .collect()
                 })
                 .collect()
@@ -80,10 +79,7 @@ impl Viewer {
         if viewing_preview(state.viewing, &preview) {
             groups.insert(
                 0,
-                preview
-                    .iter()
-                    .map(|request| self.image_cache.resolve(request))
-                    .collect(),
+                preview.iter().map(|request| cache.resolve(request)).collect(),
             );
         }
         let ratios: Vec<_> = indices
@@ -95,7 +91,7 @@ impl Viewer {
                     .get(*i)
                     .filter(|m| m.width > 0 && m.height > 0)
                     .map(|m| m.width as f32 / m.height as f32)
-                    .or_else(|| self.image_cache.ratio(r))
+                    .or_else(|| cache.ratio(r))
                     .unwrap_or(1.)
             })
             .collect();
@@ -104,18 +100,17 @@ impl Viewer {
             .then(|| self.service.view_model().error().map(str::to_string))
             .flatten();
         if viewing {
-            self.image_cache.present(&current, &ratios);
-            let (retained, missing) = self.image_cache.prepare_view(
-                &current,
-                &groups,
-                self.service.view_model().is_picking(),
-                |image| {
+            let is_picking = self.service.view_model().is_picking();
+            let (retained, missing) = self.image_cache.update(cx, |cache, _| {
+                cache.present(&current, &ratios);
+                cache.prepare_view(&current, &groups, is_picking, |image| {
                     let _ = window.drop_image(image);
-                },
-            );
+                })
+            });
             self.service.request_images(&retained, &current, missing);
         }
-        let (displayed, displayed_ratios) = self.image_cache.displayed();
+        let cache = self.image_cache.read(cx);
+        let (displayed, displayed_ratios) = cache.displayed();
         let rects = layout::placed(
             width - left,
             height - top,
@@ -132,7 +127,7 @@ impl Viewer {
             );
         }
         for (request, rect) in displayed.iter().zip(rects) {
-            if let Some(image) = self.image_cache.get(request) {
+            if let Some(image) = cache.get(request) {
                 root = root.child(
                     img(image)
                         .absolute()
@@ -142,7 +137,7 @@ impl Viewer {
                         .h(px(rect[3]))
                         .object_fit(ObjectFit::Contain),
                 );
-            } else if self.image_cache.failed(request) {
+            } else if cache.failed(request) {
                 root = root.child(
                     div()
                         .absolute()
@@ -162,8 +157,10 @@ impl Viewer {
         top: f32,
         width: f32,
         height: f32,
+        cx: &mut Context<Self>,
     ) -> Stateful<Div> {
-        self.image_cache.present(&[], &[]);
+        self.image_cache
+            .update(cx, |cache, _| cache.present(&[], &[]));
         self.service.request_images(&[], &[], Vec::new());
         let media = self.service.view_model().media().clone();
         let media_error = media.error.as_ref().map(|e| e.to_string());

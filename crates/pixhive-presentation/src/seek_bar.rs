@@ -212,6 +212,7 @@ impl Viewer {
         mut root: Stateful<Div>,
         footer: FooterRect,
         scale: f32,
+        cx: &mut Context<Self>,
     ) -> Stateful<Div> {
         let track = self.seek_track(footer);
         let count = self.seek_count();
@@ -303,7 +304,7 @@ impl Viewer {
             root = self.attach_time_preview(root, footer);
         }
         if !media && let Some(index) = self.seek.preview {
-            root = self.attach_seek_preview(root, index, track, footer.top, scale);
+            root = self.attach_seek_preview(root, index, track, footer.top, scale, cx);
         }
         root
     }
@@ -314,6 +315,7 @@ impl Viewer {
         track: TrackRect,
         footer_top: f32,
         scale: f32,
+        cx: &mut Context<Self>,
     ) -> Stateful<Div> {
         let count = self.seek_count();
         let Some(unit) = self.service.state().preview_unit(
@@ -384,8 +386,9 @@ impl Viewer {
                     .bg(rgb(0x1c1c1c)),
             );
             if let Some(request) = requests.get(i) {
-                let resolved = self.image_cache.resolve(request);
-                if let Some(image) = self.image_cache.get(&resolved) {
+                let cache = self.image_cache.read(cx);
+                let resolved = cache.resolve(request);
+                if let Some(image) = cache.get(&resolved) {
                     root = root.child(
                         img(image)
                             .absolute()
