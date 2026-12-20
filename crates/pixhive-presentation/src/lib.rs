@@ -351,6 +351,11 @@ impl Render for Viewer {
             )
             .capture_any_mouse_down(
                 cx.listener(move |this, event: &MouseDownEvent, window, cx| {
+                    if event.button == MouseButton::Right && this.menu.is_some() {
+                        this.menu = None;
+                        this.submenu_open = false;
+                        cx.notify();
+                    }
                     if event.button == MouseButton::Middle
                         && inside(event.position)
                         && this.service.view_model().state().viewing
