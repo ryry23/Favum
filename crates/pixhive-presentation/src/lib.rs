@@ -29,12 +29,8 @@ pub struct Viewer {
     image_cache: Entity<ImageCache>,
     focus: FocusHandle,
     menu: Option<menus::Popup>,
-    tab_drag: Option<title_bar::TabDrag>,
-    hover_tab: Option<usize>,
-    tab_preview: title_bar::TabPreview,
-    tab_tip_at: Option<Instant>,
+    title_bar: Entity<title_bar::TitleBar>,
     sidebar: Entity<sidebar::Sidebar>,
-    hover_nav: Option<usize>,
     image_pane: Entity<image_pane::ImagePane>,
     submenu_open: bool,
     browser: Entity<browser::Browser>,
@@ -51,7 +47,9 @@ impl Viewer {
         cx: &mut Context<Self>,
     ) -> Self {
         window
-            .observe_release(&cx.entity(), cx, |v, window, _| v.tab_preview.clear(window))
+            .observe_release(&cx.entity(), cx, |v, window, cx| {
+                v.title_bar.update(cx, |t, _| t.preview.clear(window));
+            })
             .detach();
         let focus = cx.focus_handle();
         window.focus(&focus, cx);
@@ -62,6 +60,11 @@ impl Viewer {
                 }
             }
         });
+        let title_bar = cx.new(|_| title_bar::TitleBar::default());
+        cx.subscribe(&title_bar, |viewer, _, command: &ViewerCommand, cx| {
+            viewer.command(command.clone(), cx);
+        })
+        .detach();
         let sidebar = cx.new(|_| sidebar::Sidebar::default());
         cx.subscribe(&sidebar, |viewer, _, command: &ViewerCommand, cx| {
             viewer.command(command.clone(), cx);
@@ -92,12 +95,8 @@ impl Viewer {
             image_cache: cx.new(|_| ImageCache::default()),
             focus,
             menu: None,
-            tab_drag: None,
-            hover_tab: None,
-            tab_preview: Default::default(),
-            tab_tip_at: None,
+            title_bar,
             sidebar,
-            hover_nav: None,
             image_pane,
             submenu_open: false,
             browser,
@@ -108,9 +107,11 @@ impl Viewer {
     }
 
     fn toggle_fullscreen(&mut self, window: &Window, cx: &mut Context<Self>) {
-        self.hover_nav = None;
-        self.hover_tab = None;
-        self.tab_tip_at = None;
+        self.title_bar.update(cx, |t, _| {
+            t.hover_nav = None;
+            t.hover_tab = None;
+            t.tip_at = None;
+        });
         self.sidebar.update(cx, |s, _| s.resizing = false);
         self.image_pane
             .update(cx, |p, _| p.clicks = Default::default());
@@ -188,7 +189,7 @@ impl Viewer {
         if self.service.view_model().is_picking() {
             return;
         }
-        self.tab_drag = None;
+        self.title_bar.update(cx, |t, _| t.drag = None);
         match command {
             ViewerCommand::Previous => {
                 self.image_pane
@@ -241,10 +242,12 @@ impl Viewer {
                 | ViewerCommand::ShowList
                 | ViewerCommand::OpenItem(_)
         ) {
-            self.hover_tab = None;
-            self.tab_tip_at = None;
+            self.title_bar.update(cx, |t, _| {
+                t.hover_tab = None;
+                t.tip_at = None;
+            });
         }
-        self.hover_nav = None;
+        self.title_bar.update(cx, |t, _| t.hover_nav = None);
         self.image_pane
             .update(cx, |p, _| p.clicks = Default::default());
         self.service.execute(command);
@@ -297,7 +300,7 @@ impl Render for Viewer {
         let width = f32::from(viewport.width);
         let height = f32::from(viewport.height);
         let fullscreen = window.is_fullscreen();
-        self.sync_tab_preview(window, fullscreen);
+        self.sync_tab_preview(window, fullscreen, cx);
         let top = if fullscreen { 0. } else { title_bar::HEIGHT };
         let left = if !fullscreen {
             title_bar::split_width(width, self.sidebar.read(cx).width) + 5.
@@ -370,11 +373,11 @@ impl Render for Viewer {
                 }),
             )
             .on_mouse_move(cx.listener(move |this, e: &MouseMoveEvent, window, cx| {
-                if this.tab_drag.is_some() {
+                if this.title_bar.read(cx).drag.is_some() {
                     if e.pressed_button == Some(MouseButton::Left) {
                         this.track_tab(e.position, window, false, cx);
                     } else {
-                        this.tab_drag = None;
+                        this.title_bar.update(cx, |t, _| t.drag = None);
                         cx.notify();
                     }
                 }
@@ -416,16 +419,16 @@ impl Render for Viewer {
                         s.y = f32::from(e.position.y);
                     });
                     this.finish_seek(footer, cx);
-                    let was_media_click = this.image_pane.update(cx, |p, _| {
-                        std::mem::replace(&mut p.media_click, false)
-                    });
+                    let was_media_click = this
+                        .image_pane
+                        .update(cx, |p, _| std::mem::replace(&mut p.media_click, false));
                     if was_media_click {
                         this.command(ViewerCommand::TogglePlayback, cx);
                     }
                 }),
             )
             .on_key_down(cx.listener(|this, event: &KeyDownEvent, window, cx| {
-                if this.tab_drag.take().is_some() {
+                if this.title_bar.update(cx, |t, _| t.drag.take().is_some()) {
                     cx.notify();
                     return;
                 }
@@ -508,9 +511,9 @@ impl Render for Viewer {
                         this.image_pane.update(cx, |p, _| p.media_click = false);
                     }
                     if !fullscreen
-                        && this
-                            .image_pane
-                            .update(cx, |p, _| p.clicks.should_toggle(in_band, event.click_count))
+                        && this.image_pane.update(cx, |p, _| {
+                            p.clicks.should_toggle(in_band, event.click_count)
+                        })
                     {
                         window::toggle_maximized(window);
                     }
