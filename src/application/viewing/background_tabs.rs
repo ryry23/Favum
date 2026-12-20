@@ -1,4 +1,4 @@
-use crate::application::{navigation::Visit, viewing::tab::TabState};
+use crate::application::{ids::OpenId, navigation::Visit, viewing::tab::TabState};
 use std::{collections::VecDeque, path::PathBuf};
 
 pub(super) struct PendingOpen {
@@ -14,5 +14,5 @@ pub(super) struct BackgroundTabs {
     // The selected tab lives in ViewerService.tab. Others stay in display order.
     pub(super) tabs: Vec<TabState>,
     pub(super) queue: VecDeque<PendingOpen>,
-    pub(super) sequence: u64,
+    pub(super) sequence: OpenId,
 }

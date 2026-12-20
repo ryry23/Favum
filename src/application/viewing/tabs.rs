@@ -357,8 +357,8 @@ impl ViewerService {
         foreground: bool,
         own_root: bool,
     ) {
-        self.background_tabs.sequence += 1;
-        let id = u64::MAX - self.background_tabs.sequence;
+        self.background_tabs.sequence = self.background_tabs.sequence.next();
+        let id = u64::MAX - self.background_tabs.sequence.get();
         self.background_tabs
             .queue
             .push_back(super::background_tabs::PendingOpen {
