@@ -1,4 +1,19 @@
-use crate::application::error::ViewerError;
+use crate::application::{error::ViewerError, viewing::TabKind};
+use std::path::Path;
+
+#[allow(dead_code)]
+pub(crate) fn tab_label(kind: TabKind, path: Option<&Path>) -> String {
+    if kind == TabKind::FavoritesList {
+        return "お気に入り".into();
+    }
+    path.map(|p| {
+        p.file_name()
+            .unwrap_or(p.as_os_str())
+            .to_string_lossy()
+            .into_owned()
+    })
+    .unwrap_or_else(|| "一覧".into())
+}
 
 #[allow(dead_code)]
 pub(crate) fn error_text(error: &ViewerError) -> String {
@@ -30,6 +45,20 @@ pub(crate) fn error_text(error: &ViewerError) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn tab_label_formats_favorites_and_paths() {
+        assert_eq!(tab_label(TabKind::FavoritesList, None), "お気に入り");
+        assert_eq!(tab_label(TabKind::Folder, None), "一覧");
+        assert_eq!(
+            tab_label(TabKind::Folder, Some(Path::new("root/sub"))),
+            "sub"
+        );
+        assert_eq!(
+            tab_label(TabKind::Image, Some(Path::new("root/a.png"))),
+            "a.png"
+        );
+    }
 
     #[test]
     fn error_text_matches_display() {

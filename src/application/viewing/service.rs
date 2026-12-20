@@ -213,6 +213,10 @@ impl ViewerService {
     pub fn generation(&self) -> u64 {
         self.loading.generation().get()
     }
+    #[allow(dead_code)]
+    pub fn view_model(&self) -> crate::application::view_model::ViewModel<'_> {
+        crate::application::view_model::ViewModel::new(self)
+    }
     pub fn contents(&self, folder: &PathBuf) -> Option<Arc<FolderContents>> {
         self.tab.browser.contents.get(folder).cloned()
     }
