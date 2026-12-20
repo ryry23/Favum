@@ -12,9 +12,9 @@ impl Modal {
         match self {
             Self::PickingFolder => matches!(
                 command,
-                ViewerCommand::ToggleGroup(_)
+                ViewerCommand::OpenRoot(_)
+                    | ViewerCommand::CollapseTree
                     | ViewerCommand::SetDisplayMode(_)
-                    | ViewerCommand::SetThumbnailEdge(_)
                     | ViewerCommand::ToggleMute
                     | ViewerCommand::TogglePlayback
                     | ViewerCommand::SeekMedia(_)
@@ -39,14 +39,14 @@ mod tests {
     fn picking_folder_modal_blocks_mutating_navigation_and_allows_view_controls() {
         let modal = Modal::PickingFolder;
         assert!(!modal.allows(&ViewerCommand::PickFolder));
-        assert!(!modal.allows(&ViewerCommand::OpenRoot(PathBuf::from("r"))));
+        assert!(modal.allows(&ViewerCommand::OpenRoot(PathBuf::from("r"))));
         assert!(!modal.allows(&ViewerCommand::OpenFolder(PathBuf::from("r/a"))));
         assert!(!modal.allows(&ViewerCommand::OpenInExplorer(PathBuf::from("r"))));
         assert!(!modal.allows(&ViewerCommand::OpenFavoritesIndex));
         assert!(!modal.allows(&ViewerCommand::SelectTab(0)));
         assert!(!modal.allows(&ViewerCommand::CloseTab(0)));
-        assert!(modal.allows(&ViewerCommand::ToggleGroup(NavGroup::Favorites)));
-        assert!(modal.allows(&ViewerCommand::SetThumbnailEdge(160)));
+        assert!(!modal.allows(&ViewerCommand::ToggleGroup(NavGroup::Favorites)));
+        assert!(!modal.allows(&ViewerCommand::SetThumbnailEdge(160)));
         assert!(modal.allows(&ViewerCommand::ShowList));
     }
 }

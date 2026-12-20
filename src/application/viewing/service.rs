@@ -686,6 +686,9 @@ impl ViewerService {
         }
     }
     pub fn execute(&mut self, command: ViewerCommand) {
+        if self.picking && !super::modal::Modal::PickingFolder.allows(&command) {
+            return;
+        }
         let contents = self.current_contents();
         let count = self.view_count();
         let items = contents.as_ref().map_or(0, |c| c.item_count());
