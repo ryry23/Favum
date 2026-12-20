@@ -11,6 +11,7 @@ mod image_pane;
 mod keymap;
 mod layout;
 mod menus;
+mod nav_tree;
 mod seek_bar;
 mod text;
 mod volume;
