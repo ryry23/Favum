@@ -206,9 +206,7 @@ impl Viewer {
                     .child(error.to_string()),
             );
         }
-        if media.has_video
-            && let Some(image) = self.media_image(window, &media, cx)
-        {
+        if let Some(image) = self.media_image(window, &media, cx) {
             let ratio = if media.height > 0 {
                 media.width as f32 / media.height as f32
             } else {

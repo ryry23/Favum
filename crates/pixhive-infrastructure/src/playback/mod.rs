@@ -1,3 +1,5 @@
+mod cover;
+
 use pixhive_application::ports::MediaSnapshot;
 use std::{
     path::{Path, PathBuf},
@@ -337,6 +339,14 @@ fn open_session(
     #[cfg(windows)]
     {
         let opened = engine.open(path)?;
+        let (width, height, first_frame) = if !opened.has_video && cover::is_audio(path) {
+            match cover::extract_cover(path) {
+                Some((w, h, bgra)) => (w, h, Some(Arc::new(bgra))),
+                None => (0, 0, None),
+            }
+        } else {
+            (opened.width, opened.height, opened.first_frame.clone())
+        };
         let mut session = Session {
             generation,
             path: path.to_path_buf(),
@@ -344,10 +354,10 @@ fn open_session(
             position: 0.,
             playing: false,
             has_video: opened.has_video,
-            width: opened.width,
-            height: opened.height,
-            bgra: opened.first_frame.clone(),
-            frame_id: u64::from(opened.first_frame.is_some()),
+            width,
+            height,
+            bgra: first_frame.clone(),
+            frame_id: u64::from(first_frame.is_some()),
             error: None,
             inner: opened,
             clock: None,

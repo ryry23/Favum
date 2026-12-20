@@ -9,6 +9,7 @@ fast_image_resize = { version = "6", default-features = false, features = ["std"
 hayro = "0.10"
 image = { version = "0.25", default-features = false, features = ["jpeg", "png", "webp", "bmp"] }
 jpeg-decoder = { version = "0.3", default-features = false }
+lofty = "0.22"
 png = "0.18"
 roxmltree = "0.20"
 zip = { version = "2", default-features = false, features = ["deflate"] }
