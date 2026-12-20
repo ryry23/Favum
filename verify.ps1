@@ -4,7 +4,8 @@ param(
     [string]$BaseRef = 'HEAD',
     [switch]$PlanOnly,
     [switch]$SkipBuild,
-    [switch]$Fast
+    [switch]$Fast,
+    [switch]$ReleaseFast
 )
 $ErrorActionPreference = 'Stop'
 $PSNativeCommandUseErrorActionPreference = $false
@@ -59,17 +60,17 @@ try {
         . "$PSScriptRoot/scripts/toolchain.ps1"
         Use-PixHiveToolchain | Out-Null
         Invoke-Check 'format' 'cargo' @('fmt', '--', '--check')
-        $profileArgs = if ($Fast) { @() } else { @('--release') }
+        $profileArgs = if ($Fast) { @() } elseif ($ReleaseFast) { @('--profile', 'release-fast') } else { @('--release') }
         $testArgs = @('test') + $profileArgs + @('--locked', '--workspace', '--lib')
         if ($Scope -eq 'Presentation') { $testArgs = @('test') + $profileArgs + @('--locked', '-p', 'pixhive-presentation') }
         if ($Scope -eq 'Infrastructure') {
             $testArgs = @('test') + $profileArgs + @('--locked', '-p', 'pixhive-infrastructure', '-p', 'pixhive-application')
         }
         Invoke-Check 'unit' 'cargo' $testArgs -Tests
-        Invoke-Check 'architecture' 'cargo' (@('test') + $profileArgs + @('--locked', '--test', 'architecture')) -Tests
+        Invoke-Check 'architecture' 'cargo' @('test', '--locked', '--test', 'architecture') -Tests
         Invoke-Check 'clippy' 'cargo' (@('clippy') + $profileArgs + @('--locked', '--workspace', '--all-targets', '--no-deps', '--', '-D', 'warnings'))
         if (-not $SkipBuild -and -not $Fast) {
-            Invoke-Check 'release' 'cargo' @('build', '--release', '--locked', '--manifest-path', "$PSScriptRoot/Cargo.toml")
+            Invoke-Check 'release' 'cargo' (@('build') + $profileArgs + @('--locked', '--manifest-path', "$PSScriptRoot/Cargo.toml"))
         }
     }
     $buildSkipped = ($SkipBuild.IsPresent -or $Fast.IsPresent -or $Scope -eq 'Docs')

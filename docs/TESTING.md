@@ -11,6 +11,7 @@
 ./verify.ps1 -Scope All     # 全件確認、リリース前
 ./verify.ps1 -SkipBuild     # 開発中の反復用。納品前はビルドも行う
 ./verify.ps1 -Fast          # 開発中の高速反復用（devプロファイル、ビルドなし）
+./verify.ps1 -ReleaseFast   # ローカル最適化検証用（lto=false、codegen-units=16）
 ./build.ps1
 ```
 
