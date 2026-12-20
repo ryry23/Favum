@@ -18,11 +18,9 @@ impl ViewerService {
         self.visit_id = self.visit_id.next();
         self.tab.nav.pending = Some(destination.clone());
         self.tab.nav.step = step;
+        let id = self.visit_id;
         self.effects
-            .push(crate::application::effect::Effect::Visit {
-                id: self.visit_id,
-                destination,
-            });
+            .push(crate::application::effect::Effect::Visit { id, destination });
         self.flush_effects();
     }
     pub(super) fn go_to(&mut self, path: PathBuf, step: Option<Step>) {
@@ -136,11 +134,9 @@ impl ViewerService {
         let generation = self.loading.generation();
         self.tab.browser.epoch = Epoch::following(generation);
         self.tab.browser.pending.clear();
+        let scope = self.tab.root.clone().unwrap_or_default();
         self.effects
-            .push(crate::application::effect::Effect::Activate {
-                generation,
-                scope: self.tab.root.clone().unwrap_or_default(),
-            });
+            .push(crate::application::effect::Effect::Activate { generation, scope });
         self.media = Default::default();
         self.media.volume = self.volume;
         self.autoplay = false;
@@ -188,9 +184,10 @@ impl ViewerService {
             return;
         }
         if self.nav_pending.insert(folder.clone()) {
+            let epoch = self.tab.browser.epoch;
             self.effects
                 .push(crate::application::effect::Effect::ScanTree {
-                    epoch: self.tab.browser.epoch,
+                    epoch,
                     scope: origin,
                     path: folder,
                 });
@@ -348,10 +345,12 @@ impl ViewerService {
         {
             let path = path.clone();
             self.state_mut().metadata_pending = true;
+            let generation = self.loading.generation();
+            let scope = self.tab.root.clone().unwrap_or_default();
             self.effects
                 .push(crate::application::effect::Effect::ReadFrames {
-                    generation: self.loading.generation(),
-                    scope: self.tab.root.clone().unwrap_or_default(),
+                    generation,
+                    scope,
                     path,
                 });
             self.flush_effects();

@@ -118,17 +118,19 @@ impl ViewerService {
             return;
         }
         let tab = self
+            .model
             .background_tabs
             .tabs
-            .remove(from - usize::from(from > self.active));
-        if from < self.active && self.active <= to {
-            self.active -= 1;
-        } else if to <= self.active && self.active < from {
-            self.active += 1;
+            .remove(from - usize::from(from > self.model.active));
+        if from < self.model.active && self.model.active <= to {
+            self.model.active -= 1;
+        } else if to <= self.model.active && self.model.active < from {
+            self.model.active += 1;
         }
-        self.background_tabs
+        self.model
+            .background_tabs
             .tabs
-            .insert(to - usize::from(to > self.active), tab);
+            .insert(to - usize::from(to > self.model.active), tab);
         self.save();
     }
     pub(super) fn select_tab(&mut self, index: usize) {
@@ -139,14 +141,18 @@ impl ViewerService {
             return;
         }
         let next = self
+            .model
             .background_tabs
             .tabs
-            .remove(index - usize::from(index > self.active));
+            .remove(index - usize::from(index > self.model.active));
         let old = self.swap_tab(next);
         // The selected tab is absent from the background tabs, shifting every tab to its right.
-        let background_index = self.active - usize::from(index < self.active);
-        self.background_tabs.tabs.insert(background_index, old);
-        self.active = index;
+        let background_index = self.model.active - usize::from(index < self.model.active);
+        self.model
+            .background_tabs
+            .tabs
+            .insert(background_index, old);
+        self.model.active = index;
         if reveal {
             self.reveal_current();
         }
@@ -156,22 +162,23 @@ impl ViewerService {
         if index >= self.tab_count() {
             return;
         }
-        if index != self.active {
-            self.background_tabs
+        if index != self.model.active {
+            self.model
+                .background_tabs
                 .tabs
-                .remove(index - usize::from(index > self.active));
-            if index < self.active {
-                self.active -= 1;
+                .remove(index - usize::from(index > self.model.active));
+            if index < self.model.active {
+                self.model.active -= 1;
             }
-        } else if self.background_tabs.tabs.is_empty() {
+        } else if self.model.background_tabs.tabs.is_empty() {
             self.suspend();
-            self.tab.nav = Default::default();
-            self.tab.clear_open();
-            self.tab.browser.selection = None;
+            self.model.tab.nav = Default::default();
+            self.model.tab.clear_open();
+            self.model.tab.browser.selection = None;
             self.activate();
         } else {
-            self.active = index.min(self.background_tabs.tabs.len() - 1);
-            let next = self.background_tabs.tabs.remove(self.active);
+            self.model.active = index.min(self.model.background_tabs.tabs.len() - 1);
+            let next = self.model.background_tabs.tabs.remove(self.model.active);
             self.swap_tab(next);
             self.reveal_current();
         }
@@ -229,7 +236,11 @@ impl ViewerService {
                 .browser
                 .selection
                 .and_then(|i| c.path_at(i).map(std::path::Path::to_path_buf));
-            self.tab.nav.history.remember(path, self.tab.nav.offset);
+            self.model
+                .tab
+                .nav
+                .history
+                .remember(path, self.model.tab.nav.offset);
         }
         self.suspend();
         self.tab.nav.step = Some(step);
@@ -419,8 +430,8 @@ impl ViewerService {
             self.swap_tab(tab);
             return;
         }
-        let index = self.active + 1;
-        self.background_tabs.tabs.insert(self.active, tab);
+        let index = self.model.active + 1;
+        self.model.background_tabs.tabs.insert(self.model.active, tab);
         if foreground {
             self.select_tab_with(index, false);
         } else {

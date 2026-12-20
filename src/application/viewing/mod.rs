@@ -1,5 +1,6 @@
 mod background_tabs;
 mod modal;
+mod model;
 mod restore;
 mod service;
 mod state;

@@ -3,10 +3,10 @@ use crate::{
     application::{
         browsing::FolderContents,
         ids::{PreviewId, VisitId},
-        loading::{DecodedImage, ImageRequest, ImageResult, LoadingCoordinator},
+        loading::{ImageRequest, ImageResult},
         navigation::Destination,
-        ports::{BackgroundEvent, BackgroundPort, MediaSnapshot, SettingsStore, TabPreviewRequest},
-        settings::{AppSettings, NavExpand, NavGroup, thumbnail_edge, thumbnail_pitch, volume},
+        ports::{BackgroundEvent, BackgroundPort, MediaSnapshot, SettingsStore},
+        settings::{AppSettings, NavGroup, thumbnail_edge, thumbnail_pitch, volume},
     },
     domain::{
         library::Library,
@@ -61,32 +61,20 @@ pub(crate) enum ViewerCommand {
     SetVolume(f32),
 }
 pub(crate) struct ViewerService {
-    pub(super) library: Library,
-    pub(super) nav: NavExpand,
-    pub(super) nav_branches: HashMap<PathBuf, Vec<PathBuf>>,
-    pub(super) nav_pending: HashSet<PathBuf>,
-    pub(super) tab: TabState,
-    pub(super) background_tabs: super::background_tabs::Tabs,
-    pub(super) restoring: Option<super::restore::Restore>,
-    pub(super) active: usize,
-    pub(super) visit_id: VisitId,
-    pub(super) display_mode: DisplayMode,
-    pub(super) thumbnail_edge: u32,
-    pub(super) picking: bool,
-    pub(super) error: Option<String>,
-    pub(super) loading: LoadingCoordinator,
-    pub(super) posted: Option<(Vec<ImageRequest>, Vec<ImageRequest>)>,
-    pub(super) media: MediaSnapshot,
-    pub(super) volume: f32,
-    pub(super) autoplay: bool,
-    pub(super) volume_before_mute: Option<f32>,
-    pub(super) preview_id: PreviewId,
-    pub(super) preview_request: Option<TabPreviewRequest>,
-    pub(super) preview_result: Option<DecodedImage>,
-    pub(super) media_request: Option<(u64, PathBuf)>,
-    pub(super) effects: crate::application::effect::Effects,
+    pub(super) model: super::model::Model,
     pub(super) backend: Box<dyn BackgroundPort>,
     pub(super) store: Box<dyn SettingsStore>,
+}
+impl std::ops::Deref for ViewerService {
+    type Target = super::model::Model;
+    fn deref(&self) -> &Self::Target {
+        &self.model
+    }
+}
+impl std::ops::DerefMut for ViewerService {
+    fn deref_mut(&mut self) -> &mut Self::Target {
+        &mut self.model
+    }
 }
 /// `true` when the list tab should move to `path`. An image tab never matches.
 fn list_nav(tab: &TabState, path: &Path) -> Option<bool> {
@@ -184,33 +172,35 @@ impl ViewerService {
         let restored = settings.root.take();
         let folder = settings.folder.take();
         let mut service = Self {
-            library: Library::new(settings.favorites, settings.opened, settings.recent),
-            nav: settings.nav,
-            nav_branches: HashMap::new(),
-            nav_pending: HashSet::new(),
-            tab: Default::default(),
-            background_tabs: Default::default(),
-            restoring: settings
-                .tabs
-                .take()
-                .map(|tabs| super::restore::Restore::new(tabs, settings.active)),
-            active: 0,
-            visit_id: VisitId::default(),
-            display_mode: settings.display_mode,
-            thumbnail_edge: thumbnail_edge(settings.thumbnail_edge),
-            error: error.map(|e| e.to_string()),
-            picking: false,
-            loading: Default::default(),
-            posted: None,
-            media: MediaSnapshot::default(),
-            volume: volume(settings.volume),
-            autoplay: false,
-            volume_before_mute: None,
-            preview_id: PreviewId::default(),
-            preview_request: None,
-            preview_result: None,
-            media_request: None,
-            effects: Default::default(),
+            model: super::model::Model {
+                library: Library::new(settings.favorites, settings.opened, settings.recent),
+                nav: settings.nav,
+                nav_branches: HashMap::new(),
+                nav_pending: HashSet::new(),
+                tab: Default::default(),
+                background_tabs: Default::default(),
+                restoring: settings
+                    .tabs
+                    .take()
+                    .map(|tabs| super::restore::Restore::new(tabs, settings.active)),
+                active: 0,
+                visit_id: VisitId::default(),
+                display_mode: settings.display_mode,
+                thumbnail_edge: thumbnail_edge(settings.thumbnail_edge),
+                error: error.map(|e| e.to_string()),
+                picking: false,
+                loading: Default::default(),
+                posted: None,
+                media: MediaSnapshot::default(),
+                volume: volume(settings.volume),
+                autoplay: false,
+                volume_before_mute: None,
+                preview_id: PreviewId::default(),
+                preview_request: None,
+                preview_result: None,
+                media_request: None,
+                effects: Default::default(),
+            },
             backend,
             store,
         };
@@ -349,9 +339,10 @@ impl ViewerService {
             return;
         };
         if self.tab.browser.pending.insert(folder.clone()) {
+            let epoch = self.tab.browser.epoch;
             self.effects
                 .push(crate::application::effect::Effect::ScanCover {
-                    epoch: self.tab.browser.epoch,
+                    epoch,
                     scope: origin,
                     path: folder,
                 });
@@ -509,8 +500,9 @@ impl ViewerService {
     }
     fn add_favorite(&mut self, path: PathBuf) {
         if self.library.add_favorite(path) {
-            self.nav
-                .retain_known(self.library.favorites(), self.library.opened());
+            self.model
+                .nav
+                .retain_known(self.model.library.favorites(), self.model.library.opened());
             self.save();
         }
     }
@@ -713,11 +705,9 @@ impl ViewerService {
                 }
             }
             ViewerCommand::OpenInExplorer(path) if self.can_explore(&path) => {
+                let scope = self.tab.root.clone().unwrap_or_default();
                 self.effects
-            .push(crate::application::effect::Effect::OpenInExplorer {
-                scope: self.tab.root.clone().unwrap_or_default(),
-                path,
-            });
+                    .push(crate::application::effect::Effect::OpenInExplorer { scope, path });
             }
             ViewerCommand::AddFavorite(path)
                 if self.root().is_some_and(|root| contains(root, &path)) =>
