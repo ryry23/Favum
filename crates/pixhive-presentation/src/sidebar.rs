@@ -195,7 +195,7 @@ impl Viewer {
                     .child(glyph(if marked { "\u{e735}" } else { "\u{e734}" }, 15.))
                     .on_click(cx.listener(move |v, _, _, cx| {
                         cx.stop_propagation();
-                        v.command(ViewerCommand::AddFavorite(current.clone()), cx)
+                        v.command(ViewerCommand::ToggleFavorite(current.clone()), cx)
                     })),
             );
         }

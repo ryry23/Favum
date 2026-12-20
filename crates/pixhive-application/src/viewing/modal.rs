@@ -13,7 +13,7 @@ impl Modal {
             Self::PickingFolder => matches!(
                 command,
                 ViewerCommand::OpenRoot(_)
-                    | ViewerCommand::CollapseTree
+                    | ViewerCommand::CollapseTree(_)
                     | ViewerCommand::SetDisplayMode(_)
                     | ViewerCommand::ToggleMute
                     | ViewerCommand::TogglePlayback

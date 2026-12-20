@@ -2,7 +2,7 @@ use super::{ViewerCommand, ViewerService};
 use crate::{
     effect::{Effect, MediaEffect},
     loading::ImageRequest,
-    settings::{AppSettings, NavGroup, thumbnail_edge, thumbnail_pitch},
+    settings::{AppSettings, thumbnail_edge, thumbnail_pitch},
 };
 use pixhive_domain::{
     navigation::{Step, contains},
@@ -163,8 +163,8 @@ impl ViewerService {
             }
             ViewerCommand::RemoveFavorite(path) => self.remove_favorite(path),
             ViewerCommand::RemoveOpened(path) => self.remove_opened(path),
-            ViewerCommand::CollapseTree => {
-                self.nav.collapse_root(NavGroup::Opened);
+            ViewerCommand::CollapseTree(group) => {
+                self.nav.collapse_root(group);
                 self.save();
             }
             ViewerCommand::ToggleGroup(group) => {

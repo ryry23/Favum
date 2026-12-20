@@ -3,6 +3,7 @@ use super::{
     harness::{FakeBackend, FakeStore, folder, setup},
 };
 use crate::ports::BackgroundEvent;
+use crate::viewing::NavGroup;
 use pixhive_domain::{image::ImageMetadata, navigation::Step, viewing::DisplayMode};
 use std::path::PathBuf;
 #[test]
@@ -251,7 +252,7 @@ fn favorites_tree_expansion_is_independent_of_opened_root_changes() {
         path: "other".into(),
     });
     assert_eq!(s.tree_open().map(PathBuf::from), Some("other".into()));
-    s.execute(ViewerCommand::CollapseTree);
+    s.execute(ViewerCommand::CollapseTree(NavGroup::Opened));
     assert!(s.tree_open().is_none());
     assert_eq!(s.folder().cloned(), Some("other".into()));
     s.execute(ViewerCommand::SelectTab(1));
@@ -817,7 +818,7 @@ fn nav_expand_is_exclusive_persistent_and_separate_from_selection() {
         std::path::Path::new("photos/trip")
     ));
     assert_eq!(s.folder().cloned(), Some("downloads".into()));
-    s.execute(ViewerCommand::CollapseTree);
+    s.execute(ViewerCommand::CollapseTree(NavGroup::Opened));
     s.execute(ViewerCommand::OpenOpened("photos".into()));
     s.poll();
     assert_eq!(s.folder().cloned(), Some("photos".into()));
@@ -1401,7 +1402,7 @@ mod picking_table {
     fn allowed_while_picking(cmd: &ViewerCommand) -> bool {
         match cmd {
             ViewerCommand::OpenRoot(_)
-            | ViewerCommand::CollapseTree
+            | ViewerCommand::CollapseTree(_)
             | ViewerCommand::ShowList
             | ViewerCommand::Next
             | ViewerCommand::Previous
@@ -1560,7 +1561,7 @@ mod picking_table {
             (
                 "CollapseTree",
                 ActiveMode::List,
-                ViewerCommand::CollapseTree,
+                ViewerCommand::CollapseTree(NavGroup::Opened),
             ),
             (
                 "ToggleGroup",
@@ -1683,7 +1684,7 @@ mod picking_table {
                 ViewerCommand::AddFavorite(p) => ViewerCommand::AddFavorite(p.clone()),
                 ViewerCommand::RemoveFavorite(p) => ViewerCommand::RemoveFavorite(p.clone()),
                 ViewerCommand::RemoveOpened(p) => ViewerCommand::RemoveOpened(p.clone()),
-                ViewerCommand::CollapseTree => ViewerCommand::CollapseTree,
+                ViewerCommand::CollapseTree(group) => ViewerCommand::CollapseTree(*group),
                 ViewerCommand::ToggleGroup(g) => ViewerCommand::ToggleGroup(*g),
                 ViewerCommand::OpenFavoritesIndex => ViewerCommand::OpenFavoritesIndex,
                 ViewerCommand::OpenOpenedIndex => ViewerCommand::OpenOpenedIndex,

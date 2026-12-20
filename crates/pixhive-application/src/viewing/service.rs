@@ -26,7 +26,7 @@ pub enum ViewerCommand {
     AddFavorite(PathBuf),
     RemoveFavorite(PathBuf),
     RemoveOpened(PathBuf),
-    CollapseTree,
+    CollapseTree(NavGroup),
     ToggleGroup(NavGroup),
     OpenFavoritesIndex,
     OpenOpenedIndex,

@@ -1,4 +1,5 @@
 use super::*;
+use pixhive_application::viewing::NavGroup;
 #[derive(Clone)]
 pub(super) enum MenuTarget {
     TreeFolder(std::path::PathBuf),
@@ -135,7 +136,9 @@ fn panel_width(x: f32, y: f32, width: f32) -> Div {
         .text_size(px(13.))
         .border_1()
         .border_color(rgb(0x47494c))
+        .occlude()
         .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
+        .on_mouse_down(MouseButton::Right, |_, _, cx| cx.stop_propagation())
 }
 impl Viewer {
     pub(super) fn popup(
@@ -152,7 +155,7 @@ impl Viewer {
         let reserve = match &popup.target {
             Some(MenuTarget::TreeFolder(_)) => 76.,
             Some(MenuTarget::Registered(_)) => 128.,
-            Some(MenuTarget::Favorite(_)) => 80.,
+            Some(MenuTarget::Favorite(_)) => 112.,
             Some(MenuTarget::ListFolder { .. }) => 112.,
             Some(MenuTarget::ListFile { .. }) => 80.,
             Some(MenuTarget::Tab { path, .. }) => {
@@ -172,7 +175,6 @@ impl Viewer {
             .absolute()
             .inset_0()
             .text_sm()
-            .occlude()
             .on_mouse_down(
                 MouseButton::Middle,
                 cx.listener(|v, _, window, cx| {
@@ -201,9 +203,11 @@ impl Viewer {
                     let reveal = folder.clone();
                     let remove = folder.clone();
                     if self.service.view_model().tree_open() == Some(&folder) {
-                        menu = menu.child(item("collapse", "折りたたむ").on_click(
-                            cx.listener(|v, _, _, cx| v.command(ViewerCommand::CollapseTree, cx)),
-                        ));
+                        menu = menu.child(item("collapse", "折りたたむ").on_click(cx.listener(
+                            |v, _, _, cx| {
+                                v.command(ViewerCommand::CollapseTree(NavGroup::Opened), cx)
+                            },
+                        )));
                     }
                     overlay.child(
                         menu.child(item("registered-new-tab", "新しいタブで開く").on_click(
@@ -229,7 +233,18 @@ impl Viewer {
                 MenuTarget::Favorite(folder) => {
                     let open_bg = folder.clone();
                     let reveal = folder.clone();
-                    let remove = folder;
+                    let remove = folder.clone();
+                    if self
+                        .service
+                        .view_model()
+                        .is_expanded(NavGroup::Favorites, &folder, &folder)
+                    {
+                        menu = menu.child(item("collapse-favorite", "折りたたむ").on_click(
+                            cx.listener(|v, _, _, cx| {
+                                v.command(ViewerCommand::CollapseTree(NavGroup::Favorites), cx)
+                            }),
+                        ));
+                    }
                     overlay.child(
                         menu.child(item("favorite-new-tab", "新しいタブで開く").on_click(
                             cx.listener(move |v, _, _, cx| {
