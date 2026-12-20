@@ -2,42 +2,69 @@ use super::layout::{Control, FooterRect, MediaLayout};
 use super::*;
 use std::time::Duration;
 
-impl Viewer {
-    pub(super) fn volume_visible(&self) -> bool {
-        self.service.view_model().viewing_media()
-            && self.menu.is_none()
-            && (self.volume_drag
-                || self.volume_hover
-                || self.volume_shown.is_some_and(|at| {
+#[derive(Default)]
+pub(super) struct VolumePopup {
+    pub shown: Option<Instant>,
+    pub hide_token: u64,
+    pub wheel: f32,
+    pub hover: bool,
+    pub drag: bool,
+    pub control_hover: Option<Control>,
+}
+
+impl EventEmitter<ViewerCommand> for VolumePopup {}
+
+impl VolumePopup {
+    pub(super) fn visible(&self, viewing_media: bool, menu_open: bool) -> bool {
+        viewing_media
+            && !menu_open
+            && (self.drag
+                || self.hover
+                || self.shown.is_some_and(|at| {
                     Instant::now().duration_since(at)
                         < Duration::from_millis(layout::VOLUME_HIDE_MS)
                 }))
     }
+    pub(super) fn hide(&mut self) {
+        self.shown = None;
+        self.wheel = 0.;
+        self.drag = false;
+        self.hover = false;
+        self.control_hover = None;
+    }
+}
+
+impl Viewer {
+    pub(super) fn volume_visible(&self, cx: &App) -> bool {
+        self.volume
+            .read(cx)
+            .visible(self.service.view_model().viewing_media(), self.menu.is_some())
+    }
     pub(super) fn reveal_volume(&mut self, cx: &mut Context<Self>) {
-        self.volume_shown = Some(Instant::now());
-        self.volume_hide = self.volume_hide.wrapping_add(1);
-        let token = self.volume_hide;
+        let token = self.volume.update(cx, |v, cx| {
+            v.shown = Some(Instant::now());
+            v.hide_token = v.hide_token.wrapping_add(1);
+            cx.notify();
+            v.hide_token
+        });
         cx.notify();
+        let volume = self.volume.clone();
         cx.spawn(async move |view, cx| {
             cx.background_executor()
                 .timer(Duration::from_millis(layout::VOLUME_HIDE_MS))
                 .await;
-            view.update(cx, |view, cx| {
-                if view.volume_hide == token {
-                    view.volume_shown = None;
+            let _ = volume.update(cx, |v, cx| {
+                if v.hide_token == token {
+                    v.shown = None;
                     cx.notify();
                 }
-            })
-            .ok();
+            });
+            let _ = view.update(cx, |_, cx| cx.notify());
         })
         .detach();
     }
-    pub(super) fn hide_volume(&mut self) {
-        self.volume_shown = None;
-        self.volume_wheel = 0.;
-        self.volume_drag = false;
-        self.volume_hover = false;
-        self.control_hover = None;
+    pub(super) fn hide_volume(&mut self, cx: &mut Context<Self>) {
+        self.volume.update(cx, |v, _| v.hide());
     }
 
     fn enabled(&self, c: Control) -> bool {
@@ -72,20 +99,28 @@ impl Viewer {
         }
         let m = self.controls(f);
         let (x, y) = (f32::from(p.x), f32::from(p.y));
-        if self.volume_drag {
+        if self.volume.read(cx).drag {
             self.command(ViewerCommand::SetVolume(m.volume_at(y)), cx);
             return true;
         }
-        let hover = if shown && !self.seek.drag && f.contains(x, y) {
+        let seek_drag = self.seek.read(cx).drag;
+        let hover = if shown && !seek_drag && f.contains(x, y) {
             m.hit(x, y).filter(|c| self.enabled(*c))
         } else {
             None
         };
         let volume = hover == Some(Control::Speaker)
-            || (!self.seek.drag && self.volume_visible() && m.in_popup(x, y));
-        if self.control_hover != hover || self.volume_hover != volume {
-            self.control_hover = hover;
-            self.volume_hover = volume;
+            || (!seek_drag && self.volume_visible(cx) && m.in_popup(x, y));
+        let changed = self.volume.update(cx, |v, _| {
+            if v.control_hover != hover || v.hover != volume {
+                v.control_hover = hover;
+                v.hover = volume;
+                true
+            } else {
+                false
+            }
+        });
+        if changed {
             cx.notify();
         }
         false
@@ -101,8 +136,8 @@ impl Viewer {
         }
         let m = self.controls(f);
         let (x, y) = (f32::from(p.x), f32::from(p.y));
-        if self.volume_visible() && m.in_popup(x, y) && y < f.top {
-            self.volume_drag = true;
+        if self.volume_visible(cx) && m.in_popup(x, y) && y < f.top {
+            self.volume.update(cx, |v, _| v.drag = true);
             self.media_click = false;
             self.command(ViewerCommand::SetVolume(m.volume_at(y)), cx);
             return true;
@@ -123,13 +158,19 @@ impl Viewer {
                 Control::Speaker => ViewerCommand::ToggleMute,
             };
             self.command(command, cx);
-            self.seek.revealed = f.floating;
+            self.seek.update(cx, |s, _| s.revealed = f.floating);
         }
         true
     }
-    pub(super) fn attach_controls(&self, mut root: Stateful<Div>, f: FooterRect) -> Stateful<Div> {
+    pub(super) fn attach_controls(
+        &self,
+        mut root: Stateful<Div>,
+        f: FooterRect,
+        cx: &App,
+    ) -> Stateful<Div> {
         let m = self.controls(f);
         let media = self.service.view_model().media();
+        let control_hover = self.volume.read(cx).control_hover;
         let y = m.track.center;
         for (c, icon) in [
             (Control::Previous, "\u{e892}"),
@@ -152,7 +193,7 @@ impl Viewer {
             ),
         ] {
             let enabled = self.enabled(c);
-            let over = self.control_hover == Some(c) && enabled;
+            let over = control_hover == Some(c) && enabled;
             let w = m.button.min(28.);
             let mut button = div()
                 .absolute()
@@ -196,7 +237,7 @@ impl Viewer {
                     .child(label),
             );
         }
-        if self.volume_visible() {
+        if self.volume_visible(cx) {
             let (top, h) = m.slider();
             let fill = h * media.volume;
             let x = m.speaker;
@@ -232,9 +273,14 @@ impl Viewer {
         }
         root
     }
-    pub(super) fn attach_time_preview(&self, root: Stateful<Div>, f: FooterRect) -> Stateful<Div> {
+    pub(super) fn attach_time_preview(
+        &self,
+        root: Stateful<Div>,
+        f: FooterRect,
+        cx: &App,
+    ) -> Stateful<Div> {
         let track = self.controls(f).track;
-        let ratio = track.ratio(self.seek.x);
+        let ratio = track.ratio(self.seek.read(cx).x);
         let x = track.left + ratio * track.width;
         let text =
             layout::format_duration(f64::from(ratio) * self.service.view_model().media().duration);

@@ -20,7 +20,7 @@ impl Viewer {
         if self.service.view_model().viewing_media() {
             return self.attach_media(root, window, left, top, width, height, cx);
         }
-        let preview = self.seek_preview_requests(window.scale_factor());
+        let preview = self.seek_preview_requests(window.scale_factor(), cx);
         let frame_w = layout::view_bound(width, window.scale_factor());
         let frame_h = layout::view_bound(height - top, window.scale_factor());
         let state = self.service.view_model().state();

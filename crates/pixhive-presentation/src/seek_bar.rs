@@ -13,9 +13,11 @@ pub(super) struct SeekBar {
     pub y: f32,
 }
 
+impl EventEmitter<ViewerCommand> for SeekBar {}
+
 impl Viewer {
-    pub(super) fn clear_seek(&mut self) {
-        self.seek = SeekBar::default();
+    pub(super) fn clear_seek(&mut self, cx: &mut Context<Self>) {
+        self.seek.update(cx, |s, _| *s = SeekBar::default());
     }
     fn seek_to_left(&self) -> bool {
         self.service.view_model().display_mode() == DisplayMode::ToLeft
@@ -48,9 +50,9 @@ impl Viewer {
                 .seek_enabled(self.service.view_model().display_mode(), self.seek_count())
         }
     }
-    fn seek_index_at(&self, track: TrackRect) -> Option<usize> {
+    fn seek_index_at(&self, track: TrackRect, x: f32) -> Option<usize> {
         layout::seek_index(
-            layout::seek_ratio(track.ratio(self.seek.x), self.seek_to_left()),
+            layout::seek_ratio(track.ratio(x), self.seek_to_left()),
             self.seek_count(),
         )
     }
@@ -62,8 +64,9 @@ impl Viewer {
         cx: &mut Context<Self>,
     ) {
         if !self.footer_available() || self.menu.is_some() {
-            if self.seek.hover || self.seek.drag || self.seek.revealed {
-                self.clear_seek();
+            let s = self.seek.read(cx);
+            if s.hover || s.drag || s.revealed {
+                self.clear_seek(cx);
                 cx.notify();
             }
             return;
@@ -71,28 +74,37 @@ impl Viewer {
         let x = f32::from(position.x);
         let y = f32::from(position.y);
         let track = self.seek_track(footer);
-        let revealed = footer.floating
-            && footer.revealed(
-                x,
-                y,
-                height,
-                self.seek.revealed || self.seek.drag || self.volume_visible(),
-            );
-        let hover = (!self.service.view_model().viewing_media() || self.media_seek())
-            && (!footer.floating || revealed)
-            && layout::in_seek_hit(x, y, footer, track);
-        let changed = hover != self.seek.hover || revealed != self.seek.revealed;
-        self.seek.x = x;
-        self.seek.y = y;
-        self.seek.hover = hover;
-        self.seek.revealed = revealed;
-        if changed || hover || self.seek.drag {
-            self.seek.preview =
-                if (hover || self.seek.drag) && !self.service.view_model().viewing_media() {
-                    self.seek_index_at(track)
+        let volume_visible = self.volume_visible(cx);
+        let viewing_media = self.service.view_model().viewing_media();
+        let media_seek = self.media_seek();
+        let preview_index = if !viewing_media {
+            self.seek_index_at(track, x)
+        } else {
+            None
+        };
+        let notify = self.seek.update(cx, |s, _| {
+            let revealed = footer.floating
+                && footer.revealed(x, y, height, s.revealed || s.drag || volume_visible);
+            let hover = (!viewing_media || media_seek)
+                && (!footer.floating || revealed)
+                && layout::in_seek_hit(x, y, footer, track);
+            let changed = hover != s.hover || revealed != s.revealed;
+            s.x = x;
+            s.y = y;
+            s.hover = hover;
+            s.revealed = revealed;
+            if changed || hover || s.drag {
+                s.preview = if (hover || s.drag) && !viewing_media {
+                    preview_index
                 } else {
                     None
                 };
+                true
+            } else {
+                false
+            }
+        });
+        if notify {
             cx.notify();
         }
     }
@@ -114,25 +126,32 @@ impl Viewer {
             && self.seek_enabled()
             && layout::in_seek_hit(x, y, footer, track)
         {
-            self.seek.x = x;
-            self.seek.y = y;
-            self.seek.drag = true;
-            self.seek.hover = true;
-            if !self.service.view_model().viewing_media() {
-                self.seek.preview = self.seek_index_at(track);
-            }
+            let viewing_media = self.service.view_model().viewing_media();
+            let preview_index = (!viewing_media).then(|| self.seek_index_at(track, x)).flatten();
+            self.seek.update(cx, |s, _| {
+                s.x = x;
+                s.y = y;
+                s.drag = true;
+                s.hover = true;
+                if !viewing_media {
+                    s.preview = preview_index;
+                }
+            });
             cx.notify();
         }
         true
     }
     pub(super) fn finish_seek(&mut self, footer: FooterRect, cx: &mut Context<Self>) {
-        if !self.seek.drag {
+        if !self.seek.read(cx).drag {
             return;
         }
         let track = self.seek_track(footer);
-        self.seek.drag = false;
-        self.seek.preview = None;
-        self.seek.hover = layout::in_seek_hit(self.seek.x, self.seek.y, footer, track);
+        let x = self.seek.update(cx, |s, _| {
+            s.drag = false;
+            s.preview = None;
+            s.hover = layout::in_seek_hit(s.x, s.y, footer, track);
+            s.x
+        });
         if !self.footer_available()
             || self.menu.is_some()
             || !self.seek_enabled()
@@ -142,33 +161,29 @@ impl Viewer {
             return;
         }
         if self.service.view_model().viewing_media() {
-            self.command(
-                ViewerCommand::SeekMedia(f64::from(track.ratio(self.seek.x))),
-                cx,
-            );
-        } else if let Some(index) = self.seek_index_at(track) {
+            self.command(ViewerCommand::SeekMedia(f64::from(track.ratio(x))), cx);
+        } else if let Some(index) = self.seek_index_at(track, x) {
             self.command(ViewerCommand::Seek(index), cx);
         }
     }
     pub(super) fn cancel_seek(&mut self, cx: &mut Context<Self>) -> bool {
-        if !self.seek.drag {
+        if !self.seek.read(cx).drag {
             return false;
         }
-        self.seek.drag = false;
-        self.seek.preview = None;
-        self.seek.hover = false;
+        self.seek.update(cx, |s, _| {
+            s.drag = false;
+            s.preview = None;
+            s.hover = false;
+        });
         cx.notify();
         true
     }
-    pub(super) fn seek_preview_requests(&self, scale: f32) -> Vec<ImageRequest> {
+    pub(super) fn seek_preview_requests(&self, scale: f32, cx: &App) -> Vec<ImageRequest> {
         if self.service.view_model().viewing_media() {
             return vec![];
         }
-        let Some(index) = self
-            .seek
-            .preview
-            .filter(|_| self.seek.hover || self.seek.drag)
-        else {
+        let s = self.seek.read(cx);
+        let Some(index) = s.preview.filter(|_| s.hover || s.drag) else {
             return vec![];
         };
         let count = self.seek_count();
@@ -219,7 +234,12 @@ impl Viewer {
         let mode = self.service.view_model().display_mode();
         let media = self.service.view_model().viewing_media();
         let enabled = self.seek_enabled();
-        let active = enabled && (self.seek.hover || self.seek.drag);
+        let s = self.seek.read(cx);
+        let seek_hover = s.hover;
+        let seek_drag = s.drag;
+        let seek_x = s.x;
+        let seek_preview = s.preview;
+        let active = enabled && (seek_hover || seek_drag);
         let bar_h = if active {
             layout::SEEK_BAR_ACTIVE
         } else {
@@ -228,8 +248,8 @@ impl Viewer {
         let reverse = !media && self.seek_to_left();
         let fill = if !enabled {
             0.5
-        } else if self.seek.drag {
-            layout::seek_ratio(track.ratio(self.seek.x), reverse)
+        } else if seek_drag {
+            layout::seek_ratio(track.ratio(seek_x), reverse)
         } else if media {
             let m = self.service.view_model().media();
             (m.position / m.duration).clamp(0., 1.) as f32
@@ -301,9 +321,9 @@ impl Viewer {
                 .bg(rgb(color)),
         );
         if media && active {
-            root = self.attach_time_preview(root, footer);
+            root = self.attach_time_preview(root, footer, cx);
         }
-        if !media && let Some(index) = self.seek.preview {
+        if !media && let Some(index) = seek_preview {
             root = self.attach_seek_preview(root, index, track, footer.top, scale, cx);
         }
         root
@@ -354,7 +374,7 @@ impl Viewer {
             widths = ratios.iter().map(|ratio| ratio * preview_h).collect();
             total = widths.iter().sum();
         }
-        let origin = layout::preview_left(self.seek.x, total, track.left + 2., track.width - 4.);
+        let origin = layout::preview_left(self.seek.read(cx).x, total, track.left + 2., track.width - 4.);
         let top = footer_top - 10. - preview_h;
         let edge = layout::thumbnail_request(layout::SEEK_PREVIEW, scale);
         let requests = self.requests_for_unit(&unit, edge, edge);

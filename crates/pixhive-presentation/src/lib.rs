@@ -45,15 +45,10 @@ pub struct Viewer {
     wheel_input: Option<Instant>,
     wheel_sum: f32,
     thumbnail_wheel: f32,
-    seek: seek_bar::SeekBar,
+    seek: Entity<seek_bar::SeekBar>,
     media_frame: Option<MediaFrame>,
     media_click: bool,
-    volume_shown: Option<Instant>,
-    volume_hide: u64,
-    volume_wheel: f32,
-    volume_hover: bool,
-    volume_drag: bool,
-    control_hover: Option<layout::Control>,
+    volume: Entity<volume::VolumePopup>,
     _wake: Task<()>,
 }
 
@@ -76,6 +71,16 @@ impl Viewer {
                 }
             }
         });
+        let seek = cx.new(|_| seek_bar::SeekBar::default());
+        cx.subscribe(&seek, |viewer, _, command: &ViewerCommand, cx| {
+            viewer.command(command.clone(), cx);
+        })
+        .detach();
+        let volume = cx.new(|_| volume::VolumePopup::default());
+        cx.subscribe(&volume, |viewer, _, command: &ViewerCommand, cx| {
+            viewer.command(command.clone(), cx);
+        })
+        .detach();
         Self {
             service,
             image_cache: cx.new(|_| ImageCache::default()),
@@ -97,15 +102,10 @@ impl Viewer {
             wheel_input: None,
             wheel_sum: 0.,
             thumbnail_wheel: 0.,
-            seek: seek_bar::SeekBar::default(),
+            seek,
             media_frame: None,
             media_click: false,
-            volume_shown: None,
-            volume_hide: 0,
-            volume_wheel: 0.,
-            volume_hover: false,
-            volume_drag: false,
-            control_hover: None,
+            volume,
             _wake: wake,
         }
     }
@@ -116,8 +116,8 @@ impl Viewer {
         self.tab_tip_at = None;
         self.resizing_navigation = false;
         self.image_clicks = Default::default();
-        self.hide_volume();
-        self.clear_seek();
+        self.hide_volume(cx);
+        self.clear_seek(cx);
         window.toggle_fullscreen();
         cx.notify();
     }
@@ -208,13 +208,13 @@ impl Viewer {
                 | ViewerCommand::ToggleMute
                 | ViewerCommand::TogglePlayback
         ) {
-            self.clear_seek();
+            self.clear_seek(cx);
         }
         if !matches!(
             command,
             ViewerCommand::SetVolume(_) | ViewerCommand::ToggleMute | ViewerCommand::TogglePlayback
         ) {
-            self.hide_volume();
+            self.hide_volume(cx);
         }
         if matches!(
             command,
@@ -285,7 +285,10 @@ impl Render for Viewer {
         };
         let footer = layout::footer_rect(left, width, height, fullscreen);
         let shown = self.footer_available()
-            && (!fullscreen || self.seek.revealed || self.seek.drag || self.volume_visible());
+            && (!fullscreen
+                || self.seek.read(cx).revealed
+                || self.seek.read(cx).drag
+                || self.volume_visible(cx));
         let bottom = layout::content_bottom(height, fullscreen, shown).max(top);
         let inside = move |p: Point<Pixels>| p.y >= px(top) && p.x >= px(left);
         self.release_view_for_list(cx);
@@ -337,8 +340,8 @@ impl Render for Viewer {
                         && this.service.view_model().state().viewing
                         && !this.service.view_model().is_picking()
                     {
-                        this.hide_volume();
-                        this.clear_seek();
+                        this.hide_volume(cx);
+                        this.clear_seek(cx);
                         this.menu = Some(menus::Popup::new(event.position));
                         this.submenu_open = false;
                         cx.notify();
@@ -368,18 +371,23 @@ impl Render for Viewer {
             .on_mouse_up(
                 MouseButton::Left,
                 cx.listener(move |this, e: &MouseUpEvent, window, cx| {
-                    if this.volume_drag {
-                        this.volume_drag = false;
+                    if this.volume.read(cx).drag {
                         let m = this.controls(footer);
                         let y = f32::from(e.position.y);
-                        this.volume_hover = m.in_popup(f32::from(e.position.x), y);
+                        let hover = m.in_popup(f32::from(e.position.x), y);
+                        this.volume.update(cx, |v, _| {
+                            v.drag = false;
+                            v.hover = hover;
+                        });
                         this.command(ViewerCommand::SetVolume(m.volume_at(y)), cx);
                         return;
                     }
                     this.resizing_navigation = false;
                     this.track_tab(e.position, window, true, cx);
-                    this.seek.x = f32::from(e.position.x);
-                    this.seek.y = f32::from(e.position.y);
+                    this.seek.update(cx, |s, _| {
+                        s.x = f32::from(e.position.x);
+                        s.y = f32::from(e.position.y);
+                    });
                     this.finish_seek(footer, cx);
                     if this.media_click {
                         this.media_click = false;
@@ -490,7 +498,9 @@ impl Render for Viewer {
                     return;
                 }
                 if this.service.view_model().viewing_media() {
-                    let steps = layout::thumbnail_scroll_steps(&mut this.volume_wheel, y, precise);
+                    let steps = this
+                        .volume
+                        .update(cx, |v, _| layout::thumbnail_scroll_steps(&mut v.wheel, y, precise));
                     if steps == 0 {
                         return;
                     }
@@ -536,7 +546,7 @@ impl Render for Viewer {
             root = self.attach_seek_bar(root, footer, window.scale_factor(), cx);
         }
         if shown && self.service.view_model().viewing_media() {
-            root = self.attach_controls(root, footer);
+            root = self.attach_controls(root, footer, cx);
         }
         if let Some(list) = list {
             root = root.child(list);

@@ -13,7 +13,7 @@ use pixhive_domain::{
 };
 use std::path::PathBuf;
 
-#[derive(Debug, PartialEq)]
+#[derive(Clone, Debug, PartialEq)]
 pub enum ViewerCommand {
     OpenRoot(PathBuf),
     OpenFavorite(PathBuf),
