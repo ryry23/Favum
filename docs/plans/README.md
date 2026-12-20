@@ -13,6 +13,7 @@
 | 実装中 | [テストコード リファクタリング計画](TEST_CLEANUP.md) | `viewing/tests.rs` の 6 ファイル分割・計測完了。残りは `tab.rs` / `document/pdf.rs` などの確認 |
 | 実装中 | [ミリ秒遅延の計測・ベンチマーク](PERFORMANCE_BENCHMARK.md) | オフライン計測（`scripts/bench.ps1`）導入済み。必要ならオンライン計測（`perf-log` feature）を追加 |
 | 実装中 | [リファクタ設計](REFACTOR_DESIGN.md) | 段 7c（`menus`／`render`／`tab_strip`／`home` の分割） |
+| 検討中 | [左ナビ フォルダツリー Sticky Scroll 仕様案](TREE_STICKY_SCROLL.md) | 固定上限行数・見出し行の扱い・設定有無の決定 |
 
 ## 状態の意味
 
