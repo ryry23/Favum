@@ -35,9 +35,7 @@ impl Viewer {
             && self.service.media().duration > 0.
     }
     pub(super) fn footer_available(&self) -> bool {
-        self.service.state().viewing
-            && self.menu.is_none()
-            && (self.service.viewing_media() || self.seek_count() > 0)
+        self.service.state().viewing && (self.service.viewing_media() || self.seek_count() > 0)
     }
     fn seek_enabled(&self) -> bool {
         if self.service.viewing_media() {
@@ -61,7 +59,7 @@ impl Viewer {
         height: f32,
         cx: &mut Context<Self>,
     ) {
-        if !self.footer_available() {
+        if !self.footer_available() || self.menu.is_some() {
             if self.seek.hover || self.seek.drag || self.seek.revealed {
                 self.clear_seek();
                 cx.notify();
@@ -132,7 +130,11 @@ impl Viewer {
         self.seek.drag = false;
         self.seek.preview = None;
         self.seek.hover = layout::in_seek_hit(self.seek.x, self.seek.y, footer, track);
-        if !self.footer_available() || !self.seek_enabled() || track.width <= 0. {
+        if !self.footer_available()
+            || self.menu.is_some()
+            || !self.seek_enabled()
+            || track.width <= 0.
+        {
             cx.notify();
             return;
         }
