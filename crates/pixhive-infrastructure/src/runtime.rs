@@ -3,7 +3,6 @@ use pixhive_application::{
     ports::{BackgroundEvent, BackgroundPort, EffectRunner, MediaSnapshot, SettingsStore},
 };
 
-#[allow(dead_code)]
 pub struct Runtime {
     backend: Box<dyn BackgroundPort>,
     store: Box<dyn SettingsStore>,
@@ -11,7 +10,6 @@ pub struct Runtime {
     pending_events: Vec<BackgroundEvent>,
 }
 
-#[allow(dead_code)]
 impl Runtime {
     pub fn new(backend: Box<dyn BackgroundPort>, store: Box<dyn SettingsStore>) -> Self {
         Self {

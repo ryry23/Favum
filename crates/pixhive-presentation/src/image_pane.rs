@@ -69,7 +69,10 @@ impl Viewer {
                 .update(cx, |cache, _| cache.present(&[], &[]));
         }
     }
-    #[allow(clippy::too_many_arguments)]
+    #[expect(
+        clippy::too_many_arguments,
+        reason = "配置を Placement 構造体にまとめる段7cまで一時的に許容する"
+    )]
     pub(super) fn attach_images(
         &mut self,
         mut root: Stateful<Div>,
@@ -310,7 +313,10 @@ impl Viewer {
         }
         root
     }
-    #[allow(clippy::too_many_arguments)]
+    #[expect(
+        clippy::too_many_arguments,
+        reason = "配置を Placement 構造体にまとめる段7cまで一時的に許容する"
+    )]
     fn attach_media(
         &mut self,
         mut root: Stateful<Div>,

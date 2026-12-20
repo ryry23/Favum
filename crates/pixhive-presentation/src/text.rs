@@ -1,7 +1,13 @@
 use pixhive_application::{error::ViewerError, viewing::TabKind};
 use std::path::Path;
 
-#[allow(dead_code)]
+#[cfg_attr(
+    not(test),
+    expect(
+        dead_code,
+        reason = "Presentation の表示文言を text.rs へ寄せるまでテストからのみ参照している"
+    )
+)]
 pub fn tab_label(kind: TabKind, path: Option<&Path>) -> String {
     if kind == TabKind::FavoritesList {
         return "お気に入り".into();
@@ -18,7 +24,13 @@ pub fn tab_label(kind: TabKind, path: Option<&Path>) -> String {
     .unwrap_or_else(|| "一覧".into())
 }
 
-#[allow(dead_code)]
+#[cfg_attr(
+    not(test),
+    expect(
+        dead_code,
+        reason = "Presentation の表示文言を text.rs へ寄せるまでテストからのみ参照している"
+    )
+)]
 pub fn error_text(error: &ViewerError) -> String {
     match error {
         ViewerError::FolderUnavailable => "フォルダを開けません。".into(),

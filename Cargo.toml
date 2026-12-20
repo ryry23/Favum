@@ -29,11 +29,24 @@ windows = { version = "0.61.3", features = [
     "Win32_System_Variant",
 ] }
 
+[workspace.lints.rust]
+unsafe_op_in_unsafe_fn = "deny"
+
+[workspace.lints.clippy]
+allow_attributes = "warn"
+allow_attributes_without_reason = "warn"
+undocumented_unsafe_blocks = "warn"
+dbg_macro = "warn"
+todo = "warn"
+
 [package]
 name = "pixhive"
 version = "0.1.0"
 edition = "2024"
 license = "Apache-2.0"
+
+[lints]
+workspace = true
 
 [dependencies]
 pixhive-domain = { path = "crates/pixhive-domain" }

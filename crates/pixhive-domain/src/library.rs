@@ -3,7 +3,6 @@ use std::path::{Path, PathBuf};
 
 const MAX_RECENT: usize = 10;
 
-#[allow(dead_code)]
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct Library {
     favorites: Vec<PathBuf>,
@@ -11,7 +10,6 @@ pub struct Library {
     recent: Vec<PathBuf>,
 }
 
-#[allow(dead_code)]
 impl Library {
     pub fn new(favorites: Vec<PathBuf>, opened: Vec<PathBuf>, recent: Vec<PathBuf>) -> Self {
         Self {
