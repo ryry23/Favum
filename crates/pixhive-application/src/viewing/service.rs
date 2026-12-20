@@ -39,6 +39,7 @@ pub enum ViewerCommand {
     SelectTab(usize),
     MoveTab(usize, usize),
     CloseTab(usize),
+    NewHomeTab,
     OpenItem(usize),
     ShowList,
     Next,
@@ -118,6 +119,8 @@ impl ViewerService {
         service.flush_effects();
         if let Some(root) = restored {
             service.start(Destination::Restore(root, folder), None);
+        } else {
+            service.tab.content = super::tab_content::TabContent::Home;
         }
         service
     }

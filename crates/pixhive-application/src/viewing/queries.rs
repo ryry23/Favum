@@ -28,7 +28,9 @@ impl ViewerService {
         match &self.tab.content {
             TabContent::Image(v) | TabContent::Document { viewer: v, .. } => v,
             TabContent::Media { .. } => &MEDIA_VIEWER,
-            TabContent::List | TabContent::Favorites | TabContent::Opened => &EMPTY_VIEWER,
+            TabContent::List | TabContent::Home | TabContent::Favorites | TabContent::Opened => {
+                &EMPTY_VIEWER
+            }
         }
     }
     pub(super) fn state_mut(&mut self) -> &mut ViewerState {
@@ -60,6 +62,9 @@ impl ViewerService {
     }
     pub fn is_expanded(&self, group: NavGroup, origin: &Path, path: &Path) -> bool {
         self.nav.is_expanded(group, origin, path)
+    }
+    pub fn is_home(&self) -> bool {
+        self.tab.content.is_home()
     }
     pub fn favorites_list(&self) -> bool {
         self.tab.content.is_favorites()

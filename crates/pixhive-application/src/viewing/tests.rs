@@ -321,8 +321,8 @@ fn only_open_root_registers_a_designated_folder() {
     let (mut s, _, _) = setup();
     s.execute(ViewerCommand::OpenRecent("loose".into()));
     s.poll();
-    assert_eq!(s.tab_count(), 1);
-    assert_eq!(s.active_index(), 0);
+    assert_eq!(s.tab_count(), 2);
+    assert_eq!(s.active_index(), 1);
     assert_eq!(s.folder().cloned(), Some("loose".into()));
     assert_eq!(s.root().cloned(), Some("loose".into()));
     assert!(s.tree_open().is_none());
@@ -334,7 +334,7 @@ fn only_open_root_registers_a_designated_folder() {
         s.opened().cloned().collect::<Vec<_>>(),
         vec![PathBuf::from("root")]
     );
-    assert_eq!(s.tab_count(), 1);
+    assert_eq!(s.tab_count(), 2);
     assert_eq!(s.folder().cloned(), Some("root".into()));
     assert!(s.tree_open().is_none());
 
@@ -1435,6 +1435,7 @@ mod picking_table {
             | ViewerCommand::SelectTab(_)
             | ViewerCommand::MoveTab(..)
             | ViewerCommand::CloseTab(_)
+            | ViewerCommand::NewHomeTab
             | ViewerCommand::OpenItem(_)
             | ViewerCommand::SetThumbnailEdge(_)
             | ViewerCommand::RefreshFolder
@@ -1698,6 +1699,7 @@ mod picking_table {
                 ViewerCommand::SelectTab(i) => ViewerCommand::SelectTab(*i),
                 ViewerCommand::MoveTab(a, b) => ViewerCommand::MoveTab(*a, *b),
                 ViewerCommand::CloseTab(i) => ViewerCommand::CloseTab(*i),
+                ViewerCommand::NewHomeTab => ViewerCommand::NewHomeTab,
                 ViewerCommand::OpenItem(i) => ViewerCommand::OpenItem(*i),
                 ViewerCommand::ShowList => ViewerCommand::ShowList,
                 ViewerCommand::Next => ViewerCommand::Next,

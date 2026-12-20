@@ -505,6 +505,18 @@ impl Viewer {
         }
         let height = (h - title_bar::HEIGHT).max(0.);
         let width = (w - split).max(1.);
+        if self.service.view_model().is_home() {
+            return pane.child(
+                div()
+                    .absolute()
+                    .left(px(split))
+                    .top(px(title_bar::HEIGHT))
+                    .right_0()
+                    .bottom_0()
+                    .overflow_hidden()
+                    .child(self.render_home(width, height, window, cx)),
+            );
+        }
         let edge = self.service.view_model().thumbnail_edge();
         let pitch = pixhive_application::settings::thumbnail_pitch(edge);
         let drawn = (width - 12.).clamp(1., edge as f32);

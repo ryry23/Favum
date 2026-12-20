@@ -36,6 +36,12 @@ impl ViewerService {
         (0..self.tab_count())
             .filter_map(|i| {
                 let tab = self.tab_at(i)?;
+                if tab.content.is_home() {
+                    return Some(SavedTab {
+                        home: true,
+                        ..Default::default()
+                    });
+                }
                 if tab.content.is_favorites() {
                     return Some(SavedTab {
                         favorites_list: true,
@@ -70,6 +76,7 @@ impl ViewerService {
                     root: tab.root.clone(),
                     favorites_list: false,
                     opened_list: false,
+                    home: false,
                 })
             })
             .collect()
@@ -91,7 +98,7 @@ impl ViewerService {
             let mut seen = std::collections::HashSet::new();
             seen.insert((first.root.clone(), first.folder.clone()));
             for t in &state.tabs {
-                if t.favorites_list || t.opened_list {
+                if t.home || t.favorites_list || t.opened_list {
                     continue;
                 }
                 let root = t
@@ -112,7 +119,7 @@ impl ViewerService {
         {
             state.contents.insert(v.folder, Arc::new(v.contents));
         }
-        let root = state.root.as_ref().unwrap().clone();
+        let _root = state.root.as_ref().unwrap().clone();
         if let Some((scan_root, path)) = state.pending.pop() {
             self.restoring = Some(state);
             let id = self.visit_id;
@@ -126,6 +133,16 @@ impl ViewerService {
         let mut tabs = Vec::new();
         let mut active = 0;
         for (i, saved) in state.tabs.into_iter().enumerate() {
+            if saved.home {
+                if i <= state.active {
+                    active = tabs.len();
+                }
+                tabs.push(TabState {
+                    content: super::tab_content::TabContent::Home,
+                    ..Default::default()
+                });
+                continue;
+            }
             if saved.favorites_list {
                 if i <= state.active {
                     active = tabs.len();
@@ -189,9 +206,10 @@ impl ViewerService {
             tabs.push(tab);
         }
         self.tab = if tabs.is_empty() {
-            let mut empty = TabState::default();
-            empty.reset_root(root.clone());
-            empty
+            TabState {
+                content: super::tab_content::TabContent::Home,
+                ..Default::default()
+            }
         } else {
             tabs.remove(active)
         };
@@ -259,8 +277,8 @@ mod tests {
         drop(again);
         let mut empty = ViewerService::new(Box::new(FakeBackend(io)), Box::new(FakeStore(saved)));
         empty.poll();
-        assert_eq!(empty.tab_count(), 0);
-        assert!(empty.root().is_some());
+        assert_eq!(empty.tab_count(), 1);
+        assert_eq!(empty.tab_kind(0), crate::viewing::TabKind::Home);
     }
     #[test]
     fn restore_skips_invalid_folders_and_missing_image() {

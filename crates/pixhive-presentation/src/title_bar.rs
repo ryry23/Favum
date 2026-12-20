@@ -33,6 +33,7 @@ impl TabPreview {
 }
 fn tab_icon(kind: TabKind, active: bool, icon_size: f32) -> Div {
     let glyph = match kind {
+        TabKind::Home => "\u{e80f}",
         TabKind::FavoritesList => "\u{e735}",
         TabKind::OpenedList | TabKind::Folder => {
             return sidebar::folder_icon(false, active).w(px(icon_size));
@@ -72,12 +73,13 @@ const BUTTONS: [(&str, &str, Option<Step>); 4] = [
 ];
 const CONTROLS: f32 = 3. * 46.;
 const DRAG: f32 = 28.;
+const PLUS_WIDTH: f32 = 28.;
 pub(super) fn split_width(width: f32, desired: f32) -> f32 {
     desired.clamp(4. * 38., (width - CONTROLS - DRAG - 80.).max(4. * 38.))
 }
 fn tab_margin(width: f32, split: f32, count: usize) -> f32 {
     let n = count.max(1) as f32;
-    let available = (width - split - CONTROLS - DRAG).max(0.);
+    let available = (width - split - CONTROLS - DRAG - PLUS_WIDTH).max(0.);
     if available / n >= TAB_MARGIN + 4. {
         TAB_MARGIN
     } else {
@@ -87,7 +89,7 @@ fn tab_margin(width: f32, split: f32, count: usize) -> f32 {
 fn tab_width(width: f32, split: f32, count: usize) -> f32 {
     let n = count.max(1) as f32;
     let margin = tab_margin(width, split, count);
-    ((width - split - CONTROLS - DRAG - margin * n).max(0.) / n).min(180.)
+    ((width - split - CONTROLS - DRAG - PLUS_WIDTH - margin * n).max(0.) / n).min(180.)
 }
 fn tab_step(width: f32, split: f32, count: usize) -> f32 {
     tab_width(width, split, count) + tab_margin(width, split, count)
@@ -312,7 +314,10 @@ impl Viewer {
                         let path = v.service.view_model().tab_tip_path(index).cloned();
                         let file = !matches!(
                             v.service.view_model().tab_kind(index),
-                            TabKind::Folder | TabKind::FavoritesList | TabKind::OpenedList
+                            TabKind::Home
+                                | TabKind::Folder
+                                | TabKind::FavoritesList
+                                | TabKind::OpenedList
                         );
                         v.title_bar.update(cx, |t, _| {
                             t.hover_tab = None;
@@ -373,7 +378,9 @@ impl Viewer {
                     }),
                 ),
         );
-        if width >= 44. && (active || hovered) {
+        let count = self.service.view_model().tab_count();
+        let locked_home = count == 1 && kind == TabKind::Home;
+        if width >= 44. && (active || hovered) && !locked_home {
             tab = tab.child(
                 div()
                     .id(("tab-close", index))
@@ -496,7 +503,7 @@ impl Viewer {
                     && self.menu.is_none()
                     && !matches!(
                         self.service.view_model().tab_kind(index),
-                        TabKind::FavoritesList | TabKind::OpenedList
+                        TabKind::Home | TabKind::FavoritesList | TabKind::OpenedList
                     )
                 {
                     let (left, limit) = tip_bounds(width, split + step * index as f32);
@@ -595,6 +602,33 @@ impl Viewer {
                 );
             }
         }
+        bar = bar.child(
+            div()
+                .id("tab-new")
+                .flex_none()
+                .w(px(PLUS_WIDTH))
+                .h(px(28.))
+                .my(px(4.))
+                .ml(px(2.))
+                .flex()
+                .items_center()
+                .justify_center()
+                .rounded(px(theme::RADIUS_UI))
+                .font_family("Segoe MDL2 Assets")
+                .text_size(px(12.))
+                .text_color(rgb(theme::TEXT_MUTED))
+                .hover(|s| {
+                    s.bg(rgb(theme::BG_HOVER))
+                        .text_color(rgb(theme::TEXT_PRIMARY))
+                })
+                .cursor_pointer()
+                .child("\u{e710}")
+                .on_click(cx.listener(|v, _, _, cx| {
+                    if !v.service.view_model().is_picking() {
+                        v.command(ViewerCommand::NewHomeTab, cx);
+                    }
+                })),
+        );
         bar = bar.child(
             div()
                 .flex_1()

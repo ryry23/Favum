@@ -144,6 +144,8 @@ struct TabDto {
     favorites_list: bool,
     #[serde(default)]
     opened_list: bool,
+    #[serde(default)]
+    home: bool,
 }
 impl From<SettingsDto> for AppSettings {
     fn from(dto: SettingsDto) -> Self {
@@ -182,6 +184,7 @@ impl From<SettingsDto> for AppSettings {
                         root: t.root,
                         favorites_list: t.favorites_list,
                         opened_list: t.opened_list,
+                        home: t.home,
                     })
                     .collect()
             }),
@@ -222,6 +225,7 @@ impl From<&AppSettings> for SettingsDto {
                         root: t.root.clone(),
                         favorites_list: t.favorites_list,
                         opened_list: t.opened_list,
+                        home: t.home,
                     })
                     .collect()
             }),

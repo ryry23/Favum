@@ -16,6 +16,7 @@ mod update;
 mod visit;
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum TabKind {
+    Home,
     FavoritesList,
     OpenedList,
     Folder,

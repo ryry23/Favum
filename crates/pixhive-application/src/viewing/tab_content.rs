@@ -6,6 +6,7 @@ use std::path::PathBuf;
 pub enum TabContent {
     #[default]
     List,
+    Home,
     Favorites,
     Opened,
     Image(ViewerState),
@@ -26,6 +27,10 @@ impl TabContent {
             self,
             Self::Image(_) | Self::Document { .. } | Self::Media { .. }
         )
+    }
+
+    pub fn is_home(&self) -> bool {
+        matches!(self, Self::Home)
     }
 
     pub fn is_favorites(&self) -> bool {

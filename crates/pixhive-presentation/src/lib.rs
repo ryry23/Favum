@@ -4,6 +4,7 @@ mod title_bar;
 mod window;
 use pixhive_domain::navigation::Step;
 mod browser;
+mod home;
 mod image_cache;
 mod image_pane;
 mod keymap;
@@ -34,6 +35,7 @@ pub struct Viewer {
     image_pane: Entity<image_pane::ImagePane>,
     submenu_open: bool,
     browser: Entity<browser::Browser>,
+    home: Entity<home::HomeState>,
     seek: Entity<seek_bar::SeekBar>,
     volume: Entity<volume::VolumePopup>,
     _wake: Task<()>,
@@ -100,6 +102,7 @@ impl Viewer {
             image_pane,
             submenu_open: false,
             browser,
+            home: cx.new(|_| home::HomeState::default()),
             seek,
             volume,
             _wake: wake,
@@ -238,6 +241,7 @@ impl Viewer {
                 | ViewerCommand::OpenRecent(_)
                 | ViewerCommand::OpenFavoritesIndex
                 | ViewerCommand::OpenOpenedIndex
+                | ViewerCommand::NewHomeTab
                 | ViewerCommand::CloseTab(_)
                 | ViewerCommand::ShowList
                 | ViewerCommand::OpenItem(_)
@@ -394,6 +398,12 @@ impl Render for Viewer {
                         cx.notify();
                     }
                 }
+                if this
+                    .home
+                    .update(cx, |h, _| h.handle_mouse_move(f32::from(e.position.x)))
+                {
+                    cx.notify();
+                }
                 if !this.media_pointer(e.position, footer, shown, cx) {
                     this.track_seek_pointer(e.position, footer, height, cx);
                 }
@@ -413,6 +423,9 @@ impl Render for Viewer {
                         return;
                     }
                     this.sidebar.update(cx, |s, _| s.resizing = false);
+                    if let Some(group) = this.home.update(cx, |h, _| h.handle_mouse_up()) {
+                        this.spawn_home_inertia(group, cx);
+                    }
                     this.track_tab(e.position, window, true, cx);
                     this.seek.update(cx, |s, _| {
                         s.x = f32::from(e.position.x);

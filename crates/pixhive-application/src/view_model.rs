@@ -91,6 +91,9 @@ impl<'a> ViewModel<'a> {
         self.service.is_expanded(group, origin, path)
     }
 
+    pub fn is_home(&self) -> bool {
+        self.service.is_home()
+    }
     pub fn favorites_list(&self) -> bool {
         self.service.favorites_list()
     }

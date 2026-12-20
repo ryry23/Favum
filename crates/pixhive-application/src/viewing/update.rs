@@ -23,6 +23,7 @@ impl ViewerService {
             .library
             .favorites()
             .iter()
+            .chain(self.library.opened().iter())
             .find(|favorite| *favorite == &folder)
             .cloned()
             .or_else(|| {
@@ -202,6 +203,7 @@ impl ViewerService {
             ViewerCommand::MoveTab(from, to) => self.move_tab(from, to),
             ViewerCommand::SelectTab(i) => self.select_tab(i),
             ViewerCommand::CloseTab(i) => self.close_tab(i),
+            ViewerCommand::NewHomeTab => self.new_home_tab(),
             ViewerCommand::PickFolder => {
                 self.picking = true;
                 self.effects.push(Effect::PickFolder);

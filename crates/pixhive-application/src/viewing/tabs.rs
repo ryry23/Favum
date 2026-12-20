@@ -12,7 +12,11 @@ use std::{path::PathBuf, sync::Arc};
 impl ViewerService {
     pub fn tab_count(&self) -> usize {
         self.background_tabs.tabs.len()
-            + usize::from(self.folder().is_some() || self.tab.content.is_root_list())
+            + usize::from(
+                self.folder().is_some()
+                    || self.tab.content.is_root_list()
+                    || self.tab.content.is_home(),
+            )
     }
     pub fn tab_kind(&self, i: usize) -> TabKind {
         self.tab_at(i).map_or(TabKind::Folder, TabState::kind)
@@ -22,6 +26,7 @@ impl ViewerService {
     }
     pub fn tab_label(&self, i: usize) -> String {
         let path = match self.tab_kind(i) {
+            TabKind::Home => return "ホーム".into(),
             TabKind::FavoritesList => return "お気に入り".into(),
             TabKind::OpenedList => return "フォルダ".into(),
             TabKind::Image | TabKind::Document | TabKind::Media => self.tab_tip_path(i),
@@ -190,10 +195,14 @@ impl ViewerService {
                 self.model.active -= 1;
             }
         } else if self.model.background_tabs.tabs.is_empty() {
+            if self.model.tab.content.is_home() {
+                return;
+            }
             self.model.mru.clear();
             self.suspend();
+            self.model.tab.root = None;
             self.model.tab.nav = Default::default();
-            self.model.tab.clear_open();
+            self.model.tab.content = super::tab_content::TabContent::Home;
             self.model.tab.browser.selection = None;
             self.activate();
         } else {
@@ -457,6 +466,26 @@ impl ViewerService {
             self.save();
         }
     }
+    pub(super) fn new_home_tab(&mut self) {
+        let mut tab = TabState {
+            content: super::tab_content::TabContent::Home,
+            ..Default::default()
+        };
+        if self.tab_count() == 0 {
+            self.swap_tab(tab);
+            self.save();
+            return;
+        }
+        let target = self.tab_count();
+        let prev = self.model.active;
+        self.model.mru.retain(|&i| i != prev);
+        self.model.mru.push(prev);
+        let old = self.swap_tab(std::mem::take(&mut tab));
+        let bg_index = self.model.active;
+        self.model.background_tabs.tabs.insert(bg_index, old);
+        self.model.active = target;
+        self.save();
+    }
     pub(super) fn insert_beside(&mut self, tab: TabState, foreground: bool) {
         if self.tab_count() == 0 {
             self.swap_tab(tab);
@@ -584,20 +613,20 @@ mod tests {
         assert!(!s.state().viewing);
         assert_eq!(s.folder().cloned(), Some("r".into()));
         s.execute(CloseTab(0));
-        assert_eq!(s.tab_count(), 0);
+        assert_eq!(s.tab_count(), 1);
+        assert_eq!(s.tab_kind(0), crate::viewing::TabKind::Home);
         assert!(s.folder().is_none());
-        assert_eq!(s.root().cloned(), Some("r".into()));
         for step in [Step::Back, Step::Forward, Step::Up] {
             assert!(!s.can_navigate(step));
         }
         s.execute(BackgroundFolder("outside".into()));
         s.poll();
-        assert_eq!(s.tab_count(), 0);
+        assert_eq!(s.tab_count(), 1);
         s.execute(BackgroundFolder("r/sub".into()));
         s.poll();
         assert_eq!(s.tab_count(), 1);
-        assert_eq!(s.folder().cloned(), Some("r/sub".into()));
         s.execute(CloseTab(0));
+        assert_eq!(s.tab_count(), 1);
         s.execute(OpenFolder("r".into()));
         s.poll();
         assert_eq!(s.tab_count(), 1);
@@ -833,6 +862,9 @@ mod tests {
             s.poll();
             // Item indices in `root/sub`: 0 = child folder, 1 = book.epub, 2 = clip.mp4, 3 = 0.png, 4 = 1.png, 5 = 2.png.
             match kind {
+                TabKind::Home => {
+                    s.execute(NewHomeTab);
+                }
                 TabKind::Folder => {
                     s.execute(Next); // None (default 0) + 1 => selection = Some(1)
                 }
