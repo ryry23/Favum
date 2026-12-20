@@ -245,7 +245,13 @@ impl Viewer {
                     s.bg(rgb(theme::BG_NAV_HOVER))
                 }
             })
-            .text_color(rgb(if active { 0xffffff } else { 0xcacaca }))
+            .text_size(px(13.))
+            .text_color(rgb(if active {
+                theme::TEXT_PRIMARY
+            } else {
+                theme::TEXT_NAV_CHILD
+            }))
+            .when(active, |d| d.font_weight(FontWeight::SEMIBOLD))
             .on_mouse_down(
                 MouseButton::Right,
                 cx.listener({
@@ -265,6 +271,17 @@ impl Viewer {
                 }),
             )
             .items_center();
+        if active {
+            row = row.child(
+                div()
+                    .absolute()
+                    .left_0()
+                    .top_0()
+                    .bottom_0()
+                    .w(px(2.))
+                    .bg(rgb(sidebar::SAND)),
+            );
+        }
         if depth >= 1 {
             row = row.child(
                 div()

@@ -9,4 +9,7 @@ pub(super) const BG_NAV_HOVER: u32 = 0x2c2c2c;
 pub(super) const TEXT_PRIMARY: u32 = 0xf4f4f6;
 pub(super) const TEXT_SECONDARY: u32 = 0xc7c7cc;
 pub(super) const TEXT_MUTED: u32 = 0x8e8e93;
+pub(super) const TEXT_NAV_HEADING: u32 = 0x9e9ea6;
+pub(super) const TEXT_NAV_ROOT: u32 = 0xdedee2;
+pub(super) const TEXT_NAV_CHILD: u32 = 0xb4b4bc;
 pub(super) const RADIUS_UI: f32 = 6.;

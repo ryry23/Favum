@@ -98,11 +98,12 @@ impl Viewer {
             } else {
                 theme::BG_SIDEBAR
             }))
-            .text_size(px(11.))
+            .text_size(px(11.5))
+            .font_weight(FontWeight::SEMIBOLD)
             .text_color(rgb(if selected {
                 theme::TEXT_PRIMARY
             } else {
-                theme::TEXT_MUTED
+                theme::TEXT_NAV_HEADING
             }))
             .child(
                 div()
@@ -243,6 +244,7 @@ impl Viewer {
         let full_path = dunce::simplified(&path).to_string_lossy().into_owned();
         let mut row = div()
             .id(id)
+            .relative()
             .flex_none()
             .h(px(28.))
             .w_full()
@@ -250,6 +252,7 @@ impl Viewer {
             .items_center()
             .px_2()
             .gap_1()
+            .text_size(px(13.))
             .bg(rgb(nav_bg(spec.group, selected)))
             .hover(|s| {
                 if selected {
@@ -302,6 +305,17 @@ impl Viewer {
                     }
                 }),
             );
+        if selected {
+            row = row.child(
+                div()
+                    .absolute()
+                    .left_0()
+                    .top_0()
+                    .bottom_0()
+                    .w(px(2.))
+                    .bg(rgb(SAND)),
+            );
+        }
         if pending {
             row = row.child(div().w(px(23.)).flex().justify_center().child("…"));
         } else if known_empty {
@@ -332,8 +346,9 @@ impl Viewer {
         row.text_color(rgb(if selected {
             theme::TEXT_PRIMARY
         } else {
-            theme::TEXT_MUTED
+            theme::TEXT_NAV_ROOT
         }))
+        .when(selected, |d| d.font_weight(FontWeight::SEMIBOLD))
         .child(
             div()
                 .id(("nav-name", nav_id("nav-name", group, &path, &path)))
