@@ -84,6 +84,7 @@ pub(crate) struct ViewerService {
     pub(super) preview_request: Option<TabPreviewRequest>,
     pub(super) preview_result: Option<DecodedImage>,
     pub(super) media_request: Option<(u64, PathBuf)>,
+    pub(super) effects: crate::application::effect::Effects,
     pub(super) backend: Box<dyn BackgroundPort>,
     pub(super) store: Box<dyn SettingsStore>,
 }
@@ -209,6 +210,7 @@ impl ViewerService {
             preview_request: None,
             preview_result: None,
             media_request: None,
+            effects: Default::default(),
             backend,
             store,
         };
@@ -278,8 +280,12 @@ impl ViewerService {
             self.volume_before_mute = Some(self.volume);
         }
         self.volume = next;
-        self.backend.set_media_volume(next);
+        self.effects
+            .push(crate::application::effect::Effect::Media(
+                crate::application::effect::MediaEffect::SetVolume(next),
+            ));
         self.media.volume = next;
+        self.flush_effects();
         self.save();
     }
     pub fn media_path(&self) -> Option<&PathBuf> {
@@ -343,11 +349,13 @@ impl ViewerService {
             return;
         };
         if self.tab.browser.pending.insert(folder.clone()) {
-            self.backend.set_scope(origin);
-            self.backend
-                .scan_cover(self.tab.browser.epoch.get(), folder);
-            self.backend
-                .set_scope(self.tab.root.clone().unwrap_or_default());
+            self.effects
+                .push(crate::application::effect::Effect::ScanCover {
+                    epoch: self.tab.browser.epoch,
+                    scope: origin,
+                    path: folder,
+                });
+            self.flush_effects();
         }
     }
     fn refresh_folder(&mut self) {
@@ -360,6 +368,74 @@ impl ViewerService {
         }
     }
     /// `current` is the display unit or visible thumbnails; other missing images are prefetch.
+    pub(super) fn flush_effects(&mut self) {
+        let effects = std::mem::take(&mut self.effects).into_vec();
+        let active_scope = self.tab.root.clone().unwrap_or_default();
+        for effect in effects {
+            match effect {
+                crate::application::effect::Effect::Visit { id, destination } => {
+                    self.backend.visit(id.get(), destination);
+                }
+                crate::application::effect::Effect::Activate { generation, scope } => {
+                    self.backend.set_generation(generation);
+                    self.backend.replace_images(Vec::new(), Vec::new());
+                    self.backend.stop_media();
+                    self.backend.set_scope(scope);
+                }
+                crate::application::effect::Effect::ScanFolder { epoch, scope, path } => {
+                    self.backend.set_scope(scope);
+                    self.backend.scan_folder(epoch.get(), path);
+                }
+                crate::application::effect::Effect::ScanCover { epoch, scope, path } => {
+                    self.backend.set_scope(scope);
+                    self.backend.scan_cover(epoch.get(), path);
+                    self.backend.set_scope(active_scope.clone());
+                }
+                crate::application::effect::Effect::ScanTree { epoch, scope, path } => {
+                    self.backend.set_scope(scope);
+                    self.backend.scan_tree(epoch.get(), path);
+                    self.backend.set_scope(active_scope.clone());
+                }
+                crate::application::effect::Effect::ReadMetadata { generation, images } => {
+                    self.backend.read_metadata(generation, images);
+                }
+                crate::application::effect::Effect::ReadFrames {
+                    generation,
+                    scope,
+                    path,
+                } => {
+                    self.backend.set_scope(scope);
+                    self.backend.read_frames(generation, path);
+                }
+                crate::application::effect::Effect::ReplaceImages { display, prefetch } => {
+                    self.backend.replace_images(display, prefetch);
+                }
+                crate::application::effect::Effect::TabPreview(request) => {
+                    self.backend.request_tab_preview(request);
+                }
+                crate::application::effect::Effect::Media(media) => match media {
+                    crate::application::effect::MediaEffect::Open { generation, path } => {
+                        self.backend.open_media(generation, path);
+                    }
+                    crate::application::effect::MediaEffect::Play => self.backend.play_media(),
+                    crate::application::effect::MediaEffect::Pause => self.backend.pause_media(),
+                    crate::application::effect::MediaEffect::Seek(s) => self.backend.seek_media(s),
+                    crate::application::effect::MediaEffect::Stop => self.backend.stop_media(),
+                    crate::application::effect::MediaEffect::SetVolume(v) => {
+                        self.backend.set_media_volume(v);
+                    }
+                },
+                crate::application::effect::Effect::OpenInExplorer { scope, path } => {
+                    self.backend.set_scope(scope);
+                    self.backend.open_in_explorer(path);
+                }
+                crate::application::effect::Effect::PickFolder => self.backend.pick_folder(),
+                crate::application::effect::Effect::Save(settings) => {
+                    let _ = self.store.save(&settings);
+                }
+            }
+        }
+    }
     pub fn request_images(
         &mut self,
         wanted: &[ImageRequest],
@@ -379,7 +455,9 @@ impl ViewerService {
             return;
         }
         self.posted = Some((display.clone(), prefetch.clone()));
-        self.backend.replace_images(display, prefetch);
+        self.effects
+            .push(crate::application::effect::Effect::ReplaceImages { display, prefetch });
+        self.flush_effects();
     }
     pub fn save(&mut self) {
         if self.restoring.is_some() {
@@ -639,7 +717,11 @@ impl ViewerService {
                 }
             }
             ViewerCommand::OpenInExplorer(path) if !self.picking && self.can_explore(&path) => {
-                self.backend.open_in_explorer(path);
+                self.effects
+            .push(crate::application::effect::Effect::OpenInExplorer {
+                scope: self.tab.root.clone().unwrap_or_default(),
+                path,
+            });
             }
             ViewerCommand::AddFavorite(path)
                 if !self.picking && self.root().is_some_and(|root| contains(root, &path)) =>
@@ -697,7 +779,8 @@ impl ViewerService {
             ViewerCommand::CloseTab(i) if !self.picking => self.close_tab(i),
             ViewerCommand::PickFolder if !self.picking => {
                 self.picking = true;
-                self.backend.pick_folder();
+                self.effects
+                    .push(crate::application::effect::Effect::PickFolder);
             }
             ViewerCommand::PickFolder => {}
             ViewerCommand::BackgroundFolder(path) if !self.picking => self.queue_folder(path),
@@ -754,16 +837,25 @@ impl ViewerService {
                     return;
                 }
                 if self.media.playing {
-                    self.backend.pause_media();
+                    self.effects
+                        .push(crate::application::effect::Effect::Media(
+                            crate::application::effect::MediaEffect::Pause,
+                        ));
                     self.media.playing = false;
                 } else {
-                    self.backend.play_media();
+                    self.effects
+                        .push(crate::application::effect::Effect::Media(
+                            crate::application::effect::MediaEffect::Play,
+                        ));
                     self.media.playing = true;
                 }
             }
             ViewerCommand::SeekMedia(ratio) if self.viewing_media() => {
                 let seconds = ratio.clamp(0., 1.) * self.media.duration.max(0.);
-                self.backend.seek_media(seconds);
+                self.effects
+                    .push(crate::application::effect::Effect::Media(
+                        crate::application::effect::MediaEffect::Seek(seconds),
+                    ));
                 self.media.position = seconds;
             }
             ViewerCommand::SetVolume(next) if self.viewing_media() => {
@@ -792,6 +884,7 @@ impl ViewerService {
             }
             _ => {}
         }
+        self.flush_effects();
     }
     pub fn poll(&mut self) -> Vec<ImageResult> {
         let mut images = Vec::new();
@@ -817,6 +910,7 @@ impl ViewerService {
         }
         self.settle();
         self.sync_media();
+        self.flush_effects();
         images
     }
     fn sync_media(&mut self) {
@@ -836,7 +930,10 @@ impl ViewerService {
         self.media = snapshot;
         if self.media.ready && self.autoplay {
             self.autoplay = false;
-            self.backend.play_media();
+            self.effects
+                .push(crate::application::effect::Effect::Media(
+                    crate::application::effect::MediaEffect::Play,
+                ));
             self.media.playing = true;
         }
         self.media.volume = self.volume;

@@ -18,7 +18,12 @@ impl ViewerService {
         self.visit_id = self.visit_id.next();
         self.tab.nav.pending = Some(destination.clone());
         self.tab.nav.step = step;
-        self.backend.visit(self.visit_id.get(), destination);
+        self.effects
+            .push(crate::application::effect::Effect::Visit {
+                id: self.visit_id,
+                destination,
+            });
+        self.flush_effects();
     }
     pub(super) fn go_to(&mut self, path: PathBuf, step: Option<Step>) {
         let Some(root) = self.tab.root.clone() else {
@@ -319,7 +324,14 @@ impl ViewerService {
         {
             let generation = self.loading.generation();
             if self.media_request.as_ref() != Some(&(generation.get(), path.clone())) {
-                self.backend.open_media(generation, path.clone());
+                self.effects
+                    .push(crate::application::effect::Effect::Media(
+                        crate::application::effect::MediaEffect::Open {
+                            generation,
+                            path: path.clone(),
+                        },
+                    ));
+                self.flush_effects();
                 self.media_request = Some((generation.get(), path));
             }
         }
@@ -332,7 +344,13 @@ impl ViewerService {
         {
             let path = path.clone();
             self.state_mut().metadata_pending = true;
-            self.backend.read_frames(self.loading.generation(), path);
+            self.effects
+                .push(crate::application::effect::Effect::ReadFrames {
+                    generation: self.loading.generation(),
+                    scope: self.tab.root.clone().unwrap_or_default(),
+                    path,
+                });
+            self.flush_effects();
         } else if matches!(
             self.tab.content,
             super::tab_content::TabContent::Document { .. }

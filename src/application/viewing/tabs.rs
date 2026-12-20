@@ -365,7 +365,12 @@ impl ViewerService {
                 foreground,
                 own_root,
             });
-        self.backend.visit(id, destination);
+        self.effects
+            .push(crate::application::effect::Effect::Visit {
+                id: crate::application::ids::VisitId::new(id),
+                destination,
+            });
+        self.flush_effects();
     }
     pub(super) fn background_visit(&mut self, id: u64, result: Result<Visit, String>) {
         let Some(entry) = self.background_tabs.queue.iter_mut().find(|e| e.id == id) else {
