@@ -20,11 +20,39 @@ fn nav_toggle_command(group: NavGroup, path: PathBuf) -> ViewerCommand {
     ViewerCommand::ToggleBranch { group, path }
 }
 
-fn path_id(path: &Path) -> u64 {
+pub(super) fn nav_id(kind: &'static str, group: NavGroup, origin: &Path, path: &Path) -> u64 {
     use std::hash::{Hash, Hasher};
     let mut hasher = std::collections::hash_map::DefaultHasher::new();
+    kind.hash(&mut hasher);
+    std::mem::discriminant(&group).hash(&mut hasher);
+    origin.hash(&mut hasher);
     path.hash(&mut hasher);
     hasher.finish()
+}
+
+pub(super) fn nav_bg(group: NavGroup, selected: bool) -> u32 {
+    if selected {
+        theme::BG_NAV_ACTIVE
+    } else if group == NavGroup::Favorites {
+        theme::BG_NAV_FAVORITES
+    } else {
+        theme::BG_NAV_OPENED
+    }
+}
+
+pub(super) fn is_nav_selected(
+    active: Option<&(NavGroup, PathBuf, PathBuf)>,
+    group: NavGroup,
+    origin: &Path,
+    path: &Path,
+) -> bool {
+    matches!(
+        active,
+        Some((active_group, active_origin, active_folder))
+            if *active_group == group
+                && active_origin.as_path() == origin
+                && active_folder.as_path() == path
+    )
 }
 
 pub(super) fn glyph(icon: &'static str, size: f32) -> Div {
@@ -35,6 +63,21 @@ pub(super) fn glyph(icon: &'static str, size: f32) -> Div {
 }
 
 impl Viewer {
+    pub(super) fn active_nav_target(&self) -> Option<(NavGroup, PathBuf, PathBuf)> {
+        if self.service.favorites_list() {
+            return None;
+        }
+        let root = self.service.root()?;
+        let folder = self.service.folder()?;
+        let group = if self.service.favorites().any(|p| p == root) {
+            NavGroup::Favorites
+        } else if self.service.opened().any(|p| p == root) {
+            NavGroup::Opened
+        } else {
+            return None;
+        };
+        Some((group, root.clone(), folder.clone()))
+    }
     pub(super) fn group_heading(&self, group: NavGroup, cx: &mut Context<Self>) -> AnyElement {
         let open = self.service.group_open(group);
         let selected = group == NavGroup::Favorites && self.service.favorites_list();
@@ -68,8 +111,12 @@ impl Viewer {
                         NavGroup::Opened => "toggle-opened",
                     })
                     .w(px(23.))
+                    .h_full()
                     .flex()
+                    .items_center()
                     .justify_center()
+                    .rounded(px(4.))
+                    .hover(|s| s.bg(rgb(0x3a3a3d)).text_color(rgb(theme::TEXT_PRIMARY)))
                     .cursor_pointer()
                     .child(if open { "▾" } else { "▸" })
                     .on_click(cx.listener(move |v, _, _, cx| {
@@ -84,7 +131,10 @@ impl Viewer {
                         NavGroup::Opened => "opened-heading",
                     })
                     .flex_1()
-                    .cursor_pointer()
+                    .h_full()
+                    .flex()
+                    .items_center()
+                    .when(group == NavGroup::Favorites, |d| d.cursor_pointer())
                     .child(label)
                     .on_click(cx.listener(move |v, _, _, cx| {
                         if group == NavGroup::Favorites {
@@ -112,7 +162,7 @@ impl Viewer {
         }
         header.into_any_element()
     }
-    fn entry_label(&self, peers: &[PathBuf], path: &Path, hovered: bool) -> String {
+    fn entry_label(&self, peers: &[PathBuf], path: &Path) -> String {
         let name = path
             .file_name()
             .unwrap_or(path.as_os_str())
@@ -123,9 +173,7 @@ impl Viewer {
             .filter(|peer| peer.file_name() == path.file_name())
             .count()
             > 1;
-        if duplicate && hovered {
-            dunce::simplified(path).to_string_lossy().into_owned()
-        } else if duplicate {
+        if duplicate {
             path.parent()
                 .and_then(|parent| parent.file_name())
                 .map(|parent| format!("{name} — {}", parent.to_string_lossy()))
@@ -141,8 +189,7 @@ impl Viewer {
         cx: &mut Context<Self>,
     ) -> AnyElement {
         let peers: Vec<_> = self.service.favorites().cloned().collect();
-        let hovered = self.hover_favorite.as_ref() == Some(&path);
-        let label = self.entry_label(&peers, &path, hovered);
+        let label = self.entry_label(&peers, &path);
         self.nav_row(
             ("favorite", i),
             path,
@@ -159,8 +206,7 @@ impl Viewer {
     }
     pub(super) fn opened_row(&self, i: usize, path: PathBuf, cx: &mut Context<Self>) -> AnyElement {
         let peers: Vec<_> = self.service.opened().cloned().collect();
-        let hovered = self.hover_favorite.as_ref() == Some(&path);
-        let label = self.entry_label(&peers, &path, hovered);
+        let label = self.entry_label(&peers, &path);
         self.nav_row(
             ("opened", i),
             path,
@@ -183,40 +229,34 @@ impl Viewer {
         spec: NavSpec,
         cx: &mut Context<Self>,
     ) -> AnyElement {
-        let selected = self.service.folder() == Some(&path)
-            || (spec.group == NavGroup::Favorites
-                && self.service.root() == Some(&path)
-                && !self.service.favorites_list());
+        let active = self.active_nav_target();
+        let selected = is_nav_selected(active.as_ref(), spec.group, &path, &path);
         let open = self.service.is_expanded(spec.group, &path, &path);
         let known_empty =
             self.service.tree_known(&path) && self.service.tree_folders(&path).is_empty();
         let pending = self.service.tree_pending(&path);
         let toggle = path.clone();
         let group = spec.group;
+        let full_path = dunce::simplified(&path).to_string_lossy().into_owned();
         let mut row = div()
             .id(id)
             .flex_none()
             .h(px(28.))
-            .mx(px(6.))
+            .w_full()
             .flex()
             .items_center()
             .px_2()
             .gap_1()
-            .rounded(px(theme::RADIUS_UI))
-            .bg(rgb(if selected {
-                theme::BG_ACTIVE
-            } else {
-                theme::BG_SIDEBAR
-            }))
+            .bg(rgb(nav_bg(spec.group, selected)))
             .hover(|s| {
                 if selected {
                     s
                 } else {
-                    s.bg(rgb(theme::BG_HOVER))
+                    s.bg(rgb(theme::BG_NAV_HOVER))
                 }
             })
             .on_hover(cx.listener({
-                let target = path.clone();
+                let target = (spec.group, path.clone());
                 move |v, over: &bool, _, cx| {
                     if *over {
                         v.hover_favorite = Some(target.clone());
@@ -226,6 +266,10 @@ impl Viewer {
                     cx.notify();
                 }
             }))
+            .tooltip(move |_, cx| {
+                let text = full_path.clone();
+                cx.new(|_| FullPathTip(text)).into()
+            })
             .on_mouse_down(
                 MouseButton::Right,
                 cx.listener({
@@ -262,11 +306,15 @@ impl Viewer {
         } else {
             row = row.child(
                 div()
-                    .id(("nav-toggle", path_id(&path)))
+                    .id(("nav-toggle", nav_id("nav-toggle", group, &path, &path)))
                     .w(px(23.))
+                    .h_full()
                     .flex()
+                    .items_center()
                     .justify_center()
+                    .rounded(px(4.))
                     .text_color(rgb(0x999999))
+                    .hover(|s| s.bg(rgb(0x3a3a3d)).text_color(rgb(theme::TEXT_PRIMARY)))
                     .cursor_pointer()
                     .child(if open { "▾" } else { "▸" })
                     .on_click(cx.listener(move |v, _, _, cx| {
@@ -285,8 +333,11 @@ impl Viewer {
         }))
         .child(
             div()
-                .id(("nav-name", path_id(&path)))
+                .id(("nav-name", nav_id("nav-name", group, &path, &path)))
                 .flex_1()
+                .h_full()
+                .flex()
+                .items_center()
                 .min_w_0()
                 .truncate()
                 .cursor_pointer()
@@ -296,6 +347,23 @@ impl Viewer {
                 })),
         )
         .into_any_element()
+    }
+}
+
+struct FullPathTip(String);
+
+impl Render for FullPathTip {
+    fn render(&mut self, _: &mut Window, _: &mut Context<Self>) -> impl IntoElement {
+        div()
+            .px_2()
+            .py_1()
+            .rounded(px(4.))
+            .bg(rgb(0x232326))
+            .border_1()
+            .border_color(rgb(0x3f3f46))
+            .text_size(px(12.))
+            .text_color(rgb(theme::TEXT_PRIMARY))
+            .child(self.0.clone())
     }
 }
 pub(super) fn media_icon() -> Div {
@@ -421,5 +489,45 @@ mod tests {
                 path
             }
         );
+    }
+
+    #[test]
+    fn nav_id_distinguishes_group_and_origin() {
+        let path = PathBuf::from("shared/sub");
+        let origin_a = PathBuf::from("origin-a");
+        let origin_b = PathBuf::from("origin-b");
+        assert_ne!(
+            super::nav_id("toggle", NavGroup::Favorites, &origin_a, &path),
+            super::nav_id("toggle", NavGroup::Opened, &origin_a, &path)
+        );
+        assert_ne!(
+            super::nav_id("folder", NavGroup::Opened, &origin_a, &path),
+            super::nav_id("folder", NavGroup::Opened, &origin_b, &path)
+        );
+    }
+
+    #[test]
+    fn is_nav_selected_matches_only_one_group_and_origin() {
+        let origin = PathBuf::from("root");
+        let sub = PathBuf::from("root/sub");
+        let active = (NavGroup::Favorites, origin.clone(), sub.clone());
+        assert!(super::is_nav_selected(
+            Some(&active),
+            NavGroup::Favorites,
+            &origin,
+            &sub
+        ));
+        assert!(!super::is_nav_selected(
+            Some(&active),
+            NavGroup::Favorites,
+            &origin,
+            &origin
+        ));
+        assert!(!super::is_nav_selected(
+            Some(&active),
+            NavGroup::Opened,
+            &origin,
+            &sub
+        ));
     }
 }

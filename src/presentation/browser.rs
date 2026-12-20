@@ -2,11 +2,14 @@ use super::*;
 use crate::application::viewing::NavGroup;
 use std::path::PathBuf;
 
-fn path_id(path: &std::path::Path) -> u64 {
-    use std::hash::{Hash, Hasher};
-    let mut hasher = std::collections::hash_map::DefaultHasher::new();
-    path.hash(&mut hasher);
-    hasher.finish()
+fn reveal_nav_offset(offset: f32, y: f32, row_height: f32, nav_height: f32) -> f32 {
+    if y < offset {
+        y
+    } else if y + row_height > offset + nav_height {
+        y + row_height - nav_height
+    } else {
+        offset
+    }
 }
 
 const NAV_HEADING: f32 = 36.;
@@ -203,7 +206,8 @@ impl Viewer {
         cx: &mut Context<Self>,
     ) -> AnyElement {
         let open = self.service.is_expanded(group, &origin, &path);
-        let active = self.service.folder() == Some(&path);
+        let active_target = self.active_nav_target();
+        let active = sidebar::is_nav_selected(active_target.as_ref(), group, &origin, &path);
         let pending = self.service.tree_pending(&path);
         let known_empty =
             self.service.tree_known(&path) && self.service.tree_folders(&path).is_empty();
@@ -215,13 +219,24 @@ impl Viewer {
         let toggle = path.clone();
         let select = path.clone();
         let mut row = div()
+            .id((
+                "tree-row",
+                sidebar::nav_id("tree-row", group, &origin, &path),
+            ))
             .flex()
             .relative()
             .flex_none()
             .h(px(28.))
             .w_full()
             .pl(px(depth as f32 * 14.))
-            .bg(rgb(if active { 0x36312d } else { 0x171717 }))
+            .bg(rgb(sidebar::nav_bg(group, active)))
+            .hover(|s| {
+                if active {
+                    s
+                } else {
+                    s.bg(rgb(theme::BG_NAV_HOVER))
+                }
+            })
             .text_color(rgb(if active { 0xffffff } else { 0xcacaca }))
             .on_mouse_down(
                 MouseButton::Right,
@@ -260,11 +275,15 @@ impl Viewer {
         } else {
             row = row.child(
                 div()
-                    .id(("toggle", path_id(&path)))
+                    .id(("toggle", sidebar::nav_id("toggle", group, &origin, &path)))
                     .w(px(23.))
+                    .h_full()
                     .flex()
+                    .items_center()
                     .justify_center()
+                    .rounded(px(4.))
                     .text_color(rgb(0x999999))
+                    .hover(|s| s.bg(rgb(0x3a3a3d)).text_color(rgb(theme::TEXT_PRIMARY)))
                     .cursor_pointer()
                     .child(if open { "▾" } else { "▸" })
                     .on_click(cx.listener(move |v, _, _, cx| {
@@ -275,7 +294,7 @@ impl Viewer {
         }
         row.child(
             div()
-                .id(("folder", path_id(&path)))
+                .id(("folder", sidebar::nav_id("folder", group, &origin, &path)))
                 .on_mouse_down(
                     MouseButton::Middle,
                     cx.listener({
@@ -289,7 +308,6 @@ impl Viewer {
                 .flex_1()
                 .truncate()
                 .cursor_pointer()
-                .hover(|d| d.bg(rgb(0x2c2c2c)))
                 .child(sidebar::folder_icon(false, active).mr_2())
                 .flex()
                 .items_center()
@@ -327,17 +345,35 @@ impl Viewer {
             let nav_height = (h - title_bar::HEIGHT).max(0.);
             let heights: Vec<_> = nav.iter().map(NavRow::height).collect();
             if self.browser.reveal_tree {
-                if let Some(folder) = self.service.folder() {
+                if let Some((active_group, active_origin, active_folder)) = self.active_nav_target()
+                {
                     let mut y = 0.;
                     for row in &nav {
                         let hit = match row {
-                            NavRow::Root { path, .. } | NavRow::Folder { path, .. } => {
-                                path == folder
+                            NavRow::Root { group, path, .. } => {
+                                *group == active_group
+                                    && *path == active_origin
+                                    && *path == active_folder
+                            }
+                            NavRow::Folder {
+                                group,
+                                origin,
+                                path,
+                                ..
+                            } => {
+                                *group == active_group
+                                    && *origin == active_origin
+                                    && *path == active_folder
                             }
                             _ => false,
                         };
                         if hit {
-                            self.browser.tree_offset = y;
+                            self.browser.tree_offset = reveal_nav_offset(
+                                self.browser.tree_offset,
+                                y,
+                                row.height(),
+                                nav_height,
+                            );
                             break;
                         }
                         y += row.height();
@@ -774,5 +810,11 @@ mod tests {
                 path
             }
         );
+    }
+    #[test]
+    fn reveal_nav_offset_scrolls_minimally() {
+        assert_eq!(super::reveal_nav_offset(40., 60., 28., 100.), 40.);
+        assert_eq!(super::reveal_nav_offset(40., 12., 28., 100.), 12.);
+        assert_eq!(super::reveal_nav_offset(40., 120., 28., 100.), 48.);
     }
 }

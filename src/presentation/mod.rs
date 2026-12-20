@@ -32,7 +32,7 @@ pub(crate) struct Viewer {
     hover_tab: Option<usize>,
     tab_preview: title_bar::TabPreview,
     tab_tip_at: Option<Instant>,
-    hover_favorite: Option<std::path::PathBuf>,
+    hover_favorite: Option<(crate::application::viewing::NavGroup, std::path::PathBuf)>,
     hover_nav: Option<usize>,
     image_clicks: window::ImageClicks,
     submenu_open: bool,
