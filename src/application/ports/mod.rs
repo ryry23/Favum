@@ -100,6 +100,11 @@ pub(crate) enum BackgroundEvent {
     Image(ImageResult),
 }
 /// Asynchronous IO boundary. Implementations schedule work and publish completions.
+#[allow(dead_code)]
+pub(crate) trait EffectRunner {
+    fn run(&mut self, effects: Vec<crate::application::effect::Effect>);
+    fn poll(&mut self) -> Vec<BackgroundEvent>;
+}
 pub(crate) trait BackgroundPort {
     fn request_tab_preview(&mut self, request: Option<TabPreviewRequest>);
     fn visit(&mut self, id: u64, destination: Destination);

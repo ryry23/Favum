@@ -6,4 +6,5 @@ pub(crate) mod loading;
 pub(crate) mod navigation;
 pub(crate) mod ports;
 pub(crate) mod settings;
+pub(crate) mod view_model;
 pub(crate) mod viewing;
