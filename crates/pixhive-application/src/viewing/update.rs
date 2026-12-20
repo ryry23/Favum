@@ -16,7 +16,8 @@ impl ViewerService {
             .contents(&folder)
             .is_some_and(|contents| !contents.images.is_empty())
             || self.tab.browser.covers.contains_key(&folder)
-            || !self.tab.browser.pending.is_empty()
+            || self.tab.browser.pending.contains(&folder)
+            || self.tab.browser.pending.len() >= 4
             || !self.tree.pending.is_empty()
         {
             return;

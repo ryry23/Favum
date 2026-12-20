@@ -21,6 +21,9 @@ pub(super) fn supported(path: &Path) -> bool {
         ],
     )
 }
+pub(super) fn cover_supported(path: &Path) -> bool {
+    supported(path) && !raw_preview::is_raw(path)
+}
 fn extension_is(path: &Path, candidates: &[&str]) -> bool {
     path.extension()
         .and_then(|ext| ext.to_str())

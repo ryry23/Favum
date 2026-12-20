@@ -88,7 +88,6 @@ impl BrowserState {
     pub fn reset(&mut self) {
         self.epoch = self.epoch.next();
         self.contents.clear();
-        self.covers.clear();
         self.branches.clear();
         self.pending.clear();
     }

@@ -654,11 +654,7 @@ impl Viewer {
                     if cover.is_none() {
                         self.service.request_cover(folder);
                     }
-                    let mut body = tile
-                        .flex()
-                        .flex_col()
-                        .overflow_hidden()
-                        .child(div().w_full().flex_1().relative());
+                    let mut preview = div().relative().flex_1().w_full();
                     if let Some(request) = &cover
                         && let Some(image) = self.image_cache.read(cx).get(request)
                     {
@@ -668,78 +664,32 @@ impl Viewer {
                             cover_edge,
                             &[self.image_cache.read(cx).ratio(request).unwrap_or(1.)],
                         )[0];
-                        body = div()
-                            .id(("thumbnail", i))
-                            .on_mouse_down(
-                                MouseButton::Middle,
-                                cx.listener(move |v, _, _, cx| {
-                                    cx.stop_propagation();
-                                    v.command(ViewerCommand::BackgroundItem(i), cx);
-                                }),
-                            )
-                            .on_mouse_down(
-                                MouseButton::Right,
-                                cx.listener(move |v, event: &MouseDownEvent, _, cx| {
-                                    cx.stop_propagation();
-                                    v.open_list_menu(i, event.position, cx);
-                                }),
-                            )
-                            .absolute()
-                            .left(px(gutter + (i % columns) as f32 * pitch + inset))
-                            .top(px(
-                                (i / columns) as f32 * pitch + inset - self.browser.read(cx).offset
-                            ))
-                            .size(px(drawn))
-                            .border_1()
-                            .rounded_sm()
-                            .bg(rgb(0x171717))
-                            .border_color(rgb(if selected == Some(i) {
-                                0xc9b8a8
-                            } else {
-                                0x242424
-                            }))
-                            .hover(|d| d.border_color(rgb(0x949494)))
-                            .cursor_pointer()
-                            .on_click(cx.listener(move |v, e: &ClickEvent, _, cx| {
-                                cx.stop_propagation();
-                                if e.click_count() == 1 {
-                                    v.command(ViewerCommand::OpenItem(i), cx);
-                                }
-                            }))
-                            .flex()
-                            .flex_col()
-                            .overflow_hidden()
-                            .child(
-                                div().relative().flex_1().w_full().child(
-                                    img(image)
-                                        .absolute()
-                                        .left(px(rect[0]))
-                                        .top(px(rect[1]))
-                                        .w(px(rect[2]))
-                                        .h(px(rect[3]))
-                                        .object_fit(ObjectFit::Contain),
-                                ),
-                            )
-                            .child(
-                                div()
-                                    .h(px(28.))
-                                    .w_full()
-                                    .flex()
-                                    .items_center()
-                                    .gap_1()
-                                    .px_1()
-                                    .child(sidebar::folder_icon(false, false))
-                                    .child(div().flex_1().truncate().child(label)),
-                            );
-                    } else {
-                        body = body
-                            .items_center()
-                            .justify_center()
-                            .gap_3()
-                            .px_2()
-                            .child(sidebar::folder_icon(true, false))
-                            .child(div().w_full().text_center().truncate().child(label));
+                        preview = preview.child(
+                            img(image)
+                                .absolute()
+                                .left(px(rect[0]))
+                                .top(px(rect[1]))
+                                .w(px(rect[2]))
+                                .h(px(rect[3]))
+                                .object_fit(ObjectFit::Contain),
+                        );
                     }
+                    let body = tile
+                        .flex()
+                        .flex_col()
+                        .overflow_hidden()
+                        .child(preview)
+                        .child(
+                            div()
+                                .h(px(28.))
+                                .w_full()
+                                .flex()
+                                .items_center()
+                                .gap_1()
+                                .px_1()
+                                .child(sidebar::folder_icon(false, false))
+                                .child(div().flex_1().truncate().child(label)),
+                        );
                     if let Some(request) =
                         cover.filter(|request| !self.image_cache.read(cx).failed(request))
                     {

@@ -158,7 +158,7 @@ pub(super) fn first_direct_image(root: &Path, path: &Path) -> Option<PathBuf> {
     let mut best: Option<(PathBuf, NameOrder)> = None;
     for entry in entries.flatten() {
         let path = entry.path();
-        if !super::imaging::supported(&path) {
+        if !super::imaging::cover_supported(&path) {
             continue;
         }
         let Ok(kind) = entry.metadata() else {
@@ -186,7 +186,7 @@ pub(super) fn first_image_or_child(root: &Path, path: &Path) -> CoverScan {
     let mut first_child: Option<(PathBuf, NameOrder)> = None;
     for entry in entries.flatten() {
         let entry_path = entry.path();
-        if super::imaging::supported(&entry_path) {
+        if super::imaging::cover_supported(&entry_path) {
             let Ok(kind) = entry.metadata() else {
                 continue;
             };

@@ -453,7 +453,7 @@ mod tests {
     }
 
     #[test]
-    fn cover_scan_waits_until_the_current_scan_finishes() {
+    fn cover_scan_runs_up_to_four_in_flight_without_duplicates() {
         let (mut s, io, _) = setup();
         s.execute(ViewerCommand::OpenRoot("r".into()));
         s.poll();
@@ -461,10 +461,15 @@ mod tests {
         s.poll();
         let scans = io.borrow().scans.len();
         s.request_cover("r/a".into());
+        s.request_cover("r/a".into());
         s.request_cover("r/b".into());
+        s.request_cover("r/c".into());
+        s.request_cover("r/d".into());
+        s.request_cover("r/e".into());
         assert_eq!(io.borrow().scans.len(), scans);
-        assert_eq!(io.borrow().cover_scans.len(), 1);
+        assert_eq!(io.borrow().cover_scans.len(), 4);
         assert_eq!(io.borrow().cover_scans[0].1, PathBuf::from("r/a"));
+        assert_eq!(io.borrow().cover_scans[1].1, PathBuf::from("r/b"));
         let epoch = io.borrow().cover_scans[0].0;
         io.borrow_mut().events.push(BackgroundEvent::Cover {
             epoch,
@@ -478,9 +483,9 @@ mod tests {
             Some(PathBuf::from("r/a/2.png"))
         );
         s.request_cover("r/a".into());
-        s.request_cover("r/b".into());
-        assert_eq!(io.borrow().cover_scans.len(), 2);
-        assert_eq!(io.borrow().cover_scans[1].1, PathBuf::from("r/b"));
+        s.request_cover("r/e".into());
+        assert_eq!(io.borrow().cover_scans.len(), 5);
+        assert_eq!(io.borrow().cover_scans[4].1, PathBuf::from("r/e"));
         let epoch = io.borrow().cover_scans[1].0;
         io.borrow_mut().events.push(BackgroundEvent::Cover {
             epoch,
