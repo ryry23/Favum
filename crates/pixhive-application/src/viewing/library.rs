@@ -96,29 +96,45 @@ impl ViewerService {
         }
     }
     pub(super) fn open_favorites_index(&mut self) {
-        self.open_root_index(super::tab_content::TabContent::Favorites);
-    }
-    pub(super) fn open_opened_index(&mut self) {
-        self.open_root_index(super::tab_content::TabContent::Opened);
-    }
-    fn open_root_index(&mut self, content: super::tab_content::TabContent) {
         if self.picking {
             return;
         }
         if self.tab_count() == 0 {
             self.tab = TabState {
-                content,
+                content: super::tab_content::TabContent::Favorites,
                 ..Default::default()
             };
             self.activate();
             self.save();
             return;
         }
-        if std::mem::discriminant(&self.tab.content) == std::mem::discriminant(&content) {
+        if self.tab.content.is_favorites() {
             return;
         }
         self.suspend();
-        self.tab.content = content;
+        self.tab.content = super::tab_content::TabContent::Favorites;
+        self.tab.browser.selection = None;
+        self.activate();
+        self.save();
+    }
+    pub(super) fn open_opened_index(&mut self) {
+        if self.picking {
+            return;
+        }
+        if self.tab_count() == 0 {
+            self.tab = TabState {
+                content: super::tab_content::TabContent::Opened,
+                ..Default::default()
+            };
+            self.activate();
+            self.save();
+            return;
+        }
+        if self.tab.content.is_opened() {
+            return;
+        }
+        self.suspend();
+        self.tab.content = super::tab_content::TabContent::Opened;
         self.tab.browser.selection = None;
         self.activate();
         self.save();

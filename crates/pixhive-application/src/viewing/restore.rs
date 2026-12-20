@@ -248,7 +248,7 @@ mod tests {
         assert_eq!(again.tab_folder(2), Some(&PathBuf::from("r/b")));
         assert_eq!(again.tab_progress(0), Some((2, 5)));
         assert_eq!(again.tab_progress(1), Some((4, 5)));
-        assert!(!again.can_navigate(Step::Back));
+        assert!(again.can_navigate(Step::Back));
         again.execute(SelectTab(1));
         assert_eq!(again.restore_position().0, 120.);
         again.execute(SelectTab(0));

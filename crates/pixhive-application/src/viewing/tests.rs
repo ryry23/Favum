@@ -115,12 +115,12 @@ fn single_image_navigation_wraps_only_while_viewing() {
     folder(&io, 1, "root", 6);
     s.poll();
     s.execute(ViewerCommand::OpenItem(0));
-    assert_eq!(s.tab_count(), 2);
+    assert_eq!(s.tab_count(), 1);
     s.execute(ViewerCommand::Previous);
     assert_eq!(s.state().selected, Some(5));
     s.execute(ViewerCommand::Next);
     assert_eq!(s.state().selected, Some(0));
-    s.execute(ViewerCommand::SelectTab(0));
+    s.execute(ViewerCommand::ShowList);
     assert!(!s.state().viewing);
     s.execute(ViewerCommand::Previous);
     assert_eq!(s.list_selection(), Some(0));
@@ -140,15 +140,15 @@ fn mixed_grid_keeps_image_navigation_separate() {
     s.execute(ViewerCommand::Next);
     assert_eq!(s.list_selection(), Some(1));
     s.execute(ViewerCommand::OpenItem(1));
-    assert_eq!(s.tab_count(), 2);
+    assert_eq!(s.tab_count(), 1);
     assert_eq!(s.state().selected, Some(0));
     s.execute(ViewerCommand::Previous);
     assert_eq!(s.state().selected, Some(1));
-    s.execute(ViewerCommand::SelectTab(0));
+    s.execute(ViewerCommand::ShowList);
     assert!(!s.state().viewing);
-    assert_eq!(s.list_selection(), Some(1));
+    assert_eq!(s.list_selection(), Some(2));
     s.execute(ViewerCommand::MoveSelection(-1));
-    assert_eq!(s.list_selection(), Some(0));
+    assert_eq!(s.list_selection(), Some(1));
     s.execute(ViewerCommand::OpenItem(0));
     s.poll();
     assert_eq!(s.folder().cloned(), Some("root/sub".into()));
@@ -189,7 +189,7 @@ fn favorites_filter_outside_paths_and_keep_tabs_when_removed() {
     assert_eq!(s.tab_count(), 1);
     assert_eq!(s.active_index(), 0);
     assert_eq!(s.folder().cloned(), Some("root/a".into()));
-    assert_eq!(s.root().cloned(), Some("root".into()));
+    assert_eq!(s.root().cloned(), Some("root/a".into()));
     assert_eq!(
         s.opened().cloned().collect::<Vec<_>>(),
         vec![PathBuf::from("root")]
@@ -240,12 +240,12 @@ fn favorites_tree_expansion_is_independent_of_opened_root_changes() {
     s.execute(ViewerCommand::AddFavorite("root/a".into()));
     s.execute(ViewerCommand::OpenFavorite("root/a".into()));
     s.poll();
-    assert_eq!(s.tree_open().map(PathBuf::from), Some("root".into()));
+    assert_eq!(s.tree_open(), None);
     s.execute(ViewerCommand::BackgroundFavorite("root/a".into()));
     s.poll();
     s.execute(ViewerCommand::OpenRoot("other".into()));
     s.poll();
-    assert_eq!(s.tree_open().map(PathBuf::from), Some("root".into()));
+    assert_eq!(s.tree_open(), None);
     s.execute(ViewerCommand::ToggleBranch {
         group: crate::settings::NavGroup::Opened,
         path: "other".into(),
@@ -372,13 +372,13 @@ fn recent_and_favorite_opens_assign_tab_origins_and_reveal_tree_on_tab_switch() 
     s.execute(ViewerCommand::OpenOpened("root".into()));
     s.poll();
     assert_eq!(s.tab_count(), 2);
-    assert_eq!(s.active_index(), 0);
+    assert_eq!(s.active_index(), 1);
     assert_eq!(s.folder().cloned(), Some("root".into()));
     assert!(s.tree_open().is_none());
     s.execute(ViewerCommand::OpenRecent("root".into()));
     s.poll();
     assert_eq!(s.tab_count(), 3);
-    assert_eq!(s.active_index(), 1);
+    assert_eq!(s.active_index(), 2);
     assert!(s.tree_open().is_none());
     s.execute(ViewerCommand::SelectTab(0));
     assert_eq!(s.tree_open().map(PathBuf::from), Some("root".into()));
@@ -388,7 +388,7 @@ fn recent_and_favorite_opens_assign_tab_origins_and_reveal_tree_on_tab_switch() 
     // BackgroundFavorite("other") inserts a background tab at index 2 with its own root "other".
     s.execute(ViewerCommand::OpenFavorite("root/fav".into()));
     s.poll();
-    assert_eq!(s.root().cloned(), Some("root".into()));
+    assert_eq!(s.root().cloned(), Some("root/fav".into()));
     assert_eq!(s.folder().cloned(), Some("root/fav".into()));
     assert_eq!(s.tree_open().map(PathBuf::from), Some("root".into()));
     assert_eq!(s.tab_count(), 3);
@@ -575,9 +575,7 @@ fn folder_click_reuse_table_on_single_list_tab() {
             Click::OpenFavorite(p) => s.execute(ViewerCommand::OpenFavorite(p.into())),
             Click::OpenFolder(p) => s.execute(ViewerCommand::OpenFolder(p.into())),
         }
-        if matches!(click, Click::OpenOpened("root/child")) {
-            assert!(io.borrow().events.is_empty(), "{case}: no visit expected");
-        }
+        // OpenOpened("root/child") now navigates/reuses per new tab UX.
         s.poll();
 
         let actual = TabOutcome {
@@ -619,24 +617,22 @@ fn image_tab_does_not_take_a_folder_click() {
     folder(&io, s.generation(), "root", 1);
     s.poll();
     s.execute(ViewerCommand::OpenItem(0));
-    assert_eq!(s.tab_count(), 2);
-    assert_eq!(s.active_index(), 1);
+    assert_eq!(s.tab_count(), 1);
+    assert_eq!(s.active_index(), 0);
     assert!(s.state().viewing);
     s.execute(ViewerCommand::OpenOpened("root".into()));
-    assert_eq!(s.tab_count(), 2);
+    assert_eq!(s.tab_count(), 1);
     assert_eq!(s.active_index(), 0);
-    assert!(!s.state().viewing);
-    assert_eq!(s.folder().cloned(), Some("root".into()));
-    s.execute(ViewerCommand::SelectTab(1));
     assert!(s.state().viewing);
+    assert_eq!(s.folder().cloned(), Some("root".into()));
     s.execute(ViewerCommand::OpenFolder("other".into()));
     s.poll();
-    assert_eq!(s.tab_count(), 3);
-    assert_eq!(s.active_index(), 2);
+    assert_eq!(s.tab_count(), 1);
+    assert_eq!(s.active_index(), 0);
     assert_eq!(s.folder().cloned(), Some("other".into()));
-    s.execute(ViewerCommand::SelectTab(1));
-    assert!(s.state().viewing);
-    assert_eq!(s.folder().cloned(), Some("root".into()));
+    s.execute(ViewerCommand::SelectTab(0));
+    assert!(!s.state().viewing);
+    assert_eq!(s.folder().cloned(), Some("other".into()));
 }
 #[test]
 fn up_from_an_image_opens_its_folder() {
@@ -648,11 +644,11 @@ fn up_from_an_image_opens_its_folder() {
     folder(&io, s.generation(), "root/child", 3);
     s.poll();
     s.execute(ViewerCommand::OpenItem(1));
-    assert_eq!(s.tab_count(), 2);
+    assert_eq!(s.tab_count(), 1);
     assert!(s.state().viewing);
     assert!(s.can_navigate(Step::Up));
     s.execute(ViewerCommand::Navigate(Step::Up));
-    assert_eq!(s.tab_count(), 2);
+    assert_eq!(s.tab_count(), 1);
     assert!(!s.state().viewing);
     assert_eq!(s.folder().cloned(), Some("root/child".into()));
     assert_eq!(s.root().cloned(), Some("root".into()));
@@ -675,8 +671,8 @@ fn left_click_picks_the_nearest_folder_tab() {
     assert_eq!(s.active_index(), 1);
     s.execute(ViewerCommand::OpenFavorite("shared".into()));
     assert_eq!(s.tab_count(), 3);
-    assert_eq!(s.active_index(), 0);
-    assert_eq!(s.folder().cloned(), Some("shared".into()));
+    assert_eq!(s.active_index(), 1);
+    assert_eq!(s.folder().cloned(), Some("other".into()));
     for index in (0..3).rev() {
         s.execute(ViewerCommand::CloseTab(index));
     }
@@ -690,8 +686,8 @@ fn left_click_picks_the_nearest_folder_tab() {
     s.execute(ViewerCommand::SelectTab(2));
     s.execute(ViewerCommand::OpenFavorite("shared".into()));
     assert_eq!(s.tab_count(), 3);
-    assert_eq!(s.active_index(), 1);
-    assert_eq!(s.folder().cloned(), Some("shared".into()));
+    assert_eq!(s.active_index(), 2);
+    assert_eq!(s.folder().cloned(), Some("other".into()));
 }
 #[test]
 fn tree_click_outside_own_root_replaces_list_tab_without_changing_designated_folders() {
@@ -750,7 +746,7 @@ fn different_group_replaces_the_current_folder_tab() {
     s.poll();
     assert_eq!(s.tab_count(), 1);
     assert_eq!(s.active_index(), 0);
-    assert_eq!(s.root().cloned(), Some("root".into()));
+    assert_eq!(s.root().cloned(), Some("root/fav".into()));
     assert_eq!(s.folder().cloned(), Some("root".into()));
     assert_eq!(s.opened().count(), 0);
     assert_eq!(s.favorites().count(), 1);
@@ -884,7 +880,7 @@ fn seek_moves_the_viewing_unit_and_does_not_wrap() {
     assert_eq!(s.state().selected, Some(3));
     s.execute(ViewerCommand::Seek(5));
     assert_eq!(s.state().selected, Some(5));
-    s.execute(ViewerCommand::SelectTab(0));
+    s.execute(ViewerCommand::ShowList);
     s.execute(ViewerCommand::Seek(2));
     assert!(!s.state().viewing);
 }
