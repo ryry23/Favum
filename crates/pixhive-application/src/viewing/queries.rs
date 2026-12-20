@@ -152,8 +152,10 @@ impl ViewerService {
             .flatten()
     }
     pub fn cover_image(&self, folder: &PathBuf) -> Option<PathBuf> {
-        if let Some(contents) = self.contents(folder) {
-            return contents.images.first().map(|image| image.path.clone());
+        if let Some(contents) = self.contents(folder)
+            && let Some(image) = contents.images.first()
+        {
+            return Some(image.path.clone());
         }
         self.tab.browser.covers.get(folder).cloned().flatten()
     }

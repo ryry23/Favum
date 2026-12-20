@@ -277,7 +277,13 @@ impl BackgroundPort for WorkerBackend {
     fn scan_cover(&mut self, epoch: u64, path: PathBuf) {
         let root = self.scope.lock().unwrap().clone();
         self.spawn(move || {
-            let image = super::filesystem::first_image(&root, &path);
+            let image = match super::filesystem::first_image_or_child(&root, &path) {
+                super::filesystem::CoverScan::Image(image) => Some(image),
+                super::filesystem::CoverScan::Child(child) => {
+                    super::filesystem::first_direct_image(&root, &child)
+                }
+                super::filesystem::CoverScan::None => None,
+            };
             BackgroundEvent::Cover { epoch, path, image }
         });
     }

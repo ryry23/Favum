@@ -144,21 +144,27 @@ pub(super) fn scan(root: &Path, path: &Path) -> FolderContents {
     contents
 }
 
-pub(super) fn first_image(root: &Path, path: &Path) -> Option<PathBuf> {
+pub(super) enum CoverScan {
+    Image(PathBuf),
+    Child(PathBuf),
+    None,
+}
+
+pub(super) fn first_direct_image(root: &Path, path: &Path) -> Option<PathBuf> {
     if !valid(root, path) || !clean(path) {
         return None;
     }
     let entries = fs::read_dir(path).ok()?;
     let mut best: Option<(PathBuf, NameOrder)> = None;
     for entry in entries.flatten() {
+        let path = entry.path();
+        if !super::imaging::supported(&path) {
+            continue;
+        }
         let Ok(kind) = entry.metadata() else {
             continue;
         };
         if linked(&kind) || !kind.is_file() {
-            continue;
-        }
-        let path = entry.path();
-        if !super::imaging::supported(&path) {
             continue;
         }
         let key = name_order(&path);
@@ -167,6 +173,65 @@ pub(super) fn first_image(root: &Path, path: &Path) -> Option<PathBuf> {
         }
     }
     best.map(|(path, _)| path)
+}
+
+pub(super) fn first_image_or_child(root: &Path, path: &Path) -> CoverScan {
+    if !valid(root, path) || !clean(path) {
+        return CoverScan::None;
+    }
+    let Ok(entries) = fs::read_dir(path) else {
+        return CoverScan::None;
+    };
+    let mut best_image: Option<(PathBuf, NameOrder)> = None;
+    let mut first_child: Option<(PathBuf, NameOrder)> = None;
+    for entry in entries.flatten() {
+        let entry_path = entry.path();
+        if super::imaging::supported(&entry_path) {
+            let Ok(kind) = entry.metadata() else {
+                continue;
+            };
+            if linked(&kind) || !kind.is_file() {
+                continue;
+            }
+            let key = name_order(&entry_path);
+            if best_image
+                .as_ref()
+                .is_none_or(|(_, best_key)| key < *best_key)
+            {
+                best_image = Some((entry_path, key));
+            }
+        } else if best_image.is_none() {
+            let Ok(kind) = entry.metadata() else {
+                continue;
+            };
+            if linked(&kind) || !kind.is_dir() {
+                continue;
+            }
+            let key = name_order(&entry_path);
+            if first_child
+                .as_ref()
+                .is_none_or(|(_, best_key)| key < *best_key)
+            {
+                first_child = Some((entry_path, key));
+            }
+        }
+    }
+    if let Some((image, _)) = best_image {
+        CoverScan::Image(image)
+    } else if let Some((child, _)) = first_child {
+        CoverScan::Child(child)
+    } else {
+        CoverScan::None
+    }
+}
+
+#[cfg(test)]
+pub(super) fn first_image(root: &Path, path: &Path) -> Option<PathBuf> {
+    match first_image_or_child(root, path) {
+        CoverScan::Image(image) => Some(image),
+        CoverScan::Child(child) => first_direct_image(root, &child),
+        CoverScan::None => None,
+    }
 }
 
 pub(super) fn child_folders(root: &Path, path: &Path) -> Vec<PathBuf> {
@@ -378,6 +443,37 @@ mod tests {
             contents.images.first().map(|image| image.path.as_path())
         );
         assert_ne!(cover.file_name().unwrap(), "0.png");
+    }
+    #[test]
+    fn first_image_falls_back_to_first_child_folder_only() {
+        let base = std::env::temp_dir().join(format!("pixhive-cover-child-{}", std::process::id()));
+        let _ = fs::remove_dir_all(&base);
+        let parent = base.join("root").join("parent");
+        let child1 = parent.join("02_first");
+        let child2 = parent.join("10_second");
+        let grandchild = child1.join("sub");
+        fs::create_dir_all(&grandchild).unwrap();
+        fs::create_dir_all(&child2).unwrap();
+        let _cleanup = TempDir(base.clone());
+        fs::write(child1.join("b.png"), b"x").unwrap();
+        fs::write(child1.join("a.png"), b"x").unwrap();
+        fs::write(child2.join("0.png"), b"x").unwrap();
+        fs::write(grandchild.join("0.png"), b"x").unwrap();
+
+        let opened = visit(Destination::Root(base.join("root"))).unwrap();
+        let folder = opened.root.join("parent");
+        let cover = first_image(&opened.root, &folder).expect("child cover");
+        assert_eq!(
+            cover,
+            opened.root.join("parent").join("02_first").join("a.png")
+        );
+
+        // Grandchild-only folders stay without a cover.
+        let deep = base.join("root").join("deep");
+        let deep_grandchild = deep.join("only_child").join("grandchild");
+        fs::create_dir_all(&deep_grandchild).unwrap();
+        fs::write(deep_grandchild.join("0.png"), b"x").unwrap();
+        assert!(first_image(&opened.root, &opened.root.join("deep")).is_none());
     }
     #[test]
     fn child_folders_match_the_sorted_scan() {

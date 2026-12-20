@@ -12,7 +12,9 @@ use std::path::PathBuf;
 
 impl ViewerService {
     pub fn request_cover(&mut self, folder: PathBuf) {
-        if self.contents(&folder).is_some()
+        if self
+            .contents(&folder)
+            .is_some_and(|contents| !contents.images.is_empty())
             || self.tab.browser.covers.contains_key(&folder)
             || !self.tab.browser.pending.is_empty()
             || !self.tree.pending.is_empty()
