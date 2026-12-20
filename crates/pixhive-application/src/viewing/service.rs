@@ -1,7 +1,7 @@
 use super::{ViewerState, tab::TabState};
 use crate::{
     browsing::FolderContents,
-    ids::{PreviewId, VisitId},
+    ids::VisitId,
     loading::{ImageRequest, ImageResult},
     navigation::Destination,
     ports::{BackgroundEvent, MediaSnapshot, SettingsStore},
@@ -13,7 +13,6 @@ use pixhive_domain::{
     viewing::{Direction, DisplayMode},
 };
 use std::{
-    collections::{HashMap, HashSet},
     path::{Path, PathBuf},
     sync::Arc,
 };
@@ -145,10 +144,10 @@ impl ViewerService {
         self.tab.content.is_favorites()
     }
     pub fn tree_pending(&self, path: &Path) -> bool {
-        self.nav_pending.contains(path)
+        self.tree.is_pending(path)
     }
     pub fn tree_known(&self, path: &Path) -> bool {
-        self.contents(&path.to_path_buf()).is_some() || self.nav_branches.contains_key(path)
+        self.contents(&path.to_path_buf()).is_some() || self.tree.contains(path)
     }
     pub fn display_mode(&self) -> DisplayMode {
         self.display_mode
@@ -176,8 +175,7 @@ impl ViewerService {
             model: super::model::Model {
                 library: Library::new(settings.favorites, settings.opened, settings.recent),
                 nav: settings.nav,
-                nav_branches: HashMap::new(),
-                nav_pending: HashSet::new(),
+                tree: super::tree::TreeCache::default(),
                 tab: Default::default(),
                 background_tabs: Default::default(),
                 restoring: settings
@@ -185,6 +183,7 @@ impl ViewerService {
                     .take()
                     .map(|tabs| super::restore::Restore::new(tabs, settings.active)),
                 active: 0,
+                mru: Vec::new(),
                 visit_id: VisitId::default(),
                 display_mode: settings.display_mode,
                 thumbnail_edge: thumbnail_edge(settings.thumbnail_edge),
@@ -194,12 +193,8 @@ impl ViewerService {
                 posted: None,
                 media: MediaSnapshot::default(),
                 volume: volume(settings.volume),
-                autoplay: false,
-                volume_before_mute: None,
-                preview_id: PreviewId::default(),
-                preview_request: None,
-                preview_result: None,
-                media_request: None,
+                media_state: super::media::MediaState::new(volume(settings.volume)),
+                preview: super::preview::PreviewState::default(),
                 effects: Default::default(),
             },
             runner,
@@ -276,7 +271,7 @@ impl ViewerService {
             return;
         }
         if next == 0. {
-            self.volume_before_mute = Some(self.volume);
+            self.media_state.volume_before_mute = Some(self.volume);
         }
         self.volume = next;
         self.effects.push(crate::effect::Effect::Media(
@@ -312,7 +307,7 @@ impl ViewerService {
         if let Some(contents) = self.contents(folder) {
             return contents.folders.clone();
         }
-        if let Some(folders) = self.nav_branches.get(folder) {
+        if let Some(folders) = self.tree.branches.get(folder) {
             return folders.clone();
         }
         self.tab
@@ -326,7 +321,7 @@ impl ViewerService {
         if self.contents(&folder).is_some()
             || self.tab.browser.covers.contains_key(&folder)
             || !self.tab.browser.pending.is_empty()
-            || !self.nav_pending.is_empty()
+            || !self.tree.pending.is_empty()
         {
             return;
         }
@@ -485,36 +480,8 @@ impl ViewerService {
         }
         self.save();
     }
-    fn nearest_list_tab(&self, path: &Path) -> Option<(usize, bool)> {
-        let mut best: Option<(usize, usize, bool)> = None;
-        for index in 0..self.tab_count() {
-            let Some(enter) = self.tab_at(index).and_then(|tab| list_nav(tab, path)) else {
-                continue;
-            };
-            let distance = index.abs_diff(self.active);
-            if best.is_none_or(|(best_distance, _, _)| distance < best_distance) {
-                best = Some((distance, index, enter));
-            }
-        }
-        best.map(|(_, index, enter)| (index, enter))
-    }
     pub(super) fn open_nav(&mut self, path: PathBuf) {
-        if let Some((index, enter)) = self.nearest_list_tab(&path) {
-            if index != self.active {
-                self.select_tab_with(index, false);
-            }
-            if enter {
-                self.go_to(path, None);
-            }
-            return;
-        }
-        if !self.tab.content.is_viewing()
-            && (self.folder().is_some() || self.tab.content.is_favorites())
-        {
-            self.start(Destination::Root(path), None);
-        } else {
-            self.queue_own_root(path, true);
-        }
+        self.start(Destination::Root(path), None);
     }
     fn toggle_nav(&mut self, group: NavGroup, path: PathBuf) {
         let Some(origin) = self.origin_in(group, &path) else {
@@ -550,14 +517,6 @@ impl ViewerService {
     }
     fn open_favorites_index(&mut self) {
         if self.picking {
-            return;
-        }
-        if self.tab.content.is_viewing() {
-            let tab = TabState {
-                content: super::tab_content::TabContent::Favorites,
-                ..Default::default()
-            };
-            self.insert_beside(tab, true);
             return;
         }
         if self.tab_count() == 0 {
@@ -704,7 +663,7 @@ impl ViewerService {
                 self.toggle_nav(group, path);
             }
             ViewerCommand::OpenFolder(path) => {
-                if !self.state().viewing && self.root().is_some_and(|root| contains(root, &path)) {
+                if self.root().is_some_and(|root| contains(root, &path)) {
                     self.go_to(path, None);
                 } else {
                     self.open_nav(path);
@@ -752,13 +711,13 @@ impl ViewerService {
             }
             ViewerCommand::StepMedia(direction) if self.viewing_media() => {
                 if let Some(path) = self.media_neighbor(direction).cloned() {
-                    let playing = self.media.playing || self.autoplay;
+                    let playing = self.media.playing || self.media_state.autoplay;
                     self.suspend();
                     self.tab.browser.selection = self.tab.current().and_then(|c| c.index_of(&path));
                     self.tab.show_media(path, false);
                     self.activate();
                     self.error = None;
-                    self.autoplay = playing;
+                    self.media_state.autoplay = playing;
                     self.save();
                 }
             }
@@ -766,12 +725,12 @@ impl ViewerService {
                 self.change_volume(if self.volume > 0. {
                     0.
                 } else {
-                    self.volume_before_mute.unwrap_or(0.5)
+                    self.media_state.volume_before_mute.unwrap_or(0.5)
                 });
             }
             ViewerCommand::TogglePlayback if self.viewing_media() => {
                 if !self.media.ready {
-                    self.autoplay = !self.autoplay;
+                    self.media_state.autoplay = !self.media_state.autoplay;
                     return;
                 }
                 if self.media.playing {
@@ -829,9 +788,7 @@ impl ViewerService {
         for event in self.runner.poll() {
             match event {
                 BackgroundEvent::TabPreview { id, result } => {
-                    if self.preview_request.as_ref().is_some_and(|r| r.id == id) {
-                        self.preview_result = result.ok();
-                    }
+                    self.preview.accept(id, result);
                 }
                 BackgroundEvent::Image(result) if self.loading.accepts(&result.request) => {
                     images.push(result)
@@ -863,11 +820,11 @@ impl ViewerService {
         }
         if let Some(error) = snapshot.error.clone() {
             self.error = Some(error.to_string());
-            self.autoplay = false;
+            self.media_state.autoplay = false;
         }
         self.media = snapshot;
-        if self.media.ready && self.autoplay {
-            self.autoplay = false;
+        if self.media.ready && self.media_state.autoplay {
+            self.media_state.autoplay = false;
             self.effects.push(crate::effect::Effect::Media(
                 crate::effect::MediaEffect::Play,
             ));

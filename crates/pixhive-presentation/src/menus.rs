@@ -197,6 +197,7 @@ impl Viewer {
         if let Some(target) = popup.target.clone() {
             return match target {
                 MenuTarget::Registered(folder) => {
+                    let open_bg = folder.clone();
                     let reveal = folder.clone();
                     let remove = folder.clone();
                     if self.service.view_model().tree_open() == Some(&folder) {
@@ -205,7 +206,12 @@ impl Viewer {
                         ));
                     }
                     overlay.child(
-                        menu.child(
+                        menu.child(item("registered-new-tab", "新しいタブで開く").on_click(
+                            cx.listener(move |v, _, _, cx| {
+                                v.command(ViewerCommand::BackgroundOpened(open_bg.clone()), cx)
+                            }),
+                        ))
+                        .child(
                             item("registered-explorer", "エクスプローラで開く").on_click(
                                 cx.listener(move |v, _, _, cx| {
                                     v.command(ViewerCommand::OpenInExplorer(reveal.clone()), cx)
@@ -221,10 +227,16 @@ impl Viewer {
                     )
                 }
                 MenuTarget::Favorite(folder) => {
+                    let open_bg = folder.clone();
                     let reveal = folder.clone();
                     let remove = folder;
                     overlay.child(
-                        menu.child(item("favorite-explorer", "エクスプローラで開く").on_click(
+                        menu.child(item("favorite-new-tab", "新しいタブで開く").on_click(
+                            cx.listener(move |v, _, _, cx| {
+                                v.command(ViewerCommand::BackgroundFavorite(open_bg.clone()), cx)
+                            }),
+                        ))
+                        .child(item("favorite-explorer", "エクスプローラで開く").on_click(
                             cx.listener(move |v, _, _, cx| {
                                 v.command(ViewerCommand::OpenInExplorer(reveal.clone()), cx)
                             }),
@@ -239,12 +251,18 @@ impl Viewer {
                     )
                 }
                 MenuTarget::TreeFolder(folder) => {
+                    let open_bg = folder.clone();
                     let path = folder.clone();
                     let label = if self.service.view_model().favorites().any(|p| p == &path) {
                         "お気に入りから外す"
                     } else {
                         "お気に入りに追加"
                     };
+                    menu = menu.child(item("tree-new-tab", "新しいタブで開く").on_click(
+                        cx.listener(move |v, _, _, cx| {
+                            v.command(ViewerCommand::BackgroundFolder(open_bg.clone()), cx)
+                        }),
+                    ));
                     menu = menu.child(item("favorite-toggle", label).on_click(cx.listener(
                         move |v, _, _, cx| {
                             v.command(ViewerCommand::ToggleFavorite(path.clone()), cx)
@@ -278,6 +296,9 @@ impl Viewer {
                         menu.child(item("list-open", "開く").on_click(cx.listener(
                             move |v, _, _, cx| v.command(ViewerCommand::OpenItem(index), cx),
                         )))
+                        .child(item("list-new-tab", "新しいタブで開く").on_click(cx.listener(
+                            move |v, _, _, cx| v.command(ViewerCommand::BackgroundItem(index), cx),
+                        )))
                         .child(
                             item("list-explorer", "エクスプローラで開く").on_click(cx.listener(
                                 move |v, _, _, cx| {
@@ -295,6 +316,9 @@ impl Viewer {
                 MenuTarget::ListFile { index, path } => overlay.child(
                     menu.child(item("list-open", "開く").on_click(cx.listener(
                         move |v, _, _, cx| v.command(ViewerCommand::OpenItem(index), cx),
+                    )))
+                    .child(item("list-new-tab", "新しいタブで開く").on_click(cx.listener(
+                        move |v, _, _, cx| v.command(ViewerCommand::BackgroundItem(index), cx),
                     )))
                     .child(
                         item("list-explorer", "エクスプローラで表示").on_click(cx.listener(

@@ -40,28 +40,28 @@ impl ViewerService {
     pub fn update_tab_preview(&mut self, index: Option<usize>, edge: u32) -> Option<u64> {
         let target = index.and_then(|i| self.tab_preview_target(i));
         let edge = edge.clamp(1, 512);
-        if let Some(request) = &self.preview_request {
+        if let Some(request) = &self.preview.request {
             if Some(&request.target) == target.as_ref() && request.edge == edge {
                 return Some(request.id);
             }
         } else if target.is_none() {
             return None;
         }
-        self.preview_id = self.preview_id.next();
-        self.preview_result = None;
-        self.preview_request = target.map(|target| TabPreviewRequest {
-            id: self.preview_id.get(),
+        self.preview.id = self.preview.id.next();
+        self.preview.result = None;
+        self.preview.request = target.map(|target| TabPreviewRequest {
+            id: self.preview.id.get(),
             target,
             edge,
         });
-        let request = self.preview_request.clone();
+        let request = self.preview.request.clone();
         self.effects
             .push(crate::effect::Effect::TabPreview(request));
         self.flush_effects();
-        self.preview_request.as_ref().map(|r| r.id)
+        self.preview.request.as_ref().map(|r| r.id)
     }
     pub fn take_tab_preview(&mut self) -> Option<DecodedImage> {
-        self.preview_result.take()
+        self.preview.take_result()
     }
     pub(super) fn tab_at(&self, i: usize) -> Option<&TabState> {
         if i >= self.tab_count() {
@@ -111,6 +111,15 @@ impl ViewerService {
         if from == to || from >= self.tab_count() || to >= self.tab_count() {
             return;
         }
+        for i in &mut self.model.mru {
+            if *i == from {
+                *i = to;
+            } else if from < *i && *i <= to {
+                *i -= 1;
+            } else if to <= *i && *i < from {
+                *i += 1;
+            }
+        }
         // The selected tab stays mounted. Only its position changes.
         if from == self.active {
             self.active = to;
@@ -140,6 +149,9 @@ impl ViewerService {
         if index == self.active || index >= self.tab_count() {
             return;
         }
+        let prev = self.model.active;
+        self.model.mru.retain(|&i| i != prev && i != index);
+        self.model.mru.push(prev);
         let next = self
             .model
             .background_tabs
@@ -162,6 +174,12 @@ impl ViewerService {
         if index >= self.tab_count() {
             return;
         }
+        self.model.mru.retain(|&i| i != index);
+        for i in &mut self.model.mru {
+            if *i > index {
+                *i -= 1;
+            }
+        }
         if index != self.model.active {
             self.model
                 .background_tabs
@@ -171,13 +189,21 @@ impl ViewerService {
                 self.model.active -= 1;
             }
         } else if self.model.background_tabs.tabs.is_empty() {
+            self.model.mru.clear();
             self.suspend();
             self.model.tab.nav = Default::default();
             self.model.tab.clear_open();
             self.model.tab.browser.selection = None;
             self.activate();
         } else {
-            self.model.active = index.min(self.model.background_tabs.tabs.len() - 1);
+            let next_active = self.model.mru.pop().filter(|&i| i < self.model.background_tabs.tabs.len());
+            self.model.active = next_active.unwrap_or_else(|| {
+                if index > 0 {
+                    index - 1
+                } else {
+                    0
+                }
+            });
             let next = self.model.background_tabs.tabs.remove(self.model.active);
             self.swap_tab(next);
             self.reveal_current();
@@ -313,7 +339,14 @@ impl ViewerService {
             }
             self.save();
         } else if let Some(index) = c.image_index(i) {
-            self.open_image_tab(c, index, background);
+            if background {
+                self.open_image_tab(c, index, true);
+            } else {
+                self.suspend();
+                self.tab.show_image(index);
+                self.activate();
+                self.save();
+            }
         }
     }
     fn open_image_tab(&mut self, contents: Arc<FolderContents>, index: usize, background: bool) {
@@ -430,6 +463,11 @@ impl ViewerService {
             return;
         }
         let index = self.model.active + 1;
+        for i in &mut self.model.mru {
+            if *i >= index {
+                *i += 1;
+            }
+        }
         self.model
             .background_tabs
             .tabs
