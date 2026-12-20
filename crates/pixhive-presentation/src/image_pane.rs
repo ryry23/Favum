@@ -129,6 +129,14 @@ impl ImagePane {
 
 impl EventEmitter<ViewerCommand> for ImagePane {}
 
+#[derive(Clone, Copy)]
+pub(super) struct Placement {
+    pub left: f32,
+    pub top: f32,
+    pub width: f32,
+    pub height: f32,
+}
+
 impl Viewer {
     pub(super) fn release_view_for_list(&mut self, cx: &mut Context<Self>) {
         if !self.service.view_model().state().viewing {
@@ -138,22 +146,21 @@ impl Viewer {
                 .update(cx, |cache, _| cache.present(&[], &[]));
         }
     }
-    #[expect(
-        clippy::too_many_arguments,
-        reason = "配置を Placement 構造体にまとめる段7cまで一時的に許容する"
-    )]
     pub(super) fn attach_images(
         &mut self,
         mut root: Stateful<Div>,
         window: &mut Window,
-        left: f32,
-        top: f32,
-        width: f32,
-        height: f32,
+        placement: Placement,
         cx: &mut Context<Self>,
     ) -> Stateful<Div> {
+        let Placement {
+            left,
+            top,
+            width,
+            height,
+        } = placement;
         if self.service.view_model().viewing_media() {
-            return self.attach_media(root, window, left, top, width, height, cx);
+            return self.attach_media(root, window, placement, cx);
         }
         let preview = self.seek_preview_requests(window.scale_factor(), cx);
         let frame_w = layout::view_bound(width, window.scale_factor());
@@ -382,20 +389,20 @@ impl Viewer {
         }
         root
     }
-    #[expect(
-        clippy::too_many_arguments,
-        reason = "配置を Placement 構造体にまとめる段7cまで一時的に許容する"
-    )]
     fn attach_media(
         &mut self,
-        mut root: Stateful<Div>,
+        root: Stateful<Div>,
         window: &mut Window,
-        left: f32,
-        top: f32,
-        width: f32,
-        height: f32,
+        placement: Placement,
         cx: &mut Context<Self>,
     ) -> Stateful<Div> {
+        let Placement {
+            left,
+            top,
+            width,
+            height,
+        } = placement;
+        let mut root = root;
         self.image_pane
             .update(cx, |pane, _| pane.clear_animations(window));
         self.image_cache

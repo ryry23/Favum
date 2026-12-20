@@ -86,6 +86,10 @@
 | 一時状態のリセット判定 | `Reset` / `reset_for` | `ViewerCommand` ごとにシーク・音量ポップアップ・タブホバーを消すかどうかを表す値と分類関数 |
 | コマンド転送 | `forward` | 子 Entity が発行した `ViewerCommand` を `Viewer::command` へ転送する登録補助関数 |
 | 左ナビツリー | `nav_tree` | 左ナビのツリー行の生成・表示範囲・追従計算・描画を担当する Presentation モジュール |
+| 画面の枠 | `Frame` | 上端・左端・下端・フッター矩形・フッター表示有無を保持する GPUI 非依存の構造体（`layout.rs`） |
+| 画像配置 | `Placement` | 画像・動画ペインの配置範囲（`left`、`top`、`width`、`height`）をまとめる構造体（`image_pane.rs`） |
+| タブストリップ | `tab_strip` | タブの幅計算・ドラッグ・ツールチップ・タブプレビュー・`tab_button` を担当する Presentation モジュール |
+| ホームストリップ | `StripState` / `home/strip.rs` | ホーム画面の横スクロールストリップの状態とドラッグ・慣性計算 |
 
 ## 命名規則
 

@@ -123,6 +123,39 @@ pub(super) fn content_bottom(height: f32, fullscreen: bool, shown: bool) -> f32 
         height
     }
 }
+#[derive(Clone, Copy)]
+pub(super) struct Frame {
+    pub top: f32,
+    pub left: f32,
+    pub bottom: f32,
+    pub footer: FooterRect,
+    pub shown: bool,
+}
+impl Frame {
+    pub fn contains_content(self, x: f32, y: f32) -> bool {
+        y >= self.top && x >= self.left
+    }
+}
+pub(super) fn compute_frame(
+    width: f32,
+    height: f32,
+    title_height: f32,
+    sidebar_split: f32,
+    fullscreen: bool,
+    footer_shown: bool,
+) -> Frame {
+    let top = if fullscreen { 0. } else { title_height };
+    let left = if !fullscreen { sidebar_split + 5. } else { 0. };
+    let footer = footer_rect(left, width, height, fullscreen);
+    let bottom = content_bottom(height, fullscreen, footer_shown).max(top);
+    Frame {
+        top,
+        left,
+        bottom,
+        footer,
+        shown: footer_shown,
+    }
+}
 pub(super) fn track_rect(footer: FooterRect, left_slot: f32, right_slot: f32) -> TrackRect {
     let start = (FOOTER_INSET_X + left_slot.max(0.)).min(footer.width);
     let center = if footer.floating {
@@ -485,5 +518,26 @@ mod tests {
         assert_eq!(view_bound(3840.0, 1.0), 3840);
         assert_eq!(view_bound(4000.0, 1.0), 4096);
         assert_eq!(view_bound(100.0, 2.0), 256);
+    }
+    #[test]
+    fn compute_frame_handles_normal_and_fullscreen() {
+        let normal = compute_frame(1200., 800., 36., 220., false, true);
+        assert_eq!(normal.top, 36.);
+        assert_eq!(normal.left, 225.);
+        assert_eq!(normal.bottom, 762.);
+        assert!(normal.shown);
+        assert!(!normal.contains_content(224., 50.));
+        assert!(!normal.contains_content(300., 35.));
+        assert!(normal.contains_content(225., 36.));
+
+        let hidden_footer = compute_frame(1200., 800., 36., 220., false, false);
+        assert_eq!(hidden_footer.bottom, 800.);
+        assert!(!hidden_footer.shown);
+
+        let full = compute_frame(1200., 800., 36., 220., true, true);
+        assert_eq!(full.top, 0.);
+        assert_eq!(full.left, 0.);
+        assert_eq!(full.bottom, 800.);
+        assert!(full.contains_content(0., 0.));
     }
 }
