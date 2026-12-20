@@ -111,8 +111,10 @@ impl ViewerService {
         if self.tab.content.is_favorites() {
             return;
         }
+        let from_home = self.tab.content.is_home();
         self.suspend();
         self.tab.content = super::tab_content::TabContent::Favorites;
+        self.tab.home_back = from_home;
         self.tab.browser.selection = None;
         self.activate();
         self.save();
@@ -133,8 +135,10 @@ impl ViewerService {
         if self.tab.content.is_opened() {
             return;
         }
+        let from_home = self.tab.content.is_home();
         self.suspend();
         self.tab.content = super::tab_content::TabContent::Opened;
+        self.tab.home_back = from_home;
         self.tab.browser.selection = None;
         self.activate();
         self.save();

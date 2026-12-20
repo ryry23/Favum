@@ -181,6 +181,9 @@ impl ViewerService {
         if self.picking {
             return false;
         }
+        if step == Step::Back && self.tab.home_back && self.tab.content.is_root_list() {
+            return true;
+        }
         if step == Step::Up && self.showing_image() && self.folder().is_some() {
             return true;
         }

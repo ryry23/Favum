@@ -134,7 +134,14 @@ impl ViewerService {
                 self.queue_own_root(path, false)
             }
             ViewerCommand::Navigate(step) if self.can_navigate(step) => {
-                if step == Step::Up && self.showing_image() {
+                if step == Step::Back && self.tab.home_back && self.tab.content.is_root_list() {
+                    self.suspend();
+                    self.tab.home_back = false;
+                    self.tab.content = super::tab_content::TabContent::Home;
+                    self.tab.browser.selection = None;
+                    self.activate();
+                    self.save();
+                } else if step == Step::Up && self.showing_image() {
                     self.show_image_folder();
                 } else if let Some(path) = self
                     .tab

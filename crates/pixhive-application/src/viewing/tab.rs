@@ -12,6 +12,7 @@ pub(super) struct TabState {
     pub nav: Navigation,
     pub browser: BrowserState,
     pub content: TabContent,
+    pub home_back: bool,
 }
 
 impl TabState {
@@ -20,12 +21,14 @@ impl TabState {
     }
     pub fn reset_root(&mut self, root: PathBuf) {
         self.content = TabContent::List;
+        self.home_back = false;
         self.root = Some(root);
         self.browser.reset();
         self.nav.history = Default::default();
     }
     pub fn arrive(&mut self, folder: PathBuf, contents: FolderContents) {
         self.content = TabContent::List;
+        self.home_back = false;
         self.browser.selection = self.nav.arrived(folder.clone(), &contents);
         self.browser.accept(self.browser.epoch, folder, contents);
     }
