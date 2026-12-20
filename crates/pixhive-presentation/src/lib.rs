@@ -35,16 +35,10 @@ pub struct Viewer {
     tab_tip_at: Option<Instant>,
     sidebar: Entity<sidebar::Sidebar>,
     hover_nav: Option<usize>,
-    image_clicks: window::ImageClicks,
+    image_pane: Entity<image_pane::ImagePane>,
     submenu_open: bool,
     browser: Entity<browser::Browser>,
-    direction: Direction,
-    wheel_step: Option<Instant>,
-    wheel_input: Option<Instant>,
-    wheel_sum: f32,
     seek: Entity<seek_bar::SeekBar>,
-    media_frame: Option<MediaFrame>,
-    media_click: bool,
     volume: Entity<volume::VolumePopup>,
     _wake: Task<()>,
 }
@@ -70,6 +64,11 @@ impl Viewer {
         });
         let sidebar = cx.new(|_| sidebar::Sidebar::default());
         cx.subscribe(&sidebar, |viewer, _, command: &ViewerCommand, cx| {
+            viewer.command(command.clone(), cx);
+        })
+        .detach();
+        let image_pane = cx.new(|_| image_pane::ImagePane::default());
+        cx.subscribe(&image_pane, |viewer, _, command: &ViewerCommand, cx| {
             viewer.command(command.clone(), cx);
         })
         .detach();
@@ -99,16 +98,10 @@ impl Viewer {
             tab_tip_at: None,
             sidebar,
             hover_nav: None,
-            image_clicks: Default::default(),
+            image_pane,
             submenu_open: false,
             browser,
-            direction: Direction::Next,
-            wheel_step: None,
-            wheel_input: None,
-            wheel_sum: 0.,
             seek,
-            media_frame: None,
-            media_click: false,
             volume,
             _wake: wake,
         }
@@ -119,7 +112,8 @@ impl Viewer {
         self.hover_tab = None;
         self.tab_tip_at = None;
         self.sidebar.update(cx, |s, _| s.resizing = false);
-        self.image_clicks = Default::default();
+        self.image_pane
+            .update(cx, |p, _| p.clicks = Default::default());
         self.hide_volume(cx);
         self.clear_seek(cx);
         window.toggle_fullscreen();
@@ -196,15 +190,22 @@ impl Viewer {
         }
         self.tab_drag = None;
         match command {
-            ViewerCommand::Previous => self.direction = Direction::Previous,
-            ViewerCommand::Next | ViewerCommand::OpenItem(_) => self.direction = Direction::Next,
+            ViewerCommand::Previous => {
+                self.image_pane
+                    .update(cx, |p, _| p.direction = Direction::Previous);
+            }
+            ViewerCommand::Next | ViewerCommand::OpenItem(_) => {
+                self.image_pane
+                    .update(cx, |p, _| p.direction = Direction::Next);
+            }
             ViewerCommand::Seek(index) => {
                 let current = self.service.view_model().state().selected.unwrap_or(0);
-                self.direction = if index >= current {
+                let dir = if index >= current {
                     Direction::Next
                 } else {
                     Direction::Previous
                 };
+                self.image_pane.update(cx, |p, _| p.direction = dir);
             }
             _ => {}
         }
@@ -244,7 +245,8 @@ impl Viewer {
             self.tab_tip_at = None;
         }
         self.hover_nav = None;
-        self.image_clicks = Default::default();
+        self.image_pane
+            .update(cx, |p, _| p.clicks = Default::default());
         self.service.execute(command);
         self.menu = None;
         self.submenu_open = false;
@@ -254,24 +256,34 @@ impl Viewer {
         &mut self,
         window: &mut Window,
         media: &pixhive_application::ports::MediaSnapshot,
+        cx: &mut Context<Self>,
     ) -> Option<Arc<gpui::RenderImage>> {
         let frame = media.bgra.as_ref()?;
         if media.width == 0 || media.height == 0 {
             return None;
         }
         if self
+            .image_pane
+            .read(cx)
             .media_frame
             .as_ref()
             .is_some_and(|(id, _)| *id == (media.generation.get(), media.frame_id))
         {
-            return self.media_frame.as_ref().map(|(_, image)| image.clone());
+            return self
+                .image_pane
+                .read(cx)
+                .media_frame
+                .as_ref()
+                .map(|(_, image)| image.clone());
         }
-        if let Some((_, old)) = self.media_frame.take() {
+        if let Some((_, old)) = self.image_pane.update(cx, |p, _| p.media_frame.take()) {
             let _ = window.drop_image(old);
         }
         let buffer = image::RgbaImage::from_raw(media.width, media.height, frame.as_ref().clone())?;
         let image = Arc::new(gpui::RenderImage::new(vec![image::Frame::new(buffer)]));
-        self.media_frame = Some(((media.generation.get(), media.frame_id), image.clone()));
+        self.image_pane.update(cx, |p, _| {
+            p.media_frame = Some(((media.generation.get(), media.frame_id), image.clone()));
+        });
         Some(image)
     }
 }
@@ -404,8 +416,10 @@ impl Render for Viewer {
                         s.y = f32::from(e.position.y);
                     });
                     this.finish_seek(footer, cx);
-                    if this.media_click {
-                        this.media_click = false;
+                    let was_media_click = this.image_pane.update(cx, |p, _| {
+                        std::mem::replace(&mut p.media_click, false)
+                    });
+                    if was_media_click {
                         this.command(ViewerCommand::TogglePlayback, cx);
                     }
                 }),
@@ -485,15 +499,19 @@ impl Render for Viewer {
                         && in_image
                         && event.click_count == 1
                     {
-                        this.media_click = true;
+                        this.image_pane.update(cx, |p, _| p.media_click = true);
                     }
                     if this.service.view_model().viewing_media()
                         && in_image
                         && event.click_count == 2
                     {
-                        this.media_click = false;
+                        this.image_pane.update(cx, |p, _| p.media_click = false);
                     }
-                    if !fullscreen && this.image_clicks.should_toggle(in_band, event.click_count) {
+                    if !fullscreen
+                        && this
+                            .image_pane
+                            .update(cx, |p, _| p.clicks.should_toggle(in_band, event.click_count))
+                    {
                         window::toggle_maximized(window);
                     }
                 }),
@@ -528,27 +546,31 @@ impl Render for Viewer {
                     return;
                 }
                 let now = Instant::now();
-                if this
-                    .wheel_input
-                    .is_none_or(|t| now.duration_since(t).as_millis() > 250)
-                    || this.wheel_sum.signum() != y.signum()
-                {
-                    this.wheel_sum = 0.;
-                }
-                this.wheel_input = Some(now);
-                if this
-                    .wheel_step
-                    .is_some_and(|t| now.duration_since(t).as_millis() < 180)
-                {
-                    this.wheel_sum = 0.;
+                let should_step = this.image_pane.update(cx, |p, _| {
+                    if p.wheel_input
+                        .is_none_or(|t| now.duration_since(t).as_millis() > 250)
+                        || p.wheel_sum.signum() != y.signum()
+                    {
+                        p.wheel_sum = 0.;
+                    }
+                    p.wheel_input = Some(now);
+                    if p.wheel_step
+                        .is_some_and(|t| now.duration_since(t).as_millis() < 180)
+                    {
+                        p.wheel_sum = 0.;
+                        return false;
+                    }
+                    p.wheel_sum += y;
+                    if precise && p.wheel_sum.abs() < 40. {
+                        return false;
+                    }
+                    p.wheel_sum = 0.;
+                    p.wheel_step = Some(now);
+                    true
+                });
+                if !should_step {
                     return;
                 }
-                this.wheel_sum += y;
-                if precise && this.wheel_sum.abs() < 40. {
-                    return;
-                }
-                this.wheel_sum = 0.;
-                this.wheel_step = Some(now);
                 this.command(
                     if y < 0. {
                         ViewerCommand::Next

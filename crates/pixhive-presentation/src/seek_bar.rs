@@ -119,8 +119,10 @@ impl Viewer {
         if !footer.contains(x, y) {
             return false;
         }
-        self.image_clicks = Default::default();
-        self.media_click = false;
+        self.image_pane.update(cx, |p, _| {
+            p.clicks = Default::default();
+            p.media_click = false;
+        });
         let track = self.seek_track(footer);
         if !self.service.view_model().is_picking()
             && self.seek_enabled()

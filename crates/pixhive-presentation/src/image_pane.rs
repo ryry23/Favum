@@ -1,5 +1,31 @@
 use super::*;
 
+pub(super) struct ImagePane {
+    pub clicks: window::ImageClicks,
+    pub direction: Direction,
+    pub wheel_step: Option<Instant>,
+    pub wheel_input: Option<Instant>,
+    pub wheel_sum: f32,
+    pub media_frame: Option<MediaFrame>,
+    pub media_click: bool,
+}
+
+impl Default for ImagePane {
+    fn default() -> Self {
+        Self {
+            clicks: Default::default(),
+            direction: Direction::Next,
+            wheel_step: None,
+            wheel_input: None,
+            wheel_sum: 0.,
+            media_frame: None,
+            media_click: false,
+        }
+    }
+}
+
+impl EventEmitter<ViewerCommand> for ImagePane {}
+
 impl Viewer {
     pub(super) fn release_view_for_list(&mut self, cx: &mut Context<Self>) {
         if !self.service.view_model().state().viewing {
@@ -64,7 +90,7 @@ impl Viewer {
                 .neighbors(
                     self.service.view_model().display_mode(),
                     count,
-                    self.direction,
+                    self.image_pane.read(cx).direction,
                     5,
                 )
                 .into_iter()
@@ -181,7 +207,7 @@ impl Viewer {
             );
         }
         if media.has_video
-            && let Some(image) = self.media_image(window, &media)
+            && let Some(image) = self.media_image(window, &media, cx)
         {
             let ratio = if media.height > 0 {
                 media.width as f32 / media.height as f32

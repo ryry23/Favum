@@ -139,7 +139,7 @@ impl Viewer {
         let (x, y) = (f32::from(p.x), f32::from(p.y));
         if self.volume_visible(cx) && m.in_popup(x, y) && y < f.top {
             self.volume.update(cx, |v, _| v.drag = true);
-            self.media_click = false;
+            self.image_pane.update(cx, |p, _| p.media_click = false);
             self.command(ViewerCommand::SetVolume(m.volume_at(y)), cx);
             return true;
         }
@@ -149,8 +149,10 @@ impl Viewer {
         let Some(c) = m.hit(x, y) else {
             return false;
         };
-        self.media_click = false;
-        self.image_clicks = Default::default();
+        self.image_pane.update(cx, |p, _| {
+            p.media_click = false;
+            p.clicks = Default::default();
+        });
         if self.enabled(c) {
             let command = match c {
                 Control::Previous => ViewerCommand::StepMedia(Direction::Previous),
