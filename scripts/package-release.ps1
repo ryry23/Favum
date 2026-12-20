@@ -1,7 +1,7 @@
 # Builds dist/PixHive.zip with PixHive.exe, license files, and an empty viewer-data folder.
 $ErrorActionPreference = 'Stop'
 $root = Split-Path $PSScriptRoot -Parent
-$exe = Join-Path $root 'dist\PixHive.exe'
+$exe = Join-Path $root 'target\release\pixhive.exe'
 $zipPath = Join-Path $root 'dist\PixHive.zip'
 $license = Join-Path $root 'LICENSE'
 $notices = Join-Path $root 'THIRD_PARTY_LICENSES.txt'
@@ -19,6 +19,7 @@ if (-not (Test-Path -LiteralPath $notices) -or (Get-Item -LiteralPath $notices).
 
 Add-Type -AssemblyName System.IO.Compression
 Add-Type -AssemblyName System.IO.Compression.FileSystem
+New-Item -ItemType Directory -Force -Path (Split-Path $zipPath -Parent) | Out-Null
 if (Test-Path -LiteralPath $zipPath) { Remove-Item -LiteralPath $zipPath -Force }
 
 $zip = [System.IO.Compression.ZipFile]::Open($zipPath, [System.IO.Compression.ZipArchiveMode]::Create)
