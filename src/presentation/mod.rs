@@ -10,6 +10,7 @@ mod keymap;
 mod layout;
 mod menus;
 mod seek_bar;
+mod text;
 mod volume;
 
 use crate::{
