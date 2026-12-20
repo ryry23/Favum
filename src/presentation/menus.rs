@@ -12,6 +12,11 @@ pub(super) enum MenuTarget {
     },
     Registered(std::path::PathBuf),
     Favorite(std::path::PathBuf),
+    Tab {
+        index: usize,
+        path: Option<std::path::PathBuf>,
+        file: bool,
+    },
 }
 pub(super) struct Popup {
     pub main_menu: bool,
@@ -30,6 +35,18 @@ impl Popup {
             main_menu: false,
             position,
             target: None,
+        }
+    }
+    pub fn tab(
+        position: Point<Pixels>,
+        index: usize,
+        path: Option<std::path::PathBuf>,
+        file: bool,
+    ) -> Self {
+        Self {
+            main_menu: false,
+            position,
+            target: Some(MenuTarget::Tab { index, path, file }),
         }
     }
     pub fn list(
@@ -137,6 +154,13 @@ impl Viewer {
             Some(MenuTarget::Favorite(_)) => 80.,
             Some(MenuTarget::ListFolder { .. }) => 112.,
             Some(MenuTarget::ListFile { .. }) => 80.,
+            Some(MenuTarget::Tab { path, .. }) => {
+                if path.is_some() {
+                    80.
+                } else {
+                    44.
+                }
+            }
             None if popup.main_menu => 112.,
             None if viewing => 188.,
             None => 80.,
@@ -272,6 +296,24 @@ impl Viewer {
                         )),
                     ),
                 ),
+                MenuTarget::Tab { index, path, file } => {
+                    menu = menu.child(item("tab-close-menu", "閉じる").on_click(cx.listener(
+                        move |v, _, _, cx| v.command(ViewerCommand::CloseTab(index), cx),
+                    )));
+                    if let Some(path) = path {
+                        let label = if file {
+                            "エクスプローラで表示"
+                        } else {
+                            "エクスプローラで開く"
+                        };
+                        menu = menu.child(item("tab-explorer", label).on_click(cx.listener(
+                            move |v, _, _, cx| {
+                                v.command(ViewerCommand::OpenInExplorer(path.clone()), cx)
+                            },
+                        )));
+                    }
+                    overlay.child(menu)
+                }
             };
         }
         if viewing {

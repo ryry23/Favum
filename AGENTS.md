@@ -9,3 +9,4 @@
 - リモート公開・push は依頼されたときだけ行う。
 - 画面と操作の入口は `docs/SPEC.md`。計画は `docs/plans/README.md`。用語は `docs/GLOSSARY.md`。依存は `docs/ARCHITECTURE.md`。検証は `docs/TESTING.md`。
 - 開発ツールは PATH に入れない。
+- Git は `C:\Program Files\Git\cmd\git.exe` を使う。

@@ -44,7 +44,7 @@ impl ViewerService {
     pub fn tab_label(&self, i: usize) -> String {
         let path = match self.tab_kind(i) {
             TabKind::FavoritesList => return "お気に入り".into(),
-            TabKind::Document | TabKind::Media => self.tab_tip_path(i),
+            TabKind::Image | TabKind::Document | TabKind::Media => self.tab_tip_path(i),
             _ => self.tab_folder(i),
         };
         path.map(|p| {
@@ -212,6 +212,7 @@ impl ViewerService {
             self.active = index.min(self.background_tabs.tabs.len() - 1);
             let next = self.background_tabs.tabs.remove(self.active);
             self.swap_tab(next);
+            self.reveal_current();
         }
         self.save();
     }
@@ -482,7 +483,7 @@ mod tests {
         s.execute(BackgroundItem(0));
         s.execute(BackgroundItem(1));
         assert_eq!(s.tab_kind(1), TabKind::Image);
-        assert_eq!(s.tab_label(1), "r");
+        assert_eq!(s.tab_label(1), "1.png");
         s.execute(OpenRoot("elsewhere".into()));
         s.poll();
         let a = s.update_tab_preview(Some(1), 256).unwrap();
