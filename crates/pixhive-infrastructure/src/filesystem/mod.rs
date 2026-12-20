@@ -192,7 +192,7 @@ pub(super) fn child_folders(root: &Path, path: &Path) -> Vec<PathBuf> {
 
 // Preserve text order. Encode each decimal run by significant length, then
 // digits, so even numbers larger than u64 compare without parsing or overflow.
-fn natural_key(name: &str) -> Vec<u8> {
+pub(super) fn natural_key(name: &str) -> Vec<u8> {
     let lower = name.to_lowercase();
     let mut key = Vec::with_capacity(lower.len());
     let mut rest = lower.as_bytes();

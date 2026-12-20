@@ -8,7 +8,7 @@ use std::{
     path::Path,
 };
 
-const MAX_ALLOC: u64 = 256 * 1024 * 1024;
+pub(super) const MAX_ALLOC: u64 = 256 * 1024 * 1024;
 const MAX_SIDE: u32 = 32768;
 
 pub(super) fn supported(path: &Path) -> bool {

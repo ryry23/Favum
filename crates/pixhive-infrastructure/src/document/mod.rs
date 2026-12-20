@@ -28,13 +28,19 @@ fn cache() -> &'static Mutex<HashMap<std::path::PathBuf, EpubIndex>> {
 pub(super) fn is_document(path: &Path) -> bool {
     path.extension()
         .and_then(|ext| ext.to_str())
-        .is_some_and(|ext| ext.eq_ignore_ascii_case("epub") || ext.eq_ignore_ascii_case("pdf"))
+        .is_some_and(|ext| {
+            ext.eq_ignore_ascii_case("epub")
+                || ext.eq_ignore_ascii_case("pdf")
+                || ext.eq_ignore_ascii_case("zip")
+                || ext.eq_ignore_ascii_case("cbz")
+        })
 }
 
 pub(super) fn outline(path: &Path) -> Result<Vec<ImageMetadata>, String> {
     match extension(path).as_deref() {
         Some("epub") => epub_outline(path),
         Some("pdf") => pdf::outline(path),
+        Some("zip" | "cbz") => zip_outline(path),
         _ => Err("ファイルを開けません".into()),
     }
 }
@@ -48,6 +54,7 @@ pub(super) fn decode_frame(
     match extension(path).as_deref() {
         Some("epub") => epub_frame(path, frame, frame_w, frame_h),
         Some("pdf") => pdf::decode_frame(path, frame, frame_w, frame_h),
+        Some("zip" | "cbz") => zip_frame(path, frame, frame_w, frame_h),
         _ => Err("ファイルを開けません".into()),
     }
 }
@@ -106,6 +113,99 @@ fn epub_frame(path: &Path, frame: u32, frame_w: u32, frame_h: u32) -> Result<Dec
     let mut archive = open_zip(path)?;
     let bytes = read_zip(&mut archive, name)?;
     imaging::decode_bytes(&bytes, frame_w, frame_h)
+}
+
+fn zip_frames(path: &Path) -> Result<Vec<String>, String> {
+    let stamp = stamp(path)?;
+    if let Some(hit) = cache().lock().unwrap().get(path)
+        && hit.stamp == stamp
+    {
+        return Ok(hit.frames.clone());
+    }
+    let frames = read_zip_images(path)?;
+    if frames.is_empty() {
+        return Err("このファイルには画像がありません".into());
+    }
+    cache().lock().unwrap().insert(
+        path.to_path_buf(),
+        EpubIndex {
+            stamp,
+            frames: frames.clone(),
+        },
+    );
+    Ok(frames)
+}
+
+fn zip_outline(path: &Path) -> Result<Vec<ImageMetadata>, String> {
+    let frames = zip_frames(path)?;
+    let mut archive = open_plain_zip(path)?;
+    let mut sizes = Vec::with_capacity(frames.len());
+    for name in &frames {
+        let bytes = read_plain_zip(&mut archive, name)?;
+        sizes.push(header(&bytes));
+    }
+    Ok(sizes)
+}
+
+fn zip_frame(path: &Path, frame: u32, frame_w: u32, frame_h: u32) -> Result<DecodedImage, String> {
+    let frames = zip_frames(path)?;
+    let name = frames
+        .get(frame as usize)
+        .ok_or("このファイルには画像がありません")?;
+    let mut archive = open_plain_zip(path)?;
+    let bytes = read_plain_zip(&mut archive, name)?;
+    imaging::decode_bytes(&bytes, frame_w, frame_h)
+}
+
+fn open_plain_zip(path: &Path) -> Result<zip::ZipArchive<File>, String> {
+    let file = File::open(path).map_err(|e| e.to_string())?;
+    zip::ZipArchive::new(file).map_err(|_| "このファイルは保護されています".to_string())
+}
+
+fn read_zip_images(path: &Path) -> Result<Vec<String>, String> {
+    let mut archive = open_plain_zip(path)?;
+    let mut frames = Vec::new();
+    for i in 0..archive.len() {
+        let entry = archive
+            .by_index_raw(i)
+            .map_err(|_| "このファイルは保護されています".to_string())?;
+        if !entry.is_file() {
+            continue;
+        }
+        let name = entry.name().to_string();
+        if !is_image_name(&name) {
+            continue;
+        }
+        if entry.encrypted() {
+            return Err("このファイルは保護されています".into());
+        }
+        frames.push(name);
+    }
+    frames.sort_by_cached_key(|name| {
+        (
+            crate::filesystem::natural_key(name),
+            name.len(),
+            name.clone(),
+        )
+    });
+    Ok(frames)
+}
+
+fn read_plain_zip(archive: &mut zip::ZipArchive<File>, name: &str) -> Result<Vec<u8>, String> {
+    let file = archive
+        .by_name(name)
+        .map_err(|_| "このファイルは保護されています".to_string())?;
+    if file.size() > imaging::MAX_ALLOC {
+        return Err("展開サイズの上限を超えています".into());
+    }
+    let mut bytes = Vec::new();
+    file.take(imaging::MAX_ALLOC + 1)
+        .read_to_end(&mut bytes)
+        .map_err(|_| "このファイルは保護されています".to_string())?;
+    if bytes.len() as u64 > imaging::MAX_ALLOC {
+        return Err("展開サイズの上限を超えています".into());
+    }
+    Ok(bytes)
 }
 
 fn open_zip(path: &Path) -> Result<zip::ZipArchive<File>, String> {
@@ -251,7 +351,7 @@ fn percent_decode(input: &str) -> String {
 }
 
 fn read_zip(archive: &mut zip::ZipArchive<File>, name: &str) -> Result<Vec<u8>, String> {
-    let mut file = 'entry: {
+    let file = 'entry: {
         for candidate in [name, name.trim_start_matches('/')] {
             if let Ok(file) = archive.by_name(candidate) {
                 break 'entry file;
@@ -260,7 +360,12 @@ fn read_zip(archive: &mut zip::ZipArchive<File>, name: &str) -> Result<Vec<u8>, 
         return Err(format!("ファイルを開けません ({name})"));
     };
     let mut bytes = Vec::new();
-    file.read_to_end(&mut bytes).map_err(|e| e.to_string())?;
+    file.take(imaging::MAX_ALLOC + 1)
+        .read_to_end(&mut bytes)
+        .map_err(|e| e.to_string())?;
+    if bytes.len() as u64 > imaging::MAX_ALLOC {
+        return Err("展開サイズの上限を超えています".into());
+    }
     Ok(bytes)
 }
 
@@ -385,5 +490,71 @@ mod tests {
             Some("このファイルは保護されています")
         );
         std::fs::remove_file(protected).unwrap();
+    }
+
+    fn plain_zip(tag: &str, ext: &str, files: &[(&str, Vec<u8>)]) -> std::path::PathBuf {
+        let path =
+            std::env::temp_dir().join(format!("pixhive-zip-{tag}-{}.{ext}", std::process::id()));
+        let file = File::create(&path).unwrap();
+        let mut zip = zip::ZipWriter::new(file);
+        let opts = zip::write::SimpleFileOptions::default();
+        for (name, bytes) in files {
+            zip.start_file(*name, opts).unwrap();
+            zip.write_all(bytes).unwrap();
+        }
+        zip.finish().unwrap();
+        path
+    }
+
+    #[test]
+    fn zip_and_cbz_read_images_in_natural_order_and_skip_cbr() {
+        assert!(is_document(Path::new("book.zip")));
+        assert!(is_document(Path::new("book.CBZ")));
+        assert!(!is_document(Path::new("book.cbr")));
+
+        let mut wide = Vec::new();
+        image::RgbaImage::new(8, 4)
+            .write_to(&mut Cursor::new(&mut wide), image::ImageFormat::Png)
+            .unwrap();
+        let mut tall = Vec::new();
+        image::RgbaImage::new(4, 8)
+            .write_to(&mut Cursor::new(&mut tall), image::ImageFormat::Png)
+            .unwrap();
+
+        let path = plain_zip(
+            "order",
+            "cbz",
+            &[
+                ("10.png", wide),
+                ("note.txt", b"hello".to_vec()),
+                ("2.png", tall),
+            ],
+        );
+        let sizes = outline(&path).unwrap();
+        assert_eq!(sizes.len(), 2);
+        assert!(sizes[0].is_portrait());
+        assert!(!sizes[1].is_portrait());
+        let frame = decode_frame(&path, 0, 256, 256).unwrap();
+        assert_eq!(frame.size, [4, 8]);
+        std::fs::remove_file(path).unwrap();
+    }
+
+    #[test]
+    fn zip_error_messages_cover_empty_and_corrupt_files() {
+        let empty = plain_zip("empty", "zip", &[("note.txt", b"x".to_vec())]);
+        assert_eq!(
+            outline(&empty).err().as_deref(),
+            Some("このファイルには画像がありません")
+        );
+        std::fs::remove_file(empty).unwrap();
+
+        let corrupt =
+            std::env::temp_dir().join(format!("pixhive-zip-corrupt-{}.zip", std::process::id()));
+        std::fs::write(&corrupt, b"not a zip").unwrap();
+        assert_eq!(
+            outline(&corrupt).err().as_deref(),
+            Some("このファイルは保護されています")
+        );
+        std::fs::remove_file(corrupt).unwrap();
     }
 }
