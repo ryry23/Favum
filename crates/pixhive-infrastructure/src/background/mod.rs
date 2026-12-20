@@ -63,11 +63,11 @@ fn decode_scoped(
         return Err("画像を開けません".into());
     }
     if let Some(frame) = frame {
-        super::document::decode_frame(path, frame, width, height)
+        super::document::decode_frame(path, frame, width, height).map_err(|e| e.to_string())
     } else if animate {
-        super::imaging::decode_display(path, width, height)
+        super::imaging::decode_display(path, width, height).map_err(|e| e.to_string())
     } else {
-        super::imaging::decode(path, width, height)
+        super::imaging::decode(path, width, height).map_err(|e| e.to_string())
     }
 }
 // Keep only the latest waiting hover. A running decode can finish independently.
@@ -316,6 +316,7 @@ impl BackgroundPort for WorkerBackend {
             }
             let result = if super::filesystem::valid(&root, &path) {
                 super::document::outline(&path)
+                    .map_err(|e| e.to_string())
                     .map_err(|e| pixhive_application::error::ViewerError::FileUnavailable(Some(e)))
             } else {
                 Err(pixhive_application::error::ViewerError::FileUnavailable(

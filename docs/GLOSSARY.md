@@ -22,6 +22,10 @@
 | 書籍 | `documents` | フォルダ内のEPUBまたはPDF。画像の送り順には含めない |
 | 動画・音声 | `media` | フォルダ内の対応する動画または音声。画像の送り順には含めない。書籍とも別 |
 | 再生 | `playback` | 動画または音声を先頭から進め、止め、位置を移すこと。画像の前後移動とは別 |
+| 再生状態 | `Playback` | 開いている1件の動画または音声の再生位置、時計、終了判定を保持する型（旧 `Session`） |
+| 再生エラー | `PlaybackError` | `infrastructure/playback` 内部の失敗種類。境界で `ViewerError` に変換する |
+| 書籍エラー | `DocumentError` | `infrastructure/document` 内部の失敗種類。境界で `ViewerError` に変換する |
+| 画像エラー | `ImagingError` | `infrastructure/imaging` 内部の失敗種類。境界で `ViewerError` に変換する |
 | 音量 | `volume` | 動画と音声の大きさ。0から1。アプリ全体で持ち、再起動でも戻す |
 | フレーム | `frame` | 書籍内の1枚。EPUBでは収録画像、PDFではそのページの描画結果 |
 | 一覧の選択位置 | `BrowserState.selection` | 子フォルダ、書籍、動画・音声、画像の順で並べたときの位置 |

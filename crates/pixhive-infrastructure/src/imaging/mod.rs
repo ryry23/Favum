@@ -7,9 +7,29 @@ use image::{
 use pixhive_application::loading::{AnimationFrame, DecodedImage, PixelOrder, fit_long_side};
 use pixhive_domain::image::ImageMetadata;
 use std::{
+    fmt,
     io::{BufRead, Cursor, Seek},
     path::Path,
 };
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub(super) enum ImagingError {
+    Message(String),
+}
+
+impl fmt::Display for ImagingError {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self {
+            Self::Message(msg) => f.write_str(msg),
+        }
+    }
+}
+
+impl From<String> for ImagingError {
+    fn from(msg: String) -> Self {
+        Self::Message(msg)
+    }
+}
 
 pub(super) const MAX_ALLOC: u64 = 256 * 1024 * 1024;
 const MAX_SIDE: u32 = 32768;
@@ -68,14 +88,18 @@ pub(super) fn metadata(path: &Path) -> ImageMetadata {
     }
     read_header(path).map(|h| h.size).unwrap_or_default()
 }
-pub(super) fn decode(path: &Path, frame_w: u32, frame_h: u32) -> Result<DecodedImage, String> {
+pub(super) fn decode(
+    path: &Path,
+    frame_w: u32,
+    frame_h: u32,
+) -> Result<DecodedImage, ImagingError> {
     decode_with_options(path, frame_w, frame_h, false)
 }
 pub(super) fn decode_display(
     path: &Path,
     frame_w: u32,
     frame_h: u32,
-) -> Result<DecodedImage, String> {
+) -> Result<DecodedImage, ImagingError> {
     decode_with_options(path, frame_w, frame_h, true)
 }
 fn decode_with_options(
@@ -83,9 +107,9 @@ fn decode_with_options(
     frame_w: u32,
     frame_h: u32,
     animate: bool,
-) -> Result<DecodedImage, String> {
+) -> Result<DecodedImage, ImagingError> {
     if raw_preview::is_raw(path) {
-        let bytes = raw_preview::read_file(path)?;
+        let bytes = raw_preview::read_file(path).map_err(ImagingError::from)?;
         return decode_bytes(&bytes, frame_w, frame_h);
     }
     let header = read_header(path);
@@ -120,7 +144,7 @@ fn decode_with_options(
             .into()),
         }
     })();
-    result.map_err(|e| e.to_string())
+    result.map_err(|e| ImagingError::Message(e.to_string()))
 }
 fn normalize_gif_delay_ms(numer: u32, denom: u32) -> u32 {
     let ms = numer.checked_div(denom).unwrap_or(0);
@@ -199,7 +223,7 @@ pub(super) fn decode_bytes(
     bytes: &[u8],
     frame_w: u32,
     frame_h: u32,
-) -> Result<DecodedImage, String> {
+) -> Result<DecodedImage, ImagingError> {
     let edge = bytes_edge(bytes, frame_w, frame_h);
     let result = (|| -> Result<DecodedImage, Box<dyn std::error::Error>> {
         let format = image::guess_format(bytes).ok();
@@ -231,7 +255,7 @@ pub(super) fn decode_bytes(
             edge,
         )
     })();
-    result.map_err(|e| e.to_string())
+    result.map_err(|e| ImagingError::Message(e.to_string()))
 }
 fn full<R: BufRead + Seek>(
     mut reader: ImageReader<R>,
