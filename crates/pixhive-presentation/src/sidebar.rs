@@ -34,6 +34,20 @@ pub(super) const RULE_FAVORITES: u32 = 0x463d37;
 pub(super) const ROOT_INDENT: f32 = 16.;
 pub(super) const ROOT_LINE_LEFT: f32 = 19.;
 
+pub(super) fn split_bracket_prefix(name: &str) -> Option<(&str, &str)> {
+    let rest = name.strip_prefix('[')?;
+    let end = rest.find(']')?;
+    if end == 0 {
+        return None;
+    }
+    let prefix = &name[..end + 2];
+    let body = rest[end + 1..].trim_start();
+    if body.is_empty() {
+        return None;
+    }
+    Some((prefix, body))
+}
+
 pub(super) fn rule_color(group: NavGroup) -> u32 {
     if group == NavGroup::Favorites {
         RULE_FAVORITES
@@ -597,5 +611,22 @@ mod tests {
             &origin,
             &sub
         ));
+    }
+
+    #[test]
+    fn split_bracket_prefix_splits_only_nonempty_prefix_and_body() {
+        assert_eq!(
+            super::split_bracket_prefix("[1000000000 (Billion)] 夏色キャンバス"),
+            Some(("[1000000000 (Billion)]", "夏色キャンバス"))
+        );
+        assert_eq!(
+            super::split_bracket_prefix("[Circle]Title"),
+            Some(("[Circle]", "Title"))
+        );
+        assert_eq!(super::split_bracket_prefix("[2026]"), None);
+        assert_eq!(super::split_bracket_prefix("[2026]   "), None);
+        assert_eq!(super::split_bracket_prefix("[] Title"), None);
+        assert_eq!(super::split_bracket_prefix("01_同人誌"), None);
+        assert_eq!(super::split_bracket_prefix("(([LOOPTHELOOP] Title"), None);
     }
 }

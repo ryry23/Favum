@@ -228,6 +228,10 @@ impl Viewer {
             .unwrap_or(path.as_os_str())
             .to_string_lossy()
             .into_owned();
+        let display_name = match sidebar::split_bracket_prefix(&name) {
+            Some((_, body)) => body.to_owned(),
+            None => name,
+        };
         let toggle = path.clone();
         let select = path.clone();
         let mut row = div()
@@ -238,7 +242,7 @@ impl Viewer {
             .flex()
             .relative()
             .flex_none()
-            .h(px(28.))
+            .h(px(NAV_ROW))
             .w_full()
             .pl(px(sidebar::ROOT_INDENT + depth as f32 * 14.))
             .bg(rgb(sidebar::nav_bg(group, active)))
@@ -340,7 +344,7 @@ impl Viewer {
                 .items_center()
                 .h_full()
                 .min_w_0()
-                .child(div().min_w_0().truncate().child(name))
+                .child(div().min_w_0().truncate().child(display_name))
                 .on_click(cx.listener(move |v, _, _, cx| {
                     if !v.service.view_model().is_picking() {
                         v.command(tree_name_command(select.clone()), cx);
