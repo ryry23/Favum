@@ -19,7 +19,7 @@ main.rs：具体的な実装を生成して接続するComposition Root
 
 ## GPUIと起動処理
 
-`src/main.rs` がViewerService、WorkerBackend、FileSettingsStoreを接続し、ウィンドウ状態を復元・保存する。`build.rs` は Windows の配布EXEへ `assets/pixhive.ico` と、Common Controls 6.0 を要求するアプリケーションマニフェストを埋め込む。
+`src/main.rs` がViewerService、WorkerBackend、FileSettingsStoreを接続し、`WindowStateStore`（`infrastructure/window_state.rs`）経由でウィンドウ状態を復元・保存する。`build.rs` は Windows の配布EXEへ `assets/pixhive.ico` と、Common Controls 6.0 を要求するアプリケーションマニフェストを埋め込む。
 `src/presentation/` は入力の優先順位と各部品の接続（mod.rs）、画像ペインの要求枠・表示単位・先読み要求・配置と描画（image_pane.rs）、シークバーの入力・プレビュー・描画（seek_bar.rs）、RenderImageの寿命と先読みの実バイト上限（image_cache.rs）、純粋な矩形計算とシーク座標（layout.rs）を担当する。BGRAへの並べ替えはデコードしたスレッドで行う。同じ表示要求の再送はしない。Domain／Application／InfrastructureにGPUI型は導入しない。依存方向の回帰検査にも `gpui::` を追加する。
 
 ワーカーの完了通知は容量1のasync-channelでまとめ、GPUIの非同期タスクから再描画を通知する。アイドル時の定周期ポーリングはしない。画像の保持対象から外れた際はGPUIの画像アトラスも解放する。先読みはCPU上のRenderImage準備までで、初描画時のGPU転送費用は比較計測で別に扱う。
@@ -88,4 +88,4 @@ Presentation は GPUI のウィンドウから全画面状態を取得し、タ�
 
 ViewerService.tab に選択中の TabState、BackgroundTabs にその他のタブを表示順で保持する。ナビ開閉はタブではなく ViewerService が持ち、切り替え先にも同じ状態を使う。走査結果は切り替え先に引き継ぎ、非表示タブには現在フォルダのスナップショットを残す。中クリックによる新規タブは直接対象の履歴から始める。履歴は画像パスを保持し、デコード結果は保持しない。背面のフォルダ取得は通常移動と別の要求IDで管理し、起点変更時に待機中の要求を破棄する。
 
-ViewerService（`viewing/service.rs`）は生成、保存、選択中タブの参照、コマンドの振り分けに限る。タブの列は `background_tabs.rs` の BackgroundTabs。タブの入れ替え・選択・閉じる・背面の待ち行列は `tabs.rs`。再起動時のスナップショットと復元は `restore.rs`。TabState の現在フォルダと画像表示の開始は `tab.rs`。
+ViewerService（`viewing/service.rs`）は生成、保存、選択中タブの参照、コマンドの振り分けに限る。お気に入り・指定フォルダ・最近開いたフォルダは `domain/library.rs` の `Library` に保持する。要求 ID・一覧世代には `application/ids.rs` の newtype（`Epoch` / `VisitId` / `PreviewId` / `OpenId`）を使う。タブの列は `background_tabs.rs` の BackgroundTabs。タブの入れ替え・選択・閉じる・背面の待ち行列は `tabs.rs`。再起動時のスナップショットと復元は `restore.rs`。TabState の現在フォルダと画像表示の開始は `tab.rs`。いずれも `viewing/mod.rs` 配下の通常モジュール（`#[path]` 不使用）。
