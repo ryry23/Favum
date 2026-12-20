@@ -143,7 +143,7 @@ fn downscale_png(file: impl BufRead + Seek, edge: u32) -> Result<Option<DecodedI
         };
         let data = next.data();
         if data.len() < into.len() {
-            return Err("PNGの行が足りません".into());
+            return Err("画像を読み込めません".into());
         }
         into.copy_from_slice(&data[..into.len()]);
         Ok(true)
@@ -274,7 +274,7 @@ fn bin_rows(
     flush(&mut sum, &mut count, &mut rgba);
     let expected = (dst_w * dst_h * 4) as usize;
     if rgba.len() != expected {
-        return Err("縮小後の寸法が合いません".into());
+        return Err("画像を読み込めません".into());
     }
     Ok(rgba)
 }

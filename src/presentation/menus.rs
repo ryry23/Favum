@@ -51,6 +51,7 @@ impl Popup {
 }
 fn submenu(label: &'static str, cx: &mut Context<Viewer>) -> Stateful<Div> {
     item("submenu", label)
+        .child("▶")
         .on_hover(cx.listener(|v, over: &bool, _, cx| {
             if *over && !v.submenu_open {
                 v.submenu_open = true;
@@ -92,6 +93,8 @@ fn item(id: impl Into<ElementId>, label: impl Into<SharedString>) -> Stateful<Di
     div()
         .id(id)
         .h(px(32.))
+        .justify_between()
+        .whitespace_nowrap()
         .px_2()
         .flex()
         .items_center()
@@ -128,10 +131,6 @@ impl Viewer {
     ) -> Div {
         let pos = popup.position;
         let viewing = !popup.main_menu && popup.target.is_none() && self.service.state().viewing;
-        let wide = matches!(
-            popup.target,
-            Some(MenuTarget::TreeFolder(_) | MenuTarget::Registered(_) | MenuTarget::Favorite(_))
-        ) || viewing;
         let reserve = match &popup.target {
             Some(MenuTarget::TreeFolder(_)) => 76.,
             Some(MenuTarget::Registered(_)) => 128.,
@@ -142,7 +141,7 @@ impl Viewer {
             None if viewing => 188.,
             None => 80.,
         };
-        let x = f32::from(pos.x).min((w - if wide { 360. } else { 182. }).max(0.));
+        let x = f32::from(pos.x).min((w - if viewing { 360. } else { 182. }).max(0.));
         let y = f32::from(pos.y).min((h - reserve).max(0.));
         let mut overlay = div()
             .absolute()
@@ -171,7 +170,6 @@ impl Viewer {
         if let Some(target) = popup.target.clone() {
             return match target {
                 MenuTarget::Registered(folder) => {
-                    menu = panel_width(x, y, 280.);
                     let reveal = folder.clone();
                     let remove = folder.clone();
                     if self.service.tree_open() == Some(&folder) {
@@ -188,13 +186,11 @@ impl Viewer {
                             ),
                         )
                         .child(separator())
-                        .child(
-                            item("unlist", "一覧から外す（ファイルはそのまま）").on_click(
-                                cx.listener(move |v, _, _, cx| {
-                                    v.command(ViewerCommand::RemoveOpened(remove.clone()), cx)
-                                }),
-                            ),
-                        ),
+                        .child(item("unlist", "一覧から外す").on_click(cx.listener(
+                            move |v, _, _, cx| {
+                                v.command(ViewerCommand::RemoveOpened(remove.clone()), cx)
+                            },
+                        ))),
                     )
                 }
                 MenuTarget::Favorite(folder) => {
@@ -218,7 +214,7 @@ impl Viewer {
                 MenuTarget::TreeFolder(folder) => {
                     let path = folder.clone();
                     let label = if self.service.favorites().any(|p| p == &path) {
-                        "お気に入りから削除"
+                        "お気に入りから外す"
                     } else {
                         "お気に入りに追加"
                     };
@@ -227,23 +223,22 @@ impl Viewer {
                             v.command(ViewerCommand::ToggleFavorite(path.clone()), cx)
                         },
                     )));
-                    overlay = overlay.child(menu.child(submenu("開く　　　　　　 ▶", cx)));
-                    if self.submenu_open {
-                        overlay = overlay.child(panel(x + 180., y).child(
-                            item("explorer", "エクスプローラ").on_click(cx.listener(
+
+                    overlay.child(
+                        menu.child(
+                            item("explorer", "エクスプローラで開く").on_click(cx.listener(
                                 move |v, _, _, cx| {
                                     v.command(ViewerCommand::OpenInExplorer(folder.clone()), cx)
                                 },
                             )),
-                        ));
-                    }
-                    overlay
+                        ),
+                    )
                 }
                 MenuTarget::ListFolder { index, path } => {
                     let reveal = path.clone();
                     let favorite = path;
                     let label = if self.service.favorites().any(|p| p == &favorite) {
-                        "お気に入りから削除"
+                        "お気に入りから外す"
                     } else {
                         "お気に入りに追加"
                     };
@@ -281,7 +276,7 @@ impl Viewer {
         }
         if viewing {
             if self.service.media_path().is_none() {
-                menu = menu.child(submenu("表示モード　　　 ▶", cx));
+                menu = menu.child(submenu("表示モード", cx));
             }
             if let Some(path) = self.service.viewing_path().cloned() {
                 menu = menu.child(item("reveal", "エクスプローラで表示").on_click(cx.listener(
@@ -289,24 +284,27 @@ impl Viewer {
                 )));
             }
             if !fullscreen {
-                menu = menu.child(item("fullscreen", "全画面　　　　F").on_click(cx.listener(
-                    |v, _, window, cx| {
-                        v.menu = None;
-                        v.submenu_open = false;
-                        v.toggle_fullscreen(window, cx);
-                    },
-                )));
+                menu = menu.child(
+                    item("fullscreen", "全画面")
+                        .child("F")
+                        .on_click(cx.listener(|v, _, window, cx| {
+                            v.menu = None;
+                            v.submenu_open = false;
+                            v.toggle_fullscreen(window, cx);
+                        })),
+                );
             }
             if fullscreen || self.service.can_navigate(Step::Back) {
                 menu = menu.child(separator()).child(
                     item(
                         "close",
                         if fullscreen {
-                            "全画面を解除　Esc"
+                            "全画面を解除"
                         } else {
-                            "一覧に戻る　Esc"
+                            "一覧に戻る"
                         },
                     )
+                    .child("Esc")
                     .on_click(cx.listener(|v, _, window, cx| {
                         v.menu = None;
                         v.submenu_open = false;
@@ -320,11 +318,12 @@ impl Viewer {
                 menu = panel_width(x, y, RECENT_MENU);
             }
             menu = menu.child(
-                item("open", "フォルダを開く… Ctrl+O")
+                item("open", "フォルダを開く…")
+                    .child("Ctrl+O")
                     .on_click(cx.listener(|v, _, _, cx| v.command(ViewerCommand::PickFolder, cx))),
             );
             if has_recent {
-                menu = menu.child(submenu("最近開いたフォルダ ▶", cx));
+                menu = menu.child(submenu("最近のフォルダ", cx));
             }
         }
         overlay = overlay.child(
@@ -365,7 +364,7 @@ impl Viewer {
                 sub_w,
             );
             for (id, label, mode) in [
-                ("single", "通常表示", DisplayMode::Single),
+                ("single", "1枚表示", DisplayMode::Single),
                 ("to-left", "見開き（右→左）", DisplayMode::ToLeft),
                 ("to-right", "見開き（左→右）", DisplayMode::ToRight),
             ] {

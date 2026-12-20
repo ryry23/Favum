@@ -407,7 +407,7 @@ mod engine {
         }
         pub fn open(&mut self, path: &Path) -> Result<Opened, String> {
             if !self.started {
-                return Err("再生の準備ができません".into());
+                return Err("再生できません".into());
             }
             if !is_media(path) {
                 return Err("ファイルを開けません".into());
@@ -640,10 +640,10 @@ mod engine {
                 (*position.Anonymous.Anonymous).Anonymous.hVal = ticks;
                 self.reader
                     .Flush(stream(MF_SOURCE_READER_ANY_STREAM))
-                    .map_err(|_| "位置を移せません".to_string())?;
+                    .map_err(|_| "再生位置を変更できません".to_string())?;
                 self.reader
                     .SetCurrentPosition(&GUID::zeroed(), &position)
-                    .map_err(|_| "位置を移せません".to_string())?;
+                    .map_err(|_| "再生位置を変更できません".to_string())?;
             }
             if self.has_video {
                 self.pull_video_frame()?;
@@ -847,13 +847,13 @@ mod engine {
             unsafe {
                 let enumerator: IMMDeviceEnumerator =
                     CoCreateInstance(&MMDeviceEnumerator, None, CLSCTX_ALL)
-                        .map_err(|_| "音声を出せません".to_string())?;
+                        .map_err(|_| "音声を再生できません".to_string())?;
                 let device = enumerator
                     .GetDefaultAudioEndpoint(eRender, eConsole)
-                    .map_err(|_| "音声を出せません".to_string())?;
+                    .map_err(|_| "音声を再生できません".to_string())?;
                 let client: IAudioClient = device
                     .Activate(CLSCTX_ALL, None)
-                    .map_err(|_| "音声を出せません".to_string())?;
+                    .map_err(|_| "音声を再生できません".to_string())?;
                 client
                     .Initialize(
                         AUDCLNT_SHAREMODE_SHARED,
@@ -864,14 +864,14 @@ mod engine {
                         &format,
                         None,
                     )
-                    .map_err(|_| "音声を出せません".to_string())?;
+                    .map_err(|_| "音声を再生できません".to_string())?;
                 let render = client
                     .GetService::<IAudioRenderClient>()
-                    .map_err(|_| "音声を出せません".to_string())?;
+                    .map_err(|_| "音声を再生できません".to_string())?;
                 let session_volume = client.GetService::<ISimpleAudioVolume>().ok();
                 let buffer_frames = client
                     .GetBufferSize()
-                    .map_err(|_| "音声を出せません".to_string())?;
+                    .map_err(|_| "音声を再生できません".to_string())?;
                 Ok(Self {
                     client,
                     render,
@@ -892,7 +892,7 @@ mod engine {
         }
         fn start(&self) -> Result<(), String> {
             // SAFETY: client was initialized on this playback thread.
-            unsafe { self.client.Start() }.map_err(|_| "音声を出せません".into())
+            unsafe { self.client.Start() }.map_err(|_| "音声を再生できません".into())
         }
         fn stop(&self) {
             // SAFETY: client was initialized on this playback thread.
@@ -913,7 +913,7 @@ mod engine {
                 let padding = self
                     .client
                     .GetCurrentPadding()
-                    .map_err(|_| "音声を出せません".to_string())?;
+                    .map_err(|_| "音声を再生できません".to_string())?;
                 let available = self.buffer_frames.saturating_sub(padding);
                 if available == 0 {
                     return Ok(());
@@ -930,7 +930,7 @@ mod engine {
                 let ptr = self
                     .render
                     .GetBuffer(frames)
-                    .map_err(|_| "音声を出せません".to_string())?;
+                    .map_err(|_| "音声を再生できません".to_string())?;
                 let bytes = frames as usize * self.block_align as usize;
                 let dest = std::slice::from_raw_parts_mut(ptr, bytes);
                 for slot in dest.iter_mut() {
@@ -941,7 +941,7 @@ mod engine {
                 }
                 self.render
                     .ReleaseBuffer(frames, 0)
-                    .map_err(|_| "音声を出せません".to_string())?;
+                    .map_err(|_| "音声を再生できません".to_string())?;
             }
             Ok(())
         }

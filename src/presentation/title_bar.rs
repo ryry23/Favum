@@ -12,7 +12,7 @@ const BUTTONS: [(&str, &str, Option<Step>); 4] = [
     ("\u{e700}", "メニュー", None),
     ("\u{e72b}", "戻る（Alt + ←）", Some(Step::Back)),
     ("\u{e72a}", "進む（Alt + →）", Some(Step::Forward)),
-    ("\u{e74a}", "親フォルダへ移動（Backspace）", Some(Step::Up)),
+    ("\u{e74a}", "親フォルダへ（Backspace）", Some(Step::Up)),
 ];
 const CONTROLS: f32 = 3. * 46.;
 const DRAG: f32 = 28.;

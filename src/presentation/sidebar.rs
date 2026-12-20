@@ -41,7 +41,7 @@ impl Viewer {
         let selected = group == NavGroup::Favorites && self.service.favorites_list();
         let label = match group {
             NavGroup::Favorites => "お気に入り",
-            NavGroup::Opened => "指定フォルダ",
+            NavGroup::Opened => "フォルダ",
         };
         let mut header = div()
             .flex_none()

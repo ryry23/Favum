@@ -474,7 +474,7 @@ impl Viewer {
                     if self.service.favorites_list() {
                         "お気に入りはありません".into()
                     } else {
-                        "画像がありません".into()
+                        "空のフォルダ".into()
                     }
                 }));
             }

@@ -59,7 +59,7 @@ pub(super) fn decode_frame(
     let height = pixmap.height() as usize;
     let rgba = straight_alpha(pixmap.data_as_u8_slice());
     if rgba.len() < width * height * 4 {
-        return Err("書籍を開けません".into());
+        return Err("ファイルを開けません".into());
     }
     downsample(width as u32, height as u32, rgba, edge)
 }
@@ -101,13 +101,13 @@ fn downsample(width: u32, height: u32, rgba: Vec<u8>, edge: u32) -> Result<Decod
         FilterType, PixelType, ResizeAlg, ResizeOptions, Resizer, images::Image,
     };
     let src = Image::from_vec_u8(width, height, rgba, PixelType::U8x4)
-        .map_err(|_| "書籍を開けません".to_string())?;
+        .map_err(|_| "ファイルを開けません".to_string())?;
     let mut dest = Image::new(dst_w, dst_h, PixelType::U8x4);
     let mut resizer = Resizer::new();
     let options = ResizeOptions::new().resize_alg(ResizeAlg::Convolution(FilterType::Box));
     resizer
         .resize(&src, &mut dest, &options)
-        .map_err(|_| "書籍を開けません".to_string())?;
+        .map_err(|_| "ファイルを開けません".to_string())?;
     Ok(DecodedImage::rgba(
         [dst_w as usize, dst_h as usize],
         dest.into_vec(),
@@ -137,7 +137,7 @@ fn open(path: &Path) -> Result<Pdf, String> {
         if lower.contains("encrypt") || lower.contains("password") {
             "このファイルは保護されています".into()
         } else {
-            format!("書籍を開けません ({text})")
+            format!("ファイルを開けません ({text})")
         }
     })
 }

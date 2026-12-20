@@ -35,7 +35,7 @@ pub(super) fn outline(path: &Path) -> Result<Vec<ImageMetadata>, String> {
     match extension(path).as_deref() {
         Some("epub") => epub_outline(path),
         Some("pdf") => pdf::outline(path),
-        _ => Err("書籍を開けません".into()),
+        _ => Err("ファイルを開けません".into()),
     }
 }
 
@@ -48,7 +48,7 @@ pub(super) fn decode_frame(
     match extension(path).as_deref() {
         Some("epub") => epub_frame(path, frame, frame_w, frame_h),
         Some("pdf") => pdf::decode_frame(path, frame, frame_w, frame_h),
-        _ => Err("書籍を開けません".into()),
+        _ => Err("ファイルを開けません".into()),
     }
 }
 
@@ -110,7 +110,7 @@ fn epub_frame(path: &Path, frame: u32, frame_w: u32, frame_h: u32) -> Result<Dec
 
 fn open_zip(path: &Path) -> Result<zip::ZipArchive<File>, String> {
     let file = File::open(path).map_err(|e| e.to_string())?;
-    let archive = zip::ZipArchive::new(file).map_err(|e| format!("書籍を開けません ({e})"))?;
+    let archive = zip::ZipArchive::new(file).map_err(|e| format!("ファイルを開けません ({e})"))?;
     if archive.index_for_name("META-INF/encryption.xml").is_some() {
         return Err("このファイルは保護されています".into());
     }
@@ -129,10 +129,10 @@ fn read_spine(path: &Path) -> Result<Vec<String>, String> {
                 .and_then(|node| node.attribute("full-path"))
                 .map(str::to_string)
         })
-        .ok_or("書籍を開けません")?;
+        .ok_or("ファイルを開けません")?;
     let package = read_zip(&mut archive, &opf)?;
     let package = String::from_utf8_lossy(&package);
-    let doc = Document::parse(&package).map_err(|_| "書籍を開けません".to_string())?;
+    let doc = Document::parse(&package).map_err(|_| "ファイルを開けません".to_string())?;
     let mut manifest = HashMap::new();
     for item in doc.descendants().filter(|n| n.tag_name().name() == "item") {
         let Some(id) = item.attribute("id") else {
@@ -257,7 +257,7 @@ fn read_zip(archive: &mut zip::ZipArchive<File>, name: &str) -> Result<Vec<u8>, 
                 break 'entry file;
             }
         }
-        return Err(format!("書籍を開けません ({name})"));
+        return Err(format!("ファイルを開けません ({name})"));
     };
     let mut bytes = Vec::new();
     file.read_to_end(&mut bytes).map_err(|e| e.to_string())?;

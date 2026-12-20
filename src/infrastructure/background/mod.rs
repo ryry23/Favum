@@ -241,7 +241,7 @@ impl BackgroundPort for WorkerBackend {
             let result = if super::filesystem::valid(&root, &path) {
                 super::document::outline(&path)
             } else {
-                Err("書籍を開けません".into())
+                Err("ファイルを開けません".into())
             };
             if token.load(Ordering::Relaxed) != generation {
                 return;

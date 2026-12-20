@@ -69,7 +69,7 @@ fn explorer_args(path: &Path) -> Result<Vec<std::ffi::OsString>, String> {
 pub(super) fn canonical_folder(path: &Path) -> Result<PathBuf, String> {
     let path = std::path::absolute(path).map_err(|e| e.to_string())?;
     if !clean(&path) {
-        return Err("起点フォルダを開けません".into());
+        return Err("フォルダを開けません".into());
     }
     fs::canonicalize(path).map_err(|e| e.to_string())
 }
@@ -82,7 +82,7 @@ pub(super) fn visit(destination: Destination) -> Result<Visit, String> {
         }
         Destination::Restore(saved, child) => {
             if !clean(&saved) {
-                return Err("起点フォルダを復元できません".into());
+                return Err("前回のフォルダを開けません".into());
             }
             let root = fs::canonicalize(&saved).map_err(|e| e.to_string())?;
             let folder = child
