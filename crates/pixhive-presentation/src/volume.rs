@@ -36,9 +36,10 @@ impl VolumePopup {
 
 impl Viewer {
     pub(super) fn volume_visible(&self, cx: &App) -> bool {
-        self.volume
-            .read(cx)
-            .visible(self.service.view_model().viewing_media(), self.menu.is_some())
+        self.volume.read(cx).visible(
+            self.service.view_model().viewing_media(),
+            self.menu.is_some(),
+        )
     }
     pub(super) fn reveal_volume(&mut self, cx: &mut Context<Self>) {
         let token = self.volume.update(cx, |v, cx| {
@@ -53,7 +54,7 @@ impl Viewer {
             cx.background_executor()
                 .timer(Duration::from_millis(layout::VOLUME_HIDE_MS))
                 .await;
-            let _ = volume.update(cx, |v, cx| {
+            volume.update(cx, |v, cx| {
                 if v.hide_token == token {
                     v.shown = None;
                     cx.notify();

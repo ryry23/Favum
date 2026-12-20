@@ -7,6 +7,7 @@ impl Viewer {
                 .update(cx, |cache, _| cache.present(&[], &[]));
         }
     }
+    #[allow(clippy::too_many_arguments)]
     pub(super) fn attach_images(
         &mut self,
         mut root: Stateful<Div>,
@@ -69,7 +70,9 @@ impl Viewer {
                 .into_iter()
                 .map(|range| {
                     range
-                        .filter_map(|index| request_at(index).map(|request| cache.resolve(&request)))
+                        .filter_map(|index| {
+                            request_at(index).map(|request| cache.resolve(&request))
+                        })
                         .collect()
                 })
                 .collect()
@@ -79,7 +82,10 @@ impl Viewer {
         if viewing_preview(state.viewing, &preview) {
             groups.insert(
                 0,
-                preview.iter().map(|request| cache.resolve(request)).collect(),
+                preview
+                    .iter()
+                    .map(|request| cache.resolve(request))
+                    .collect(),
             );
         }
         let ratios: Vec<_> = indices
@@ -149,6 +155,7 @@ impl Viewer {
         }
         root
     }
+    #[allow(clippy::too_many_arguments)]
     fn attach_media(
         &mut self,
         mut root: Stateful<Div>,

@@ -127,7 +127,9 @@ impl Viewer {
             && layout::in_seek_hit(x, y, footer, track)
         {
             let viewing_media = self.service.view_model().viewing_media();
-            let preview_index = (!viewing_media).then(|| self.seek_index_at(track, x)).flatten();
+            let preview_index = (!viewing_media)
+                .then(|| self.seek_index_at(track, x))
+                .flatten();
             self.seek.update(cx, |s, _| {
                 s.x = x;
                 s.y = y;
@@ -374,7 +376,12 @@ impl Viewer {
             widths = ratios.iter().map(|ratio| ratio * preview_h).collect();
             total = widths.iter().sum();
         }
-        let origin = layout::preview_left(self.seek.read(cx).x, total, track.left + 2., track.width - 4.);
+        let origin = layout::preview_left(
+            self.seek.read(cx).x,
+            total,
+            track.left + 2.,
+            track.width - 4.,
+        );
         let top = footer_top - 10. - preview_h;
         let edge = layout::thumbnail_request(layout::SEEK_PREVIEW, scale);
         let requests = self.requests_for_unit(&unit, edge, edge);
