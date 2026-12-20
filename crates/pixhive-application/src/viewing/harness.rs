@@ -59,6 +59,105 @@ impl FakeIo {
     }
 }
 
+impl crate::ports::EffectRunner for FakeBackend {
+    fn run(&mut self, effects: Vec<crate::effect::Effect>) {
+        use crate::effect::{Effect, MediaEffect};
+        for effect in effects {
+            match effect {
+                Effect::Visit { id, destination } => self.visit(id.get(), destination),
+                Effect::Activate { generation, scope } => {
+                    self.set_generation(generation);
+                    self.replace_images(Vec::new(), Vec::new());
+                    self.stop_media();
+                    self.set_scope(scope);
+                }
+                Effect::ScanFolder { epoch, scope, path } => {
+                    self.set_scope(scope);
+                    self.scan_folder(epoch.get(), path);
+                }
+                Effect::ScanCover { epoch, scope, path } => {
+                    self.set_scope(scope);
+                    self.scan_cover(epoch.get(), path);
+                }
+                Effect::ScanTree { epoch, scope, path } => {
+                    self.set_scope(scope);
+                    self.scan_tree(epoch.get(), path);
+                }
+                Effect::ReadMetadata { generation, images } => {
+                    self.read_metadata(generation, images);
+                }
+                Effect::ReadFrames {
+                    generation,
+                    scope,
+                    path,
+                } => {
+                    self.set_scope(scope);
+                    self.read_frames(generation, path);
+                }
+                Effect::ReplaceImages { display, prefetch } => {
+                    self.replace_images(display, prefetch);
+                }
+                Effect::TabPreview(request) => self.request_tab_preview(request),
+                Effect::Media(media) => match media {
+                    MediaEffect::Open { generation, path } => self.open_media(generation, path),
+                    MediaEffect::Play => self.play_media(),
+                    MediaEffect::Pause => self.pause_media(),
+                    MediaEffect::Seek(seconds) => self.seek_media(seconds),
+                    MediaEffect::Stop => self.stop_media(),
+                    MediaEffect::SetVolume(volume) => self.set_media_volume(volume),
+                },
+                Effect::OpenInExplorer { scope, path } => {
+                    self.set_scope(scope);
+                    self.open_in_explorer(path);
+                }
+                Effect::PickFolder => self.pick_folder(),
+                Effect::Save(_) => {}
+            }
+        }
+    }
+
+    fn poll(&mut self) -> Vec<BackgroundEvent> {
+        let mut events = BackgroundPort::poll(self);
+        let snapshot = self.media_snapshot();
+        if !snapshot.path.as_os_str().is_empty()
+            || snapshot.ready
+            || snapshot.playing
+            || snapshot.error.is_some()
+            || snapshot.frame_id != 0
+        {
+            events.push(BackgroundEvent::Media(snapshot));
+        }
+        events
+    }
+}
+
+/// Test `EffectRunner` that records received `Effect`s and returns queued `BackgroundEvent`s.
+#[allow(dead_code)]
+#[derive(Default)]
+pub(super) struct FakeRunner {
+    pub(super) effects: Vec<crate::effect::Effect>,
+    pub(super) events: Vec<BackgroundEvent>,
+}
+
+#[allow(dead_code)]
+impl FakeRunner {
+    pub(super) fn take_effects(&mut self) -> Vec<crate::effect::Effect> {
+        std::mem::take(&mut self.effects)
+    }
+    pub(super) fn push_event(&mut self, event: BackgroundEvent) {
+        self.events.push(event);
+    }
+}
+
+impl crate::ports::EffectRunner for FakeRunner {
+    fn run(&mut self, effects: Vec<crate::effect::Effect>) {
+        self.effects.extend(effects);
+    }
+    fn poll(&mut self) -> Vec<BackgroundEvent> {
+        std::mem::take(&mut self.events)
+    }
+}
+
 pub(super) struct FakeBackend(pub(super) Rc<RefCell<FakeIo>>);
 impl BackgroundPort for FakeBackend {
     fn request_tab_preview(&mut self, request: Option<TabPreviewRequest>) {

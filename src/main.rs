@@ -43,7 +43,12 @@ fn main() {
         let backend = WorkerBackend::new(Arc::new(move || {
             let _ = sender.try_send(());
         }));
-        let service = ViewerService::new(Box::new(backend), Box::new(FileSettingsStore::new(data)));
+        let store = FileSettingsStore::new(data.clone());
+        let runner = pixhive_infrastructure::runtime::Runtime::new(
+            Box::new(backend),
+            Box::new(FileSettingsStore::new(data)),
+        );
+        let service = ViewerService::new(Box::new(runner), Box::new(store));
         let options = WindowOptions {
             window_bounds: Some(initial),
             window_min_size: Some(size(px(360.), px(240.))),

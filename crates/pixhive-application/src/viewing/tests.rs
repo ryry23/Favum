@@ -962,7 +962,10 @@ mod ordering {
         s.execute(ViewerCommand::RefreshFolder);
         assert_eq!(
             io.borrow_mut().take_calls(),
-            vec![Call::ScanFolder(1, "root".into())]
+            vec![
+                Call::SetScope("root".into()),
+                Call::ScanFolder(1, "root".into()),
+            ]
         );
 
         // When `ensure_folder` runs during `settle()` after an uncached arrival (or explicit refresh),
@@ -1178,7 +1181,6 @@ mod ordering {
             vec![
                 Call::SetScope("root/fav".into()),
                 Call::ScanTree(s.generation(), "root/fav/sub".into()),
-                Call::SetScope("active".into()),
             ]
         );
         io.borrow_mut().events.push(BackgroundEvent::Tree {
@@ -1196,7 +1198,6 @@ mod ordering {
             vec![
                 Call::SetScope("root/fav".into()),
                 Call::ScanCover(s.generation(), "root/fav".into()),
-                Call::SetScope("active".into()),
             ]
         );
     }
@@ -1485,6 +1486,7 @@ mod picking_table {
                 // Item index 1 is `root/sub/a.mp4` (after 1 folder). Opens in the same tab with Back history to list!
                 s.execute(ViewerCommand::OpenItem(1));
                 s.poll();
+                s.poll();
             }
         }
 
@@ -1765,7 +1767,10 @@ mod picking_table {
         s.execute(ViewerCommand::RefreshFolder);
         assert_eq!(
             io.borrow_mut().take_calls(),
-            vec![Call::ScanFolder(s.generation(), "picked_root".into())]
+            vec![
+                Call::SetScope("picked_root".into()),
+                Call::ScanFolder(s.generation(), "picked_root".into()),
+            ]
         );
     }
 }

@@ -54,8 +54,10 @@ impl ViewerService {
             target,
             edge,
         });
-        self.backend
-            .request_tab_preview(self.preview_request.clone());
+        let request = self.preview_request.clone();
+        self.effects
+            .push(crate::effect::Effect::TabPreview(request));
+        self.flush_effects();
         self.preview_request.as_ref().map(|r| r.id)
     }
     pub fn take_tab_preview(&mut self) -> Option<DecodedImage> {
@@ -708,6 +710,7 @@ mod tests {
         assert_eq!(s.media_path(), Some(&PathBuf::from("r/clip.mp4")));
         assert_eq!(s.view_count(), 0);
         s.poll();
+        s.poll();
         assert_eq!(io.borrow().media_opens.len(), 1);
         assert!(!s.media().playing);
         s.execute(TogglePlayback);
@@ -720,6 +723,7 @@ mod tests {
         s.execute(ShowList);
         s.poll();
         s.execute(OpenItem(0));
+        s.poll();
         s.poll();
         assert_eq!(s.media().volume, 0.4);
         s.execute(TogglePlayback);

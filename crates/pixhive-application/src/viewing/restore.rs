@@ -107,8 +107,12 @@ impl ViewerService {
         let root = state.root.as_ref().unwrap().clone();
         if let Some((scan_root, path)) = state.pending.pop() {
             self.restoring = Some(state);
-            self.backend
-                .visit(self.visit_id.get(), Destination::Folder(scan_root, path));
+            let id = self.visit_id;
+            self.effects.push(crate::effect::Effect::Visit {
+                id,
+                destination: Destination::Folder(scan_root, path),
+            });
+            self.flush_effects();
             return;
         }
         let mut tabs = Vec::new();

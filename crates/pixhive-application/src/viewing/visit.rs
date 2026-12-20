@@ -157,8 +157,14 @@ impl ViewerService {
         if !self.tab.browser.contents.contains_key(&folder)
             && self.tab.browser.pending.insert(folder.clone())
         {
-            self.backend
-                .scan_folder(self.tab.browser.epoch.get(), folder);
+            let scope = self.tab.root.clone().unwrap_or_default();
+            let epoch = self.tab.browser.epoch;
+            self.effects.push(crate::effect::Effect::ScanFolder {
+                epoch,
+                scope,
+                path: folder,
+            });
+            self.flush_effects();
         }
     }
     /// Child names for an expanded tree node. A folder that already has contents is reused.
@@ -367,8 +373,11 @@ impl ViewerService {
             && let Some(contents) = self.current_contents().filter(|c| !c.images.is_empty())
         {
             self.state_mut().metadata_pending = true;
-            self.backend
-                .read_metadata(self.loading.generation(), contents.images.clone());
+            let generation = self.loading.generation();
+            let images = contents.images.clone();
+            self.effects
+                .push(crate::effect::Effect::ReadMetadata { generation, images });
+            self.flush_effects();
         }
     }
 }

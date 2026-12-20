@@ -4,7 +4,7 @@ use crate::{
     ids::{PreviewId, VisitId},
     loading::{ImageRequest, ImageResult},
     navigation::Destination,
-    ports::{BackgroundEvent, BackgroundPort, MediaSnapshot, SettingsStore},
+    ports::{BackgroundEvent, MediaSnapshot, SettingsStore},
     settings::{AppSettings, NavGroup, thumbnail_edge, thumbnail_pitch, volume},
 };
 use pixhive_domain::{
@@ -60,7 +60,7 @@ pub enum ViewerCommand {
 }
 pub struct ViewerService {
     pub(super) model: super::model::Model,
-    pub(super) backend: Box<dyn BackgroundPort>,
+    pub(super) runner: Box<dyn crate::ports::EffectRunner>,
     pub(super) store: Box<dyn SettingsStore>,
 }
 impl std::ops::Deref for ViewerService {
@@ -162,7 +162,10 @@ impl ViewerService {
     pub fn error(&self) -> Option<&str> {
         self.error.as_deref()
     }
-    pub fn new(backend: Box<dyn BackgroundPort>, mut store: Box<dyn SettingsStore>) -> Self {
+    pub fn new(
+        runner: Box<dyn crate::ports::EffectRunner>,
+        mut store: Box<dyn SettingsStore>,
+    ) -> Self {
         let (mut settings, error) = match store.load() {
             Ok(s) => (s, None),
             Err(e) => (AppSettings::default(), Some(e)),
@@ -199,10 +202,14 @@ impl ViewerService {
                 media_request: None,
                 effects: Default::default(),
             },
-            backend,
+            runner,
             store,
         };
-        service.backend.set_media_volume(service.volume);
+        let initial_volume = service.volume;
+        service.effects.push(crate::effect::Effect::Media(
+            crate::effect::MediaEffect::SetVolume(initial_volume),
+        ));
+        service.flush_effects();
         if let Some(root) = restored {
             service.start(Destination::Restore(root, folder), None);
         }
@@ -354,77 +361,21 @@ impl ViewerService {
             return;
         };
         if self.tab.browser.pending.insert(folder.clone()) {
-            self.backend
-                .scan_folder(self.tab.browser.epoch.get(), folder);
+            let scope = self.tab.root.clone().unwrap_or_default();
+            let epoch = self.tab.browser.epoch;
+            self.effects.push(crate::effect::Effect::ScanFolder {
+                epoch,
+                scope,
+                path: folder,
+            });
+            self.flush_effects();
         }
     }
     /// `current` is the display unit or visible thumbnails; other missing images are prefetch.
     pub(super) fn flush_effects(&mut self) {
         let effects = std::mem::take(&mut self.effects).into_vec();
-        let active_scope = self.tab.root.clone().unwrap_or_default();
-        for effect in effects {
-            match effect {
-                crate::effect::Effect::Visit { id, destination } => {
-                    self.backend.visit(id.get(), destination);
-                }
-                crate::effect::Effect::Activate { generation, scope } => {
-                    self.backend.set_generation(generation);
-                    self.backend.replace_images(Vec::new(), Vec::new());
-                    self.backend.stop_media();
-                    self.backend.set_scope(scope);
-                }
-                crate::effect::Effect::ScanFolder { epoch, scope, path } => {
-                    self.backend.set_scope(scope);
-                    self.backend.scan_folder(epoch.get(), path);
-                }
-                crate::effect::Effect::ScanCover { epoch, scope, path } => {
-                    self.backend.set_scope(scope);
-                    self.backend.scan_cover(epoch.get(), path);
-                    self.backend.set_scope(active_scope.clone());
-                }
-                crate::effect::Effect::ScanTree { epoch, scope, path } => {
-                    self.backend.set_scope(scope);
-                    self.backend.scan_tree(epoch.get(), path);
-                    self.backend.set_scope(active_scope.clone());
-                }
-                crate::effect::Effect::ReadMetadata { generation, images } => {
-                    self.backend.read_metadata(generation, images);
-                }
-                crate::effect::Effect::ReadFrames {
-                    generation,
-                    scope,
-                    path,
-                } => {
-                    self.backend.set_scope(scope);
-                    self.backend.read_frames(generation, path);
-                }
-                crate::effect::Effect::ReplaceImages { display, prefetch } => {
-                    self.backend.replace_images(display, prefetch);
-                }
-                crate::effect::Effect::TabPreview(request) => {
-                    self.backend.request_tab_preview(request);
-                }
-                crate::effect::Effect::Media(media) => match media {
-                    crate::effect::MediaEffect::Open { generation, path } => {
-                        self.backend.open_media(generation, path);
-                    }
-                    crate::effect::MediaEffect::Play => self.backend.play_media(),
-                    crate::effect::MediaEffect::Pause => self.backend.pause_media(),
-                    crate::effect::MediaEffect::Seek(s) => self.backend.seek_media(s),
-                    crate::effect::MediaEffect::Stop => self.backend.stop_media(),
-                    crate::effect::MediaEffect::SetVolume(v) => {
-                        self.backend.set_media_volume(v);
-                    }
-                },
-                crate::effect::Effect::OpenInExplorer { scope, path } => {
-                    self.backend.set_scope(scope);
-                    self.backend.open_in_explorer(path);
-                }
-                crate::effect::Effect::PickFolder => self.backend.pick_folder(),
-                crate::effect::Effect::Save(settings) => {
-                    let _ = self.store.save(&settings);
-                }
-            }
+        if !effects.is_empty() {
+            self.runner.run(effects);
         }
     }
     pub fn request_images(
@@ -875,7 +826,7 @@ impl ViewerService {
     }
     pub fn poll(&mut self) -> Vec<ImageResult> {
         let mut images = Vec::new();
-        for event in self.backend.poll() {
+        for event in self.runner.poll() {
             match event {
                 BackgroundEvent::TabPreview { id, result } => {
                     if self.preview_request.as_ref().is_some_and(|r| r.id == id) {
@@ -898,7 +849,6 @@ impl ViewerService {
             }
         }
         self.settle();
-        self.sync_media();
         self.flush_effects();
         images
     }
@@ -924,13 +874,6 @@ impl ViewerService {
             self.media.playing = true;
         }
         self.media.volume = self.volume;
-    }
-    fn sync_media(&mut self) {
-        if !self.viewing_media() {
-            return;
-        }
-        let snapshot = self.backend.media_snapshot();
-        self.apply_media_snapshot(snapshot);
     }
 }
 impl Drop for ViewerService {
