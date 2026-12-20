@@ -106,8 +106,7 @@ impl ViewerService {
                 nav: self.nav.clone(),
                 volume: self.media_state.volume(),
             })
-            .err()
-            .map(|e| e.to_string());
+            .err();
     }
     pub fn remember_offset(&mut self, offset: f32) {
         self.tab.nav.offset = offset;

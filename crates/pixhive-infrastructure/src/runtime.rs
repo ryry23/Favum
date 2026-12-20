@@ -38,7 +38,7 @@ impl EffectRunner for Runtime {
     fn run(&mut self, effects: Vec<Effect>) {
         for effect in effects {
             match effect {
-                Effect::Visit { id, destination } => self.backend.visit(id.get(), destination),
+                Effect::Visit { id, destination } => self.backend.visit(id, destination),
                 Effect::Activate { generation, scope } => {
                     self.backend.set_generation(generation);
                     self.backend.replace_images(Vec::new(), Vec::new());
@@ -47,15 +47,15 @@ impl EffectRunner for Runtime {
                 }
                 Effect::ScanFolder { epoch, scope, path } => {
                     self.backend.set_scope(scope);
-                    self.backend.scan_folder(epoch.get(), path);
+                    self.backend.scan_folder(epoch, path);
                 }
                 Effect::ScanCover { epoch, scope, path } => {
                     self.backend.set_scope(scope);
-                    self.backend.scan_cover(epoch.get(), path);
+                    self.backend.scan_cover(epoch, path);
                 }
                 Effect::ScanTree { epoch, scope, path } => {
                     self.backend.set_scope(scope);
-                    self.backend.scan_tree(epoch.get(), path);
+                    self.backend.scan_tree(epoch, path);
                 }
                 Effect::ReadMetadata { generation, images } => {
                     self.backend.read_metadata(generation, images);

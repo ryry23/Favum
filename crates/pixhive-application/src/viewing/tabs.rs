@@ -48,7 +48,7 @@ impl ViewerService {
         let edge = edge.clamp(1, 512);
         if let Some(request) = &self.preview.request {
             if Some(&request.target) == target.as_ref() && request.edge == edge {
-                return Some(request.id);
+                return Some(request.id.get());
             }
         } else if target.is_none() {
             return None;
@@ -56,7 +56,7 @@ impl ViewerService {
         self.preview.id = self.preview.id.next();
         self.preview.result = None;
         self.preview.request = target.map(|target| TabPreviewRequest {
-            id: self.preview.id.get(),
+            id: self.preview.id,
             target,
             edge,
         });
@@ -64,7 +64,7 @@ impl ViewerService {
         self.effects
             .push(crate::effect::Effect::TabPreview(request));
         self.flush_effects();
-        self.preview.request.as_ref().map(|r| r.id)
+        self.preview.request.as_ref().map(|r| r.id.get())
     }
     pub fn take_tab_preview(&mut self) -> Option<DecodedImage> {
         self.preview.take_result()
@@ -417,7 +417,7 @@ impl ViewerService {
         own_root: bool,
     ) {
         self.background_tabs.sequence = self.background_tabs.sequence.next();
-        let id = u64::MAX - self.background_tabs.sequence.get();
+        let id = crate::ids::OpenId::new(u64::MAX - self.background_tabs.sequence.get());
         self.background_tabs
             .queue
             .push_back(super::background_tabs::PendingOpen {
@@ -428,12 +428,16 @@ impl ViewerService {
                 own_root,
             });
         self.effects.push(crate::effect::Effect::Visit {
-            id: crate::ids::VisitId::new(id),
+            id: crate::ids::VisitId::new(id.get()),
             destination,
         });
         self.flush_effects();
     }
-    pub(super) fn background_visit(&mut self, id: u64, result: Result<Visit, String>) {
+    pub(super) fn background_visit(
+        &mut self,
+        id: crate::ids::OpenId,
+        result: Result<Visit, crate::error::ViewerError>,
+    ) {
         let Some(entry) = self.background_tabs.queue.iter_mut().find(|e| e.id == id) else {
             return;
         };
@@ -552,7 +556,7 @@ mod tests {
         let b = s.update_tab_preview(Some(2), 1024).unwrap();
         assert_eq!(io.borrow().previews[1].as_ref().unwrap().edge, 512);
         let result = |id, byte| BackgroundEvent::TabPreview {
-            id,
+            id: crate::ids::PreviewId::new(id),
             result: Ok(DecodedImage::rgba([1, 1], vec![byte; 4])),
         };
         io.borrow_mut().events.extend([result(b, 2), result(a, 1)]);

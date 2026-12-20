@@ -261,7 +261,7 @@ fn ensure_tree_and_request_cover_roundtrip_the_active_scope() {
         ]
     );
     io.borrow_mut().events.push(BackgroundEvent::Tree {
-        epoch: s.generation(),
+        epoch: crate::ids::Epoch::new(s.generation()),
         path: "root/fav/sub".into(),
         folders: vec![],
     });

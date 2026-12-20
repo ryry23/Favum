@@ -87,8 +87,8 @@ impl ViewerService {
     pub fn is_picking(&self) -> bool {
         self.picking
     }
-    pub fn error(&self) -> Option<&str> {
-        self.error.as_deref()
+    pub fn error(&self) -> Option<String> {
+        self.error.as_ref().map(ToString::to_string)
     }
     pub fn generation(&self) -> u64 {
         self.loading.generation().get()

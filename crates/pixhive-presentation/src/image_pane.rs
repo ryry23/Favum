@@ -168,7 +168,7 @@ impl Viewer {
             .collect();
         let viewing = state.viewing;
         let error_text = (viewing && indices.is_empty())
-            .then(|| self.service.view_model().error().map(str::to_string))
+            .then(|| self.service.view_model().error())
             .flatten();
         if viewing {
             let is_picking = self.service.view_model().is_picking();
@@ -334,14 +334,8 @@ impl Viewer {
         self.service.request_images(&[], &[], Vec::new());
         let media = self.service.view_model().media().clone();
         let media_error = media.error.as_ref().map(|e| e.to_string());
-        if let Some(error) = media_error.as_deref().or(self.service.view_model().error()) {
-            return root.child(
-                div()
-                    .absolute()
-                    .left(px(left))
-                    .top(px(top))
-                    .child(error.to_string()),
-            );
+        if let Some(error) = media_error.or_else(|| self.service.view_model().error()) {
+            return root.child(div().absolute().left(px(left)).top(px(top)).child(error));
         }
         if let Some(image) = self.media_image(window, &media, cx) {
             let ratio = if media.height > 0 {

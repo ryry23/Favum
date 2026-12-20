@@ -12,7 +12,7 @@
 |---|---|---|
 | 実装中 | [テストコード リファクタリング計画](TEST_CLEANUP.md) | `viewing/tests.rs` の 6 ファイル分割・計測完了。残りは `tab.rs` / `document/pdf.rs` などの確認 |
 | 実装中 | [ミリ秒遅延の計測・ベンチマーク](PERFORMANCE_BENCHMARK.md) | オフライン計測（`scripts/bench.ps1`）導入済み。必要ならオンライン計測（`perf-log` feature）を追加 |
-| 実装中 | [リファクタ設計](REFACTOR_DESIGN.md) | 段 4（ID の newtype をポートとイベントまで通し、エラーを `ViewerError` で運ぶ） |
+| 実装中 | [リファクタ設計](REFACTOR_DESIGN.md) | 段 5（`Tabs` に添字と待ち行列を集め、`BrowserState::hand_over` を作り、`Deref` を撤去する） |
 
 ## 状態の意味
 

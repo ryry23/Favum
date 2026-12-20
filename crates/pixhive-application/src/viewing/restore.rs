@@ -83,7 +83,7 @@ impl ViewerService {
     }
     // Reuse the validated folder visitor. Scan each distinct directory once,
     // with just one outstanding request even for many saved tabs.
-    pub(super) fn restore_next(&mut self, result: Result<Visit, String>) {
+    pub(super) fn restore_next(&mut self, result: Result<Visit, crate::error::ViewerError>) {
         let Some(mut state) = self.restoring.take() else {
             return;
         };

@@ -780,13 +780,7 @@ impl Viewer {
         if let Some(e) = self.service.view_model().error()
             && self.service.view_model().tab_count() > 0
         {
-            grid = grid.child(
-                div()
-                    .absolute()
-                    .bottom_0()
-                    .bg(rgb(0x422020))
-                    .child(e.to_owned()),
-            );
+            grid = grid.child(div().absolute().bottom_0().bg(rgb(0x422020)).child(e));
         }
         pane = pane.child(grid);
         self.service.remember_offset(self.browser.read(cx).offset);

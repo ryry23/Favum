@@ -168,7 +168,7 @@ impl<'a> ViewModel<'a> {
         self.service.thumbnail_edge()
     }
 
-    pub fn error(&self) -> Option<&'a str> {
+    pub fn error(&self) -> Option<String> {
         self.service.error()
     }
 

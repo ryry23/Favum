@@ -18,7 +18,11 @@ fn application_error_messages_match_current_output() {
             *result = Err(crate::error::ViewerError::FolderUnavailable);
         }
         s.poll();
-        assert_eq!(s.error(), Some("フォルダを開けません。"), "visit error");
+        assert_eq!(
+            s.error().as_deref(),
+            Some("フォルダを開けません。"),
+            "visit error"
+        );
     }
 
     // 2. background_visit folder open failure
@@ -30,7 +34,7 @@ fn application_error_messages_match_current_output() {
         }
         s.poll();
         assert_eq!(
-            s.error(),
+            s.error().as_deref(),
             Some("フォルダを開けません。"),
             "background visit error"
         );
@@ -56,7 +60,7 @@ fn application_error_messages_match_current_output() {
         }
         s.poll();
         assert_eq!(
-            s.error(),
+            s.error().as_deref(),
             Some("前回のフォルダを開けません。"),
             "restore folder error"
         );
@@ -81,7 +85,7 @@ fn application_error_messages_match_current_output() {
         });
         s.poll();
         assert_eq!(
-            s.error(),
+            s.error().as_deref(),
             Some("このファイルには画像がありません"),
             "empty document frames"
         );
@@ -116,7 +120,7 @@ fn application_error_messages_match_current_output() {
             result: Err(err),
         });
         s.poll();
-        assert_eq!(s.error(), Some(msg), "{case}");
+        assert_eq!(s.error().as_deref(), Some(msg), "{case}");
     }
 
     // 6. Unreadable image (`BackgroundEvent::Image` with `Err`)
@@ -156,7 +160,7 @@ fn application_error_messages_match_current_output() {
             )));
         s.poll();
         assert_eq!(
-            s.error(),
+            s.error().as_deref(),
             Some("エクスプローラーを開けません。"),
             "explorer error"
         );
@@ -176,7 +180,11 @@ fn application_error_messages_match_current_output() {
         s.poll();
         io.borrow_mut().media.error = Some(crate::error::ViewerError::PlaybackUnavailable);
         s.poll();
-        assert_eq!(s.error(), Some("再生できません。"), "media snapshot error");
+        assert_eq!(
+            s.error().as_deref(),
+            Some("再生できません。"),
+            "media snapshot error"
+        );
     }
 
     // 9. Settings load failure (`SettingsStore::load` returns `Err`)
@@ -185,7 +193,7 @@ fn application_error_messages_match_current_output() {
         saved.borrow_mut().fail_next_load = Some("invalid settings".into());
         let s = ViewerService::new(Box::new(FakeBackend(io)), Box::new(FakeStore(saved)));
         assert_eq!(
-            s.error(),
+            s.error().as_deref(),
             Some("設定を読み込めません: invalid settings"),
             "settings load error"
         );
@@ -197,7 +205,7 @@ fn application_error_messages_match_current_output() {
         saved.borrow_mut().fail_next_save = true;
         s.execute(ViewerCommand::SetThumbnailEdge(160));
         assert_eq!(
-            s.error(),
+            s.error().as_deref(),
             Some("設定を保存できません: permission denied"),
             "settings save error"
         );

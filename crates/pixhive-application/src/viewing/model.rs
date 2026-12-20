@@ -4,6 +4,7 @@ use super::{
 };
 use crate::{
     effect::Effects,
+    error::ViewerError,
     ids::VisitId,
     loading::{ImageRequest, LoadingCoordinator},
     settings::NavExpand,
@@ -23,7 +24,7 @@ pub struct Model {
     pub(super) display_mode: DisplayMode,
     pub(super) thumbnail_edge: u32,
     pub(super) picking: bool,
-    pub(super) error: Option<String>,
+    pub(super) error: Option<ViewerError>,
     pub(super) loading: LoadingCoordinator,
     pub(super) posted: Option<(Vec<ImageRequest>, Vec<ImageRequest>)>,
     pub(super) media_state: MediaState,

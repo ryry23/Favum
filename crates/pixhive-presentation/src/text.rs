@@ -38,7 +38,7 @@ pub fn error_text(error: &ViewerError) -> String {
         ViewerError::FileUnavailable(None) => "ファイルを開けません。".into(),
         ViewerError::FileUnavailable(Some(detail)) => format!("ファイルを開けません: {detail}"),
         ViewerError::ImageUnreadable => "画像を読み込めません。".into(),
-        ViewerError::NoImages => "このファイルには画像がありません。".into(),
+        ViewerError::NoImages => "このファイルには画像がありません".into(),
         ViewerError::Protected => "このファイルは保護されています。".into(),
         ViewerError::PlaybackUnavailable => "再生できません。".into(),
         ViewerError::PlaybackUnsupportedEnvironment => "この環境では再生できません。".into(),

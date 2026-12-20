@@ -1,10 +1,10 @@
-use crate::{ids::OpenId, navigation::Visit, viewing::tab::TabState};
+use crate::{error::ViewerError, ids::OpenId, navigation::Visit, viewing::tab::TabState};
 use std::{collections::VecDeque, path::PathBuf};
 
 pub(super) struct PendingOpen {
-    pub(super) id: u64,
+    pub(super) id: OpenId,
     pub(super) requested: PathBuf,
-    pub(super) result: Option<Result<Visit, String>>,
+    pub(super) result: Option<Result<Visit, ViewerError>>,
     pub(super) foreground: bool,
     pub(super) own_root: bool,
 }

@@ -99,7 +99,7 @@ impl ViewerService {
                 visit_id: VisitId::default(),
                 display_mode: settings.display_mode,
                 thumbnail_edge: thumbnail_edge(settings.thumbnail_edge),
-                error: error.map(|e| e.to_string()),
+                error,
                 picking: false,
                 loading: Default::default(),
                 posted: None,
@@ -152,7 +152,7 @@ impl ViewerService {
                 BackgroundEvent::Image(result) if self.loading.accepts(&result.request) => {
                     images.push(result)
                 }
-                BackgroundEvent::ExplorerOpened(Err(error)) => self.error = Some(error.to_string()),
+                BackgroundEvent::ExplorerOpened(Err(error)) => self.error = Some(error),
                 BackgroundEvent::Picked(path) => {
                     self.picking = false;
                     if let Some(path) = path {
@@ -160,7 +160,7 @@ impl ViewerService {
                     }
                 }
                 BackgroundEvent::Media(snapshot) => self.apply_media_snapshot(snapshot),
-                BackgroundEvent::SaveFailed(error) => self.error = Some(error.to_string()),
+                BackgroundEvent::SaveFailed(error) => self.error = Some(error),
                 other => self.adopt(other),
             }
         }

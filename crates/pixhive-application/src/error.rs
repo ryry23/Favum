@@ -29,7 +29,7 @@ impl fmt::Display for ViewerError {
                 write!(f, "ファイルを開けません: {detail}")
             }
             Self::ImageUnreadable => f.write_str("画像を読み込めません。"),
-            Self::NoImages => f.write_str("このファイルには画像がありません。"),
+            Self::NoImages => f.write_str("このファイルには画像がありません"),
             Self::Protected => f.write_str("このファイルは保護されています。"),
             Self::PlaybackUnavailable => f.write_str("再生できません。"),
             Self::PlaybackUnsupportedEnvironment => f.write_str("この環境では再生できません。"),

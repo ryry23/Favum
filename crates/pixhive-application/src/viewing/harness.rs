@@ -64,7 +64,7 @@ impl crate::ports::EffectRunner for FakeBackend {
         use crate::effect::{Effect, MediaEffect};
         for effect in effects {
             match effect {
-                Effect::Visit { id, destination } => self.visit(id.get(), destination),
+                Effect::Visit { id, destination } => self.visit(id, destination),
                 Effect::Activate { generation, scope } => {
                     self.set_generation(generation);
                     self.replace_images(Vec::new(), Vec::new());
@@ -73,15 +73,15 @@ impl crate::ports::EffectRunner for FakeBackend {
                 }
                 Effect::ScanFolder { epoch, scope, path } => {
                     self.set_scope(scope);
-                    self.scan_folder(epoch.get(), path);
+                    self.scan_folder(epoch, path);
                 }
                 Effect::ScanCover { epoch, scope, path } => {
                     self.set_scope(scope);
-                    self.scan_cover(epoch.get(), path);
+                    self.scan_cover(epoch, path);
                 }
                 Effect::ScanTree { epoch, scope, path } => {
                     self.set_scope(scope);
-                    self.scan_tree(epoch.get(), path);
+                    self.scan_tree(epoch, path);
                 }
                 Effect::ReadMetadata { generation, images } => {
                     self.read_metadata(generation, images);
@@ -138,14 +138,14 @@ impl BackgroundPort for FakeBackend {
         io.calls.push(Call::TabPreview(request.is_some()));
         io.previews.push(request);
     }
-    fn visit(&mut self, id: u64, d: Destination) {
+    fn visit(&mut self, id: crate::ids::VisitId, d: Destination) {
         let (root, folder) = match d {
             Destination::Root(p) => (p.clone(), p),
             Destination::Restore(r, p) => (r.clone(), p.unwrap_or(r)),
             Destination::Folder(r, p) => (r, p),
         };
         let mut io = self.0.borrow_mut();
-        io.calls.push(Call::Visit(id));
+        io.calls.push(Call::Visit(id.get()));
         io.events.push(BackgroundEvent::Visited {
             id,
             result: Ok(Visit {
@@ -166,20 +166,20 @@ impl BackgroundPort for FakeBackend {
     fn pick_folder(&mut self) {
         self.0.borrow_mut().calls.push(Call::PickFolder);
     }
-    fn scan_folder(&mut self, epoch: u64, path: PathBuf) {
+    fn scan_folder(&mut self, epoch: crate::ids::Epoch, path: PathBuf) {
         let mut io = self.0.borrow_mut();
-        io.calls.push(Call::ScanFolder(epoch, path.clone()));
-        io.scans.push((epoch, path));
+        io.calls.push(Call::ScanFolder(epoch.get(), path.clone()));
+        io.scans.push((epoch.get(), path));
     }
-    fn scan_cover(&mut self, epoch: u64, path: PathBuf) {
+    fn scan_cover(&mut self, epoch: crate::ids::Epoch, path: PathBuf) {
         let mut io = self.0.borrow_mut();
-        io.calls.push(Call::ScanCover(epoch, path.clone()));
-        io.cover_scans.push((epoch, path));
+        io.calls.push(Call::ScanCover(epoch.get(), path.clone()));
+        io.cover_scans.push((epoch.get(), path));
     }
-    fn scan_tree(&mut self, epoch: u64, path: PathBuf) {
+    fn scan_tree(&mut self, epoch: crate::ids::Epoch, path: PathBuf) {
         let mut io = self.0.borrow_mut();
-        io.calls.push(Call::ScanTree(epoch, path.clone()));
-        io.tree_scans.push((epoch, path));
+        io.calls.push(Call::ScanTree(epoch.get(), path.clone()));
+        io.tree_scans.push((epoch.get(), path));
     }
     fn read_frames(&mut self, generation: Generation, path: PathBuf) {
         let mut io = self.0.borrow_mut();
@@ -310,7 +310,7 @@ pub(super) fn setup() -> (ViewerService, Rc<RefCell<FakeIo>>, Rc<RefCell<Saved>>
 }
 pub(super) fn folder(io: &Rc<RefCell<FakeIo>>, epoch: u64, path: &str, count: usize) {
     io.borrow_mut().events.push(BackgroundEvent::Folder {
-        epoch,
+        epoch: crate::ids::Epoch::new(epoch),
         path: path.into(),
         contents: FolderContents {
             images: (0..count)

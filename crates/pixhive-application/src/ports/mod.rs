@@ -2,7 +2,7 @@ use super::navigation::{Destination, Visit};
 use crate::{
     browsing::FolderContents,
     error::ViewerError,
-    ids::Generation,
+    ids::{Epoch, Generation, PreviewId, VisitId},
     loading::{DecodedImage, ImageRequest, ImageResult},
     settings::AppSettings,
 };
@@ -58,35 +58,35 @@ pub struct TabPreviewTarget {
 }
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct TabPreviewRequest {
-    pub id: u64,
+    pub id: PreviewId,
     pub target: TabPreviewTarget,
     pub edge: u32,
 }
 pub enum BackgroundEvent {
     TabPreview {
-        id: u64,
+        id: PreviewId,
         result: Result<DecodedImage, ViewerError>,
     },
     Visited {
-        id: u64,
+        id: VisitId,
         result: Result<Visit, ViewerError>,
     },
     ExplorerOpened(Result<(), ViewerError>),
     Picked(Option<PathBuf>),
     Folder {
-        epoch: u64,
+        epoch: Epoch,
         path: PathBuf,
         contents: FolderContents,
     },
     /// Natural-order first image of a child folder. Absent when that folder has no image.
     Cover {
-        epoch: u64,
+        epoch: Epoch,
         path: PathBuf,
         image: Option<PathBuf>,
     },
     /// Child folder names for the tree. Image and document lists stay out of this result.
     Tree {
-        epoch: u64,
+        epoch: Epoch,
         path: PathBuf,
         folders: Vec<PathBuf>,
     },
@@ -110,13 +110,13 @@ pub trait EffectRunner {
 }
 pub trait BackgroundPort {
     fn request_tab_preview(&mut self, request: Option<TabPreviewRequest>);
-    fn visit(&mut self, id: u64, destination: Destination);
+    fn visit(&mut self, id: VisitId, destination: Destination);
     fn set_scope(&mut self, root: PathBuf);
     fn open_in_explorer(&mut self, path: PathBuf);
     fn pick_folder(&mut self);
-    fn scan_folder(&mut self, epoch: u64, path: PathBuf);
-    fn scan_cover(&mut self, epoch: u64, path: PathBuf);
-    fn scan_tree(&mut self, epoch: u64, path: PathBuf);
+    fn scan_folder(&mut self, epoch: Epoch, path: PathBuf);
+    fn scan_cover(&mut self, epoch: Epoch, path: PathBuf);
+    fn scan_tree(&mut self, epoch: Epoch, path: PathBuf);
     fn read_metadata(&mut self, generation: Generation, images: ImageList);
     fn read_frames(&mut self, generation: Generation, path: PathBuf);
     fn set_generation(&mut self, generation: Generation);

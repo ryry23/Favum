@@ -290,8 +290,9 @@ fn tab_preview_checks_its_own_scope_and_does_not_use_display_queue() {
     let mut worker = WorkerBackend::new(Arc::new(|| {}));
     worker.set_scope(unrelated.clone());
     for (id, scope) in [(1, root), (2, unrelated)] {
+        let preview_id = pixhive_application::ids::PreviewId::new(id);
         worker.request_tab_preview(Some(TabPreviewRequest {
-            id,
+            id: preview_id,
             target: TabPreviewTarget {
                 root: scope,
                 path: path.clone(),
@@ -306,7 +307,7 @@ fn tab_preview_checks_its_own_scope_and_does_not_use_display_queue() {
         else {
             panic!()
         };
-        assert_eq!(returned, id);
+        assert_eq!(returned, preview_id);
         if id == 1 {
             assert_eq!(result.ok().unwrap().order, PixelOrder::Bgra);
         } else {

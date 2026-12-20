@@ -15,7 +15,7 @@ impl PreviewState {
 
     pub(super) fn accept(
         &mut self,
-        id: u64,
+        id: PreviewId,
         result: Result<DecodedImage, crate::error::ViewerError>,
     ) {
         if self.request.as_ref().is_some_and(|r| r.id == id) {

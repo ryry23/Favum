@@ -245,7 +245,7 @@ impl BackgroundPort for WorkerBackend {
     fn request_tab_preview(&mut self, request: Option<TabPreviewRequest>) {
         let _ = self.preview.force_send(request);
     }
-    fn visit(&mut self, id: u64, destination: Destination) {
+    fn visit(&mut self, id: pixhive_application::ids::VisitId, destination: Destination) {
         self.spawn(move || BackgroundEvent::Visited {
             id,
             result: super::filesystem::visit(destination)
@@ -268,7 +268,7 @@ impl BackgroundPort for WorkerBackend {
     fn pick_folder(&mut self) {
         self.spawn(|| BackgroundEvent::Picked(rfd::FileDialog::new().pick_folder()));
     }
-    fn scan_folder(&mut self, epoch: u64, path: PathBuf) {
+    fn scan_folder(&mut self, epoch: pixhive_application::ids::Epoch, path: PathBuf) {
         let root = self.scope.lock().unwrap().clone();
         self.spawn(move || {
             let contents = super::filesystem::scan(&root, &path);
@@ -279,7 +279,7 @@ impl BackgroundPort for WorkerBackend {
             }
         });
     }
-    fn scan_cover(&mut self, epoch: u64, path: PathBuf) {
+    fn scan_cover(&mut self, epoch: pixhive_application::ids::Epoch, path: PathBuf) {
         let root = self.scope.lock().unwrap().clone();
         self.spawn(move || {
             let image = match super::filesystem::first_image_or_child(&root, &path) {
@@ -292,7 +292,7 @@ impl BackgroundPort for WorkerBackend {
             BackgroundEvent::Cover { epoch, path, image }
         });
     }
-    fn scan_tree(&mut self, epoch: u64, path: PathBuf) {
+    fn scan_tree(&mut self, epoch: pixhive_application::ids::Epoch, path: PathBuf) {
         let root = self.scope.lock().unwrap().clone();
         self.spawn(move || {
             let folders = super::filesystem::child_folders(&root, &path);

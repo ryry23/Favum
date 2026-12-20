@@ -53,7 +53,7 @@ impl ViewerService {
         }
         self.start(Destination::Folder(root, path), step);
     }
-    pub(super) fn finish_visit(&mut self, result: Result<Visit, String>) {
+    pub(super) fn finish_visit(&mut self, result: Result<Visit, crate::error::ViewerError>) {
         let Some(destination) = self.tab.nav.pending.take() else {
             return;
         };
@@ -197,8 +197,7 @@ impl ViewerService {
     }
     pub(super) fn adopt(&mut self, event: BackgroundEvent) {
         match event {
-            BackgroundEvent::Visited { id, result } if id == self.visit_id.get() => {
-                let result = result.map_err(|e| e.to_string());
+            BackgroundEvent::Visited { id, result } if id == self.visit_id => {
                 if self.restoring.is_some() {
                     self.restore_next(result)
                 } else {
@@ -206,12 +205,10 @@ impl ViewerService {
                 }
             }
             BackgroundEvent::Visited { id, result } => {
-                self.background_visit(id, result.map_err(|e| e.to_string()))
+                self.background_visit(crate::ids::OpenId::new(id.get()), result)
             }
             BackgroundEvent::Cover { epoch, path, image } => {
-                self.tab
-                    .browser
-                    .accept_cover(Epoch::new(epoch), path, image);
+                self.tab.browser.accept_cover(epoch, path, image);
             }
             BackgroundEvent::Tree {
                 epoch,
@@ -219,11 +216,9 @@ impl ViewerService {
                 folders,
             } => {
                 self.tree.pending.remove(&path);
-                if Epoch::new(epoch) == self.tab.browser.epoch {
+                if epoch == self.tab.browser.epoch {
                     self.tree.branches.insert(path.clone(), folders.clone());
-                    self.tab
-                        .browser
-                        .accept_branch(Epoch::new(epoch), path, folders);
+                    self.tab.browser.accept_branch(epoch, path, folders);
                 }
             }
             BackgroundEvent::Folder {
@@ -241,7 +236,7 @@ impl ViewerService {
                     .flatten();
                 let viewing = current && self.state().viewing;
                 let image = viewing.then(|| self.tab.image().cloned()).flatten();
-                self.tab.browser.accept(Epoch::new(epoch), path, contents);
+                self.tab.browser.accept(epoch, path, contents);
                 if current {
                     self.retarget(selected, image, viewing);
                 }
@@ -271,10 +266,10 @@ impl ViewerService {
                         }
                         self.state_mut().metadata = metadata;
                         if count == 0 {
-                            self.error = Some("このファイルには画像がありません".into());
+                            self.error = Some(crate::error::ViewerError::NoImages);
                         }
                     }
-                    Err(error) => self.error = Some(error.to_string()),
+                    Err(error) => self.error = Some(error),
                 }
             }
             BackgroundEvent::Metadata { generation, images }
@@ -382,7 +377,9 @@ impl ViewerService {
 #[cfg(test)]
 mod tests {
     use super::super::harness::{folder, setup};
-    use crate::{browsing::FolderContents, ports::BackgroundEvent, viewing::ViewerCommand};
+    use crate::{
+        browsing::FolderContents, ids::Epoch, ports::BackgroundEvent, viewing::ViewerCommand,
+    };
     use pixhive_domain::{image::ImageMetadata, navigation::Step};
     use std::path::{Path, PathBuf};
     #[test]
@@ -426,7 +423,7 @@ mod tests {
         s.execute(ViewerCommand::RefreshFolder);
         s.execute(ViewerCommand::RefreshFolder);
         assert_eq!(io.borrow().scans.len(), before + 1);
-        let epoch = io.borrow().scans.last().unwrap().0;
+        let epoch = Epoch::new(io.borrow().scans.last().unwrap().0);
         io.borrow_mut().events.push(BackgroundEvent::Folder {
             epoch,
             path: "r".into(),
@@ -467,7 +464,7 @@ mod tests {
         assert_eq!(io.borrow().cover_scans.len(), 4);
         assert_eq!(io.borrow().cover_scans[0].1, PathBuf::from("r/a"));
         assert_eq!(io.borrow().cover_scans[1].1, PathBuf::from("r/b"));
-        let epoch = io.borrow().cover_scans[0].0;
+        let epoch = Epoch::new(io.borrow().cover_scans[0].0);
         io.borrow_mut().events.push(BackgroundEvent::Cover {
             epoch,
             path: "r/a".into(),
@@ -483,7 +480,7 @@ mod tests {
         s.request_cover("r/e".into());
         assert_eq!(io.borrow().cover_scans.len(), 5);
         assert_eq!(io.borrow().cover_scans[4].1, PathBuf::from("r/e"));
-        let epoch = io.borrow().cover_scans[1].0;
+        let epoch = Epoch::new(io.borrow().cover_scans[1].0);
         io.borrow_mut().events.push(BackgroundEvent::Cover {
             epoch,
             path: "r/b".into(),
@@ -502,7 +499,7 @@ mod tests {
         let (mut s, io, _) = setup();
         s.execute(ViewerCommand::OpenRoot("r".into()));
         s.poll();
-        let epoch = s.generation();
+        let epoch = Epoch::new(s.generation());
         io.borrow_mut().events.push(BackgroundEvent::Folder {
             epoch,
             path: "r/a".into(),
@@ -545,7 +542,7 @@ mod tests {
         assert_eq!(io.borrow().tree_scans.len(), 2);
         assert_eq!(io.borrow().tree_scans[0].1, PathBuf::from("r/a"));
         assert_eq!(io.borrow().tree_scans[1].1, PathBuf::from("r/c"));
-        let epoch = io.borrow().tree_scans[0].0;
+        let epoch = Epoch::new(io.borrow().tree_scans[0].0);
         io.borrow_mut().events.push(BackgroundEvent::Tree {
             epoch,
             path: "r/a".into(),
@@ -668,7 +665,7 @@ mod tests {
         s.execute(ViewerCommand::OpenRoot("r".into()));
         s.poll();
         s.ensure_tree("r/a".into());
-        let stale = io.borrow().tree_scans[0].0;
+        let stale = Epoch::new(io.borrow().tree_scans[0].0);
         s.execute(ViewerCommand::OpenRoot("other".into()));
         s.poll();
         io.borrow_mut().events.push(BackgroundEvent::Tree {
@@ -679,7 +676,7 @@ mod tests {
         s.poll();
         assert!(s.tree_folders(&PathBuf::from("r/a")).is_empty());
         s.ensure_tree("r/a".into());
-        let current = io.borrow().tree_scans.last().unwrap().0;
+        let current = Epoch::new(io.borrow().tree_scans.last().unwrap().0);
         io.borrow_mut().events.push(BackgroundEvent::Tree {
             epoch: current,
             path: "r/a".into(),

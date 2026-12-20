@@ -177,7 +177,7 @@ impl ViewerService {
         }
         match self.media_state.accept(snapshot) {
             Accepted::Error(error) => {
-                self.error = Some(error.to_string());
+                self.error = Some(error);
             }
             Accepted::Ended => {
                 self.step_media(Direction::Next, true);
