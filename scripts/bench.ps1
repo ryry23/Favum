@@ -1,7 +1,8 @@
 param(
     [string]$Filter = "",
     [ValidateSet("release-fast", "release", "dev")]
-    [string]$Profile = "release-fast"
+    [string]$Profile = "release-fast",
+    [string]$RealDir = ""
 )
 
 $ErrorActionPreference = "Stop"
@@ -31,15 +32,28 @@ try {
         $ArgsList += $Filter
     }
 
-    Write-Host "[1/1] bench (profile=$Profile, filter='$Filter') ..."
-    $Stopwatch = [System.Diagnostics.Stopwatch]::StartNew()
-    $PrevEAP = $ErrorActionPreference
-    $ErrorActionPreference = "Continue"
-    & $CargoExe @ArgsList 2>&1 | ForEach-Object { "$_" } | Tee-Object -FilePath $LogFile | Where-Object { $_ -match "^BENCH " -or $_ -match "^test result:" }
-    $ExitCode = $LASTEXITCODE
-    $ErrorActionPreference = $PrevEAP
-    $Stopwatch.Stop()
-    $elapsed = [math]::Round($Stopwatch.Elapsed.TotalSeconds, 2)
+    $PrevBenchDir = $env:PIXHIVE_BENCH_DIR
+    if ($RealDir -ne "") {
+        $env:PIXHIVE_BENCH_DIR = $RealDir
+    }
+    try {
+        Write-Host "[1/1] bench (profile=$Profile, filter='$Filter') ..."
+        $Stopwatch = [System.Diagnostics.Stopwatch]::StartNew()
+        $PrevEAP = $ErrorActionPreference
+        $ErrorActionPreference = "Continue"
+        & $CargoExe @ArgsList 2>&1 | ForEach-Object { "$_" } | Tee-Object -FilePath $LogFile | Where-Object { $_ -match "^BENCH " -or $_ -match "^test result:" }
+        $ExitCode = $LASTEXITCODE
+        $ErrorActionPreference = $PrevEAP
+        $Stopwatch.Stop()
+        $elapsed = [math]::Round($Stopwatch.Elapsed.TotalSeconds, 2)
+    }
+    finally {
+        if ($null -eq $PrevBenchDir) {
+            Remove-Item Env:PIXHIVE_BENCH_DIR -ErrorAction SilentlyContinue
+        } else {
+            $env:PIXHIVE_BENCH_DIR = $PrevBenchDir
+        }
+    }
 
     if ($ExitCode -ne 0) {
         Write-Host "[1/1] bench failed (${elapsed}s)"

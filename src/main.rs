@@ -13,6 +13,11 @@ use infrastructure::{
 use std::sync::Arc;
 
 fn main() {
+    if infrastructure::perf::enabled() {
+        presentation::install_perf_sink(Arc::new(|fields| {
+            infrastructure::perf::write_line(|ts_ms| format!(r#"{{"ts_ms":{ts_ms:.3},{fields}}}"#));
+        }));
+    }
     gpui_platform::application().run(|cx: &mut App| {
         cx.bind_keys(presentation::key_bindings());
         let data = data_dir();

@@ -2,6 +2,7 @@ pub mod background;
 mod document;
 mod filesystem;
 mod imaging;
+pub mod perf;
 pub mod persistence;
 mod playback;
 pub mod runtime;

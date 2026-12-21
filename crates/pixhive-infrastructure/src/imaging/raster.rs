@@ -135,17 +135,7 @@ fn downscale_png(file: impl BufRead + Seek, edge: u32) -> Result<Option<DecodedI
         png::ColorType::Rgba => 4,
         png::ColorType::Indexed => return Ok(None),
     };
-    let rgba = bin_rows(width, height, dst_w, dst_h, channels, |into| {
-        let Some(next) = reader.next_row().map_err(|e| e.to_string())? else {
-            return Ok(false);
-        };
-        let data = next.data();
-        if data.len() < into.len() {
-            return Err("画像を読み込めません".into());
-        }
-        into.copy_from_slice(&data[..into.len()]);
-        Ok(true)
-    })?;
+    let rgba = bin_rows_png(&mut reader, width, height, dst_w, dst_h, channels)?;
     Ok(Some(DecodedImage::rgba(
         [dst_w as usize, dst_h as usize],
         rgba,
@@ -211,6 +201,146 @@ fn downscale_bmp(mut file: impl Read + Seek, edge: u32) -> Result<Option<Decoded
     )))
 }
 
+struct RowBinner {
+    width: u32,
+    height: u32,
+    dst_w: u32,
+    dst_h: u32,
+    channels: usize,
+    dx_lut: Vec<usize>,
+    sum: Vec<u32>,
+    count: Vec<u32>,
+    rgba: Vec<u8>,
+    band: u32,
+}
+
+impl RowBinner {
+    fn new(width: u32, height: u32, dst_w: u32, dst_h: u32, channels: usize) -> Self {
+        let dx_lut = (0..width)
+            .map(|x| (u64::from(x) * u64::from(dst_w) / u64::from(width)) as usize)
+            .collect();
+        Self {
+            width,
+            height,
+            dst_w,
+            dst_h,
+            channels,
+            dx_lut,
+            sum: vec![0u32; dst_w as usize * 4],
+            count: vec![0u32; dst_w as usize],
+            rgba: Vec::with_capacity((dst_w * dst_h * 4) as usize),
+            band: 0,
+        }
+    }
+
+    fn flush(&mut self) {
+        for x in 0..self.dst_w as usize {
+            let n = self.count[x].max(1);
+            let px = &self.sum[x * 4..x * 4 + 4];
+            self.rgba.extend_from_slice(&[
+                (px[0] / n) as u8,
+                (px[1] / n) as u8,
+                (px[2] / n) as u8,
+                (px[3] / n) as u8,
+            ]);
+        }
+        self.sum.fill(0);
+        self.count.fill(0);
+    }
+
+    fn begin_row(&mut self, y: u32) {
+        let dy = ((u64::from(y) * u64::from(self.dst_h)) / u64::from(self.height)) as u32;
+        if dy != self.band {
+            self.flush();
+            self.band = dy;
+        }
+    }
+
+    fn push_row(&mut self, row: &[u8]) {
+        let expected = self.width as usize * self.channels;
+        let pixels = &row[..expected];
+        let sum = &mut self.sum;
+        let count = &mut self.count;
+        match self.channels {
+            1 => {
+                for (&dx, &g) in self.dx_lut.iter().zip(pixels.iter()) {
+                    let g = u32::from(g);
+                    let slot = &mut sum[dx * 4..dx * 4 + 4];
+                    slot[0] += g;
+                    slot[1] += g;
+                    slot[2] += g;
+                    slot[3] += 255;
+                    count[dx] += 1;
+                }
+            }
+            2 => {
+                for (&dx, p) in self.dx_lut.iter().zip(pixels.as_chunks::<2>().0) {
+                    let g = u32::from(p[0]);
+                    let slot = &mut sum[dx * 4..dx * 4 + 4];
+                    slot[0] += g;
+                    slot[1] += g;
+                    slot[2] += g;
+                    slot[3] += u32::from(p[1]);
+                    count[dx] += 1;
+                }
+            }
+            3 => {
+                for (&dx, p) in self.dx_lut.iter().zip(pixels.as_chunks::<3>().0) {
+                    let slot = &mut sum[dx * 4..dx * 4 + 4];
+                    slot[0] += u32::from(p[0]);
+                    slot[1] += u32::from(p[1]);
+                    slot[2] += u32::from(p[2]);
+                    slot[3] += 255;
+                    count[dx] += 1;
+                }
+            }
+            _ => {
+                for (&dx, p) in self.dx_lut.iter().zip(pixels.as_chunks::<4>().0) {
+                    let slot = &mut sum[dx * 4..dx * 4 + 4];
+                    slot[0] += u32::from(p[0]);
+                    slot[1] += u32::from(p[1]);
+                    slot[2] += u32::from(p[2]);
+                    slot[3] += u32::from(p[3]);
+                    count[dx] += 1;
+                }
+            }
+        }
+    }
+
+    fn finish(mut self) -> Result<Vec<u8>, String> {
+        self.flush();
+        let expected = (self.dst_w * self.dst_h * 4) as usize;
+        if self.rgba.len() != expected {
+            return Err("画像を読み込めません".into());
+        }
+        Ok(self.rgba)
+    }
+}
+
+fn bin_rows_png<R: BufRead + Seek>(
+    reader: &mut png::Reader<R>,
+    width: u32,
+    height: u32,
+    dst_w: u32,
+    dst_h: u32,
+    channels: usize,
+) -> Result<Vec<u8>, String> {
+    let row_len = width as usize * channels;
+    let mut binner = RowBinner::new(width, height, dst_w, dst_h, channels);
+    for y in 0..height {
+        binner.begin_row(y);
+        let Some(next) = reader.next_row().map_err(|e| e.to_string())? else {
+            break;
+        };
+        let data = next.data();
+        if data.len() < row_len {
+            return Err("画像を読み込めません".into());
+        }
+        binner.push_row(data);
+    }
+    binner.finish()
+}
+
 /// Assign every source pixel to one destination pixel. Only one output row of sums is kept.
 fn bin_rows(
     width: u32,
@@ -221,58 +351,13 @@ fn bin_rows(
     mut read: impl FnMut(&mut [u8]) -> Result<bool, String>,
 ) -> Result<Vec<u8>, String> {
     let mut row = vec![0u8; width as usize * channels];
-    let mut sum = vec![0u32; dst_w as usize * 4];
-    let mut count = vec![0u32; dst_w as usize];
-    let mut rgba = Vec::with_capacity((dst_w * dst_h * 4) as usize);
-    let mut band = 0u32;
-    let flush = |sum: &mut [u32], count: &mut [u32], rgba: &mut Vec<u8>| {
-        for x in 0..dst_w as usize {
-            let n = count[x].max(1);
-            let px = &sum[x * 4..x * 4 + 4];
-            rgba.extend_from_slice(&[
-                (px[0] / n) as u8,
-                (px[1] / n) as u8,
-                (px[2] / n) as u8,
-                (px[3] / n) as u8,
-            ]);
-        }
-        sum.fill(0);
-        count.fill(0);
-    };
+    let mut binner = RowBinner::new(width, height, dst_w, dst_h, channels);
     for y in 0..height {
-        let dy = ((u64::from(y) * u64::from(dst_h)) / u64::from(height)) as u32;
-        if dy != band {
-            flush(&mut sum, &mut count, &mut rgba);
-            band = dy;
-        }
+        binner.begin_row(y);
         if !read(&mut row)? {
             break;
         }
-        for x in 0..width {
-            let dx = (u64::from(x) * u64::from(dst_w) / u64::from(width)) as usize;
-            let pixel = &row[x as usize * channels..(x as usize + 1) * channels];
-            let rgba_px = match channels {
-                1 => [pixel[0], pixel[0], pixel[0], 255],
-                2 => [pixel[0], pixel[0], pixel[0], pixel[1]],
-                3 => [pixel[0], pixel[1], pixel[2], 255],
-                _ => [
-                    pixel[0],
-                    pixel[1],
-                    pixel[2],
-                    pixel.get(3).copied().unwrap_or(255),
-                ],
-            };
-            let slot = &mut sum[dx * 4..dx * 4 + 4];
-            for (acc, channel) in slot.iter_mut().zip(rgba_px) {
-                *acc += u32::from(channel);
-            }
-            count[dx] += 1;
-        }
+        binner.push_row(&row);
     }
-    flush(&mut sum, &mut count, &mut rgba);
-    let expected = (dst_w * dst_h * 4) as usize;
-    if rgba.len() != expected {
-        return Err("画像を読み込めません".into());
-    }
-    Ok(rgba)
+    binner.finish()
 }

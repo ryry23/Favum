@@ -6,7 +6,7 @@ use pixhive_application::{
 };
 use pixhive_domain::image::{ImageList, ImageMetadata};
 use std::{
-    collections::{HashSet, VecDeque},
+    collections::{HashMap, HashSet, VecDeque},
     path::PathBuf,
     sync::{
         Arc, Condvar, Mutex,
@@ -14,6 +14,7 @@ use std::{
         mpsc,
     },
     thread,
+    time::Instant,
 };
 type Wake = Arc<dyn Fn() + Send + Sync>;
 fn decoder_count() -> usize {
@@ -22,17 +23,33 @@ fn decoder_count() -> usize {
         .unwrap_or(2)
         .clamp(2, 4)
 }
+struct ImageTiming {
+    enqueued_at: Instant,
+    started_at: Instant,
+    done_at: Instant,
+    ahead: bool,
+    ok: bool,
+}
+
+struct CoverTiming {
+    enqueued_at: Instant,
+    started_at: Instant,
+    done_at: Instant,
+    found: bool,
+}
+
 struct Queue {
     display: VecDeque<ImageRequest>,
     prefetch: VecDeque<ImageRequest>,
     // Includes decoding and completed results not yet delivered by poll().
     in_flight: HashSet<ImageRequest>,
+    enqueued_at: HashMap<ImageRequest, Instant>,
     // Only one decoder may run ahead, so a display request waits for at most one prefetch.
     prefetching: bool,
     closed: bool,
 }
 impl Queue {
-    fn take(&mut self) -> Option<(ImageRequest, bool)> {
+    fn take(&mut self) -> Option<(ImageRequest, bool, Option<Instant>)> {
         let job = if let Some(request) = self.display.pop_front() {
             (request, false)
         } else if !self.prefetching
@@ -43,8 +60,9 @@ impl Queue {
         } else {
             return None;
         };
+        let enqueued_at = self.enqueued_at.remove(&job.0);
         self.in_flight.insert(job.0.clone());
-        Some(job)
+        Some((job.0, job.1, enqueued_at))
     }
 }
 
@@ -117,20 +135,27 @@ struct CoverJob {
     epoch: pixhive_application::ids::Epoch,
     root: PathBuf,
     path: PathBuf,
+    enqueued_at: Option<Instant>,
 }
 
-fn cover_pool(tx: mpsc::Sender<BackgroundEvent>, wake: Wake) -> mpsc::Sender<CoverJob> {
+fn cover_pool(
+    tx: mpsc::Sender<BackgroundEvent>,
+    wake: Wake,
+    timings: Arc<Mutex<HashMap<(pixhive_application::ids::Epoch, PathBuf), CoverTiming>>>,
+) -> mpsc::Sender<CoverJob> {
     let (job_tx, job_rx) = mpsc::channel::<CoverJob>();
     let rx = Arc::new(Mutex::new(job_rx));
     for _ in 0..COVER_WORKERS {
         let rx = rx.clone();
         let tx = tx.clone();
         let wake = wake.clone();
+        let timings = timings.clone();
         thread::spawn(move || {
             loop {
                 let Ok(job) = rx.lock().unwrap().recv() else {
                     return;
                 };
+                let started_at = job.enqueued_at.map(|_| Instant::now());
                 let image = match super::filesystem::first_image_or_child(&job.root, &job.path) {
                     super::filesystem::CoverScan::Image(image) => Some(image),
                     super::filesystem::CoverScan::Child(child) => {
@@ -138,6 +163,17 @@ fn cover_pool(tx: mpsc::Sender<BackgroundEvent>, wake: Wake) -> mpsc::Sender<Cov
                     }
                     super::filesystem::CoverScan::None => None,
                 };
+                if let (Some(enqueued_at), Some(started_at)) = (job.enqueued_at, started_at) {
+                    timings.lock().unwrap().insert(
+                        (job.epoch, job.path.clone()),
+                        CoverTiming {
+                            enqueued_at,
+                            started_at,
+                            done_at: Instant::now(),
+                            found: image.is_some(),
+                        },
+                    );
+                }
                 if tx
                     .send(BackgroundEvent::Cover {
                         epoch: job.epoch,
@@ -160,6 +196,8 @@ pub struct WorkerBackend {
     cover_tx: mpsc::Sender<CoverJob>,
     scope: Arc<Mutex<PathBuf>>,
     queue: Arc<(Mutex<Queue>, Condvar)>,
+    image_timings: Arc<Mutex<HashMap<ImageRequest, ImageTiming>>>,
+    cover_timings: Arc<Mutex<HashMap<(pixhive_application::ids::Epoch, PathBuf), CoverTiming>>>,
     generation: Arc<AtomicU64>,
     stopped: Arc<AtomicBool>,
     tx: mpsc::Sender<BackgroundEvent>,
@@ -188,7 +226,7 @@ impl WorkerBackend {
         backend.scope = scope;
         backend
     }
-    fn with_loader(
+    pub(crate) fn with_loader(
         wake: Wake,
         order: PixelOrder,
         workers: usize,
@@ -199,11 +237,16 @@ impl WorkerBackend {
                 display: VecDeque::new(),
                 prefetch: VecDeque::new(),
                 in_flight: HashSet::new(),
+                enqueued_at: HashMap::new(),
                 prefetching: false,
                 closed: false,
             }),
             Condvar::new(),
         ));
+        let image_timings: Arc<Mutex<HashMap<ImageRequest, ImageTiming>>> = Default::default();
+        let cover_timings: Arc<
+            Mutex<HashMap<(pixhive_application::ids::Epoch, PathBuf), CoverTiming>>,
+        > = Default::default();
         let generation = Arc::new(AtomicU64::new(0));
         let stopped = Arc::new(AtomicBool::new(false));
         let (tx, rx) = mpsc::channel();
@@ -213,6 +256,7 @@ impl WorkerBackend {
         let load = Arc::new(load);
         for _ in 0..workers.max(1) {
             let queue = queue.clone();
+            let image_timings = image_timings.clone();
             let wake = wake.clone();
             let token = generation.clone();
             let load = load.clone();
@@ -220,7 +264,7 @@ impl WorkerBackend {
             let prefetch_tx = prefetch_tx.clone();
             thread::spawn(move || {
                 loop {
-                    let (request, ahead) = {
+                    let (request, ahead, enqueued_at) = {
                         let (lock, ready) = &*queue;
                         let mut q = lock.lock().unwrap();
                         loop {
@@ -233,8 +277,10 @@ impl WorkerBackend {
                             q = ready.wait(q).unwrap();
                         }
                     };
+                    let started_at = enqueued_at.map(|_| Instant::now());
                     let result = (request.generation.get() == token.load(Ordering::Relaxed))
                         .then(|| load(&request).map(|image| image.in_order(order)));
+                    let done_at = started_at.map(|_| Instant::now());
                     if ahead || result.is_none() {
                         let mut q = queue.0.lock().unwrap();
                         q.prefetching &= !ahead;
@@ -245,8 +291,32 @@ impl WorkerBackend {
                         queue.1.notify_all();
                     }
                     let Some(result) = result else {
+                        if let (Some(enqueued_at), Some(started_at)) = (enqueued_at, started_at) {
+                            let queue_ms = super::perf::ms(started_at.duration_since(enqueued_at));
+                            let path = super::perf::json_escape(&request.path.to_string_lossy());
+                            super::perf::write_line(|ts_ms| {
+                                format!(
+                                    r#"{{"ts_ms":{ts_ms:.3},"kind":"image_job","ahead":{ahead},"queue_ms":{queue_ms:.3},"decode_ms":0.000,"deliver_ms":0.000,"skipped":true,"ok":false,"w":{},"h":{},"path":"{path}"}}"#,
+                                    request.width, request.height
+                                )
+                            });
+                        }
                         continue;
                     };
+                    if let (Some(enqueued_at), Some(started_at), Some(done_at)) =
+                        (enqueued_at, started_at, done_at)
+                    {
+                        image_timings.lock().unwrap().insert(
+                            request.clone(),
+                            ImageTiming {
+                                enqueued_at,
+                                started_at,
+                                done_at,
+                                ahead,
+                                ok: result.is_ok(),
+                            },
+                        );
+                    }
                     let tx = if ahead { &prefetch_tx } else { &display_tx };
                     if tx
                         .send(BackgroundEvent::Image(ImageResult {
@@ -265,9 +335,11 @@ impl WorkerBackend {
         }
         Self {
             preview: preview_worker(tx.clone(), wake.clone(), order),
-            cover_tx: cover_pool(tx.clone(), wake.clone()),
+            cover_tx: cover_pool(tx.clone(), wake.clone(), cover_timings.clone()),
             scope: Default::default(),
             queue,
+            image_timings,
+            cover_timings,
             generation,
             stopped,
             tx,
@@ -317,7 +389,19 @@ impl BackgroundPort for WorkerBackend {
     fn scan_folder(&mut self, epoch: pixhive_application::ids::Epoch, path: PathBuf) {
         let root = self.scope.lock().unwrap().clone();
         self.spawn(move || {
+            let start = super::perf::enabled().then(Instant::now);
             let contents = super::filesystem::scan(&root, &path);
+            if let Some(start) = start {
+                let scan_ms = super::perf::ms(start.elapsed());
+                let images = contents.images.len();
+                let folders = contents.folders.len();
+                let escaped = super::perf::json_escape(&path.to_string_lossy());
+                super::perf::write_line(|ts_ms| {
+                    format!(
+                        r#"{{"ts_ms":{ts_ms:.3},"kind":"folder_scan","scan_ms":{scan_ms:.3},"images":{images},"folders":{folders},"path":"{escaped}"}}"#
+                    )
+                });
+            }
             BackgroundEvent::Folder {
                 epoch,
                 path,
@@ -327,12 +411,29 @@ impl BackgroundPort for WorkerBackend {
     }
     fn scan_cover(&mut self, epoch: pixhive_application::ids::Epoch, path: PathBuf) {
         let root = self.scope.lock().unwrap().clone();
-        let _ = self.cover_tx.send(CoverJob { epoch, root, path });
+        let enqueued_at = super::perf::enabled().then(Instant::now);
+        let _ = self.cover_tx.send(CoverJob {
+            epoch,
+            root,
+            path,
+            enqueued_at,
+        });
     }
     fn scan_tree(&mut self, epoch: pixhive_application::ids::Epoch, path: PathBuf) {
         let root = self.scope.lock().unwrap().clone();
         self.spawn(move || {
+            let start = super::perf::enabled().then(Instant::now);
             let folders = super::filesystem::child_folders(&root, &path);
+            if let Some(start) = start {
+                let scan_ms = super::perf::ms(start.elapsed());
+                let count = folders.len();
+                let escaped = super::perf::json_escape(&path.to_string_lossy());
+                super::perf::write_line(|ts_ms| {
+                    format!(
+                        r#"{{"ts_ms":{ts_ms:.3},"kind":"tree_scan","scan_ms":{scan_ms:.3},"folders":{count},"path":"{escaped}"}}"#
+                    )
+                });
+            }
             BackgroundEvent::Tree {
                 epoch,
                 path,
@@ -377,7 +478,19 @@ impl BackgroundPort for WorkerBackend {
         let tx = self.tx.clone();
         let wake = self.wake.clone();
         thread::spawn(move || {
-            let Some(metadata) = header_list(images, generation.get(), &token, &stopped) else {
+            let count = images.len();
+            let start = super::perf::enabled().then(Instant::now);
+            let metadata = header_list(images, generation.get(), &token, &stopped);
+            if let Some(start) = start {
+                let ms = super::perf::ms(start.elapsed());
+                let completed = metadata.is_some();
+                super::perf::write_line(|ts_ms| {
+                    format!(
+                        r#"{{"ts_ms":{ts_ms:.3},"kind":"metadata_batch","ms":{ms:.3},"count":{count},"completed":{completed}}}"#
+                    )
+                });
+            }
+            let Some(metadata) = metadata else {
                 return;
             };
             let _ = tx.send(BackgroundEvent::Metadata {
@@ -401,6 +514,13 @@ impl BackgroundPort for WorkerBackend {
                 .collect()
         };
         let (display, prefetch) = (fresh(display), fresh(prefetch));
+        if super::perf::enabled() {
+            let now = Instant::now();
+            queue.enqueued_at.clear();
+            for req in display.iter().chain(prefetch.iter()) {
+                queue.enqueued_at.insert(req.clone(), now);
+            }
+        }
         queue.display = display;
         queue.prefetch = prefetch;
         drop(queue);
@@ -429,6 +549,7 @@ impl BackgroundPort for WorkerBackend {
         self.player.snapshot()
     }
     fn poll(&mut self) -> Vec<BackgroundEvent> {
+        let poll_start = super::perf::enabled().then(Instant::now);
         let events: Vec<_> = self
             .rx
             .try_iter()
@@ -439,6 +560,64 @@ impl BackgroundPort for WorkerBackend {
         for event in &events {
             if let BackgroundEvent::Image(result) = event {
                 queue.in_flight.remove(&result.request);
+            }
+        }
+        drop(queue);
+        if let Some(poll_start) = poll_start {
+            let now = Instant::now();
+            if !events.is_empty() {
+                let mut image_timings = self.image_timings.lock().unwrap();
+                let mut cover_timings = self.cover_timings.lock().unwrap();
+                for event in &events {
+                    match event {
+                        BackgroundEvent::Image(result) => {
+                            if let Some(t) = image_timings.remove(&result.request) {
+                                let queue_ms =
+                                    super::perf::ms(t.started_at.duration_since(t.enqueued_at));
+                                let decode_ms =
+                                    super::perf::ms(t.done_at.duration_since(t.started_at));
+                                let deliver_ms =
+                                    super::perf::ms(now.saturating_duration_since(t.done_at));
+                                let path = super::perf::json_escape(
+                                    &result.request.path.to_string_lossy(),
+                                );
+                                super::perf::write_line(|ts_ms| {
+                                    format!(
+                                        r#"{{"ts_ms":{ts_ms:.3},"kind":"image_job","ahead":{},"queue_ms":{queue_ms:.3},"decode_ms":{decode_ms:.3},"deliver_ms":{deliver_ms:.3},"skipped":false,"ok":{},"w":{},"h":{},"path":"{path}"}}"#,
+                                        t.ahead, t.ok, result.request.width, result.request.height
+                                    )
+                                });
+                            }
+                        }
+                        BackgroundEvent::Cover { epoch, path, .. } => {
+                            if let Some(t) = cover_timings.remove(&(*epoch, path.clone())) {
+                                let queue_ms =
+                                    super::perf::ms(t.started_at.duration_since(t.enqueued_at));
+                                let scan_ms =
+                                    super::perf::ms(t.done_at.duration_since(t.started_at));
+                                let deliver_ms =
+                                    super::perf::ms(now.saturating_duration_since(t.done_at));
+                                let escaped = super::perf::json_escape(&path.to_string_lossy());
+                                super::perf::write_line(|ts_ms| {
+                                    format!(
+                                        r#"{{"ts_ms":{ts_ms:.3},"kind":"cover_job","queue_ms":{queue_ms:.3},"scan_ms":{scan_ms:.3},"deliver_ms":{deliver_ms:.3},"found":{},"path":"{escaped}"}}"#,
+                                        t.found
+                                    )
+                                });
+                            }
+                        }
+                        _ => {}
+                    }
+                }
+            }
+            let poll_ms = super::perf::ms(poll_start.elapsed());
+            if !events.is_empty() || poll_ms >= 1.0 {
+                let count = events.len();
+                super::perf::write_line(|ts_ms| {
+                    format!(
+                        r#"{{"ts_ms":{ts_ms:.3},"kind":"poll_batch","ms":{poll_ms:.3},"events":{count}}}"#
+                    )
+                });
             }
         }
         events

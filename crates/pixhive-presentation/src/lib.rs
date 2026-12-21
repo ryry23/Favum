@@ -16,6 +16,7 @@ mod keymap;
 mod layout;
 mod menus;
 mod nav_tree;
+mod perf;
 mod seek_bar;
 mod text;
 mod volume;
@@ -23,6 +24,7 @@ mod volume;
 use gpui::{prelude::*, *};
 use image_cache::ImageCache;
 pub use keymap::key_bindings;
+pub use perf::install_sink as install_perf_sink;
 use pixhive_application::{
     settings::{step_thumbnail_edge, thumbnail_pitch},
     viewing::{ViewerCommand, ViewerService},
@@ -248,11 +250,35 @@ impl Viewer {
 
 impl Viewer {
     fn poll_and_sync(&mut self, window: &mut Window, fullscreen: bool, cx: &mut Context<Self>) {
+        let start = perf::enabled().then(Instant::now);
         let results = self.service.poll();
+        let after_poll = start.map(|_| Instant::now());
+        let results_len = results.len();
         self.image_cache
             .update(cx, |cache, _| cache.accept(results));
+        let after_accept = start.map(|_| Instant::now());
         self.sync_tab_preview(window, fullscreen, cx);
         self.release_view_for_list(cx);
+        if let (Some(start), Some(after_poll), Some(after_accept)) =
+            (start, after_poll, after_accept)
+        {
+            let total_ms = perf::ms(start.elapsed());
+            if total_ms >= 4.0 {
+                let poll_ms = perf::ms(after_poll.duration_since(start));
+                let accept_ms = perf::ms(after_accept.duration_since(after_poll));
+                let sync_ms = perf::ms(
+                    start
+                        .elapsed()
+                        .saturating_sub(after_accept.duration_since(start)),
+                );
+                let spike = total_ms >= 16.6;
+                perf::write_fields(|| {
+                    format!(
+                        r#""kind":"ui_poll_sync","total_ms":{total_ms:.3},"poll_ms":{poll_ms:.3},"accept_ms":{accept_ms:.3},"sync_ms":{sync_ms:.3},"images":{results_len},"spike":{spike}"#
+                    )
+                });
+            }
+        }
     }
 
     fn frame_for(
