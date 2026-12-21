@@ -143,6 +143,14 @@ mod tests {
                 },
             ),
             (
+                ViewerCommand::SetSpreadCover(false),
+                Reset {
+                    seek: true,
+                    volume: true,
+                    tab_hover: false,
+                },
+            ),
+            (
                 ViewerCommand::SetThumbnailEdge(224),
                 Reset {
                     seek: true,

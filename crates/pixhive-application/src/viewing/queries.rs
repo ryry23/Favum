@@ -82,6 +82,9 @@ impl ViewerService {
     pub fn display_mode(&self) -> DisplayMode {
         self.model.display_mode
     }
+    pub fn spread_cover(&self) -> bool {
+        self.model.spread_cover
+    }
     pub fn thumbnail_edge(&self) -> u32 {
         self.model.thumbnail_edge
     }

@@ -186,6 +186,7 @@ mod neighbor_tests {
         );
         state.units = Some(pixhive_domain::viewing::display_units(
             DisplayMode::ToLeft,
+            true,
             &[ImageMetadata {
                 width: 2,
                 height: 3,
@@ -208,6 +209,7 @@ mod neighbor_tests {
             selected: Some(2),
             units: Some(pixhive_domain::viewing::display_units(
                 DisplayMode::ToLeft,
+                true,
                 &[ImageMetadata {
                     width: 2,
                     height: 3,

@@ -273,8 +273,11 @@ impl ViewerService {
                             *frames = count;
                         }
                         if self.model.display_mode.is_spread() {
-                            self.state_mut().units =
-                                Some(display_units(DisplayMode::ToLeft, &metadata));
+                            self.state_mut().units = Some(display_units(
+                                DisplayMode::ToLeft,
+                                self.model.spread_cover,
+                                &metadata,
+                            ));
                         }
                         self.state_mut().metadata = metadata;
                         if count == 0 {
@@ -287,7 +290,11 @@ impl ViewerService {
             BackgroundEvent::Metadata { generation, images }
                 if self.state().viewing && generation == self.model.loading.generation() =>
             {
-                self.state_mut().units = Some(display_units(DisplayMode::ToLeft, &images));
+                self.state_mut().units = Some(display_units(
+                    DisplayMode::ToLeft,
+                    self.model.spread_cover,
+                    &images,
+                ));
                 self.state_mut().metadata = images;
                 if let Some(viewer) = self.model.tab.content.viewer_mut() {
                     viewer.metadata_pending = false;
@@ -368,7 +375,11 @@ impl ViewerService {
             && !self.state().metadata.is_empty()
         {
             let metadata = self.state().metadata.clone();
-            self.state_mut().units = Some(display_units(DisplayMode::ToLeft, &metadata));
+            self.state_mut().units = Some(display_units(
+                DisplayMode::ToLeft,
+                self.model.spread_cover,
+                &metadata,
+            ));
         }
         if matches!(
             self.model.tab.content,
@@ -701,6 +712,64 @@ mod tests {
         assert_eq!(
             s.tree_folders(&PathBuf::from("r/a")),
             vec![PathBuf::from("r/a/new")]
+        );
+    }
+    #[test]
+    fn set_spread_cover_recomputes_units_without_reloading_metadata() {
+        let (mut s, io, _) = setup();
+        s.execute(ViewerCommand::OpenRoot("book".into()));
+        s.poll();
+        folder(&io, 1, "book", 6);
+        s.poll();
+        s.execute(ViewerCommand::OpenItem(0));
+        s.execute(ViewerCommand::SetDisplayMode(
+            pixhive_domain::viewing::DisplayMode::ToLeft,
+        ));
+        let generation = s.generation();
+        io.borrow_mut().events.push(BackgroundEvent::Metadata {
+            generation: crate::ids::Generation::new(generation),
+            images: vec![
+                ImageMetadata {
+                    width: 400,
+                    height: 600,
+                };
+                6
+            ],
+        });
+        s.poll();
+        assert_eq!(
+            s.state()
+                .units
+                .as_ref()
+                .unwrap()
+                .iter()
+                .map(|u| u.images.clone())
+                .collect::<Vec<_>>(),
+            vec![0..1, 1..3, 3..5, 5..6]
+        );
+        s.execute(ViewerCommand::SetSpreadCover(false));
+        assert!(!s.spread_cover());
+        assert_eq!(
+            s.state()
+                .units
+                .as_ref()
+                .unwrap()
+                .iter()
+                .map(|u| u.images.clone())
+                .collect::<Vec<_>>(),
+            vec![0..2, 2..4, 4..6]
+        );
+        s.execute(ViewerCommand::SetSpreadCover(true));
+        assert!(s.spread_cover());
+        assert_eq!(
+            s.state()
+                .units
+                .as_ref()
+                .unwrap()
+                .iter()
+                .map(|u| u.images.clone())
+                .collect::<Vec<_>>(),
+            vec![0..1, 1..3, 3..5, 5..6]
         );
     }
 }

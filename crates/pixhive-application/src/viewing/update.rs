@@ -6,7 +6,7 @@ use crate::{
 };
 use pixhive_domain::{
     navigation::{Step, contains},
-    viewing::Direction,
+    viewing::{Direction, DisplayMode, display_units},
 };
 use std::path::PathBuf;
 
@@ -106,6 +106,7 @@ impl ViewerService {
                 root: self.model.tab.root.clone(),
                 folder: self.folder().cloned(),
                 display_mode: self.model.display_mode,
+                spread_cover: self.model.spread_cover,
                 thumbnail_edge: self.model.thumbnail_edge,
                 nav: self.model.nav.clone(),
                 volume: self.model.media_state.volume(),
@@ -182,6 +183,15 @@ impl ViewerService {
             ViewerCommand::RemoveOpened(path) => self.remove_opened(path),
             ViewerCommand::CollapseTree(group) => {
                 self.model.nav.collapse_root(group);
+                self.save();
+            }
+            ViewerCommand::CollapseAllBranches => {
+                self.model.nav.collapse_root(super::NavGroup::Favorites);
+                self.model.nav.collapse_root(super::NavGroup::Opened);
+                self.save();
+            }
+            ViewerCommand::RevealCurrentFolder => {
+                self.reveal_current();
                 self.save();
             }
             ViewerCommand::ToggleGroup(group) => {
@@ -312,6 +322,26 @@ impl ViewerService {
             ViewerCommand::RefreshFolder => self.refresh_folder(),
             ViewerCommand::SetDisplayMode(mode) if !self.viewing_media() => {
                 self.model.display_mode = mode;
+                self.save();
+            }
+            ViewerCommand::SetSpreadCover(cover) if !self.viewing_media() => {
+                self.model.spread_cover = cover;
+                if let Some(viewer) = self.model.tab.content.viewer_mut() {
+                    viewer.units = if viewer.metadata.is_empty() {
+                        None
+                    } else {
+                        Some(display_units(DisplayMode::ToLeft, cover, &viewer.metadata))
+                    };
+                }
+                for tab in self.model.background_tabs.iter_background_mut() {
+                    if let Some(viewer) = tab.content.viewer_mut() {
+                        viewer.units = if viewer.metadata.is_empty() {
+                            None
+                        } else {
+                            Some(display_units(DisplayMode::ToLeft, cover, &viewer.metadata))
+                        };
+                    }
+                }
                 self.save();
             }
             ViewerCommand::SetThumbnailEdge(edge) => {

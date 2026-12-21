@@ -69,6 +69,8 @@ fn allowed_while_picking(cmd: &ViewerCommand) -> bool {
     match cmd {
         ViewerCommand::OpenRoot(_)
         | ViewerCommand::CollapseTree(_)
+        | ViewerCommand::CollapseAllBranches
+        | ViewerCommand::RevealCurrentFolder
         | ViewerCommand::ShowList
         | ViewerCommand::Next
         | ViewerCommand::Previous
@@ -79,6 +81,7 @@ fn allowed_while_picking(cmd: &ViewerCommand) -> bool {
         | ViewerCommand::SeekMedia(_)
         | ViewerCommand::SetVolume(_)
         | ViewerCommand::SetDisplayMode(_)
+        | ViewerCommand::SetSpreadCover(_)
         | ViewerCommand::OpenFavorite(_)
         | ViewerCommand::OpenOpened(_)
         | ViewerCommand::OpenRecent(_)
@@ -300,6 +303,11 @@ fn picking_permission_table_covers_every_command_variant() {
             ViewerCommand::SetDisplayMode(DisplayMode::ToLeft),
         ),
         (
+            "SetSpreadCover",
+            ActiveMode::Image,
+            ViewerCommand::SetSpreadCover(false),
+        ),
+        (
             "SetThumbnailEdge",
             ActiveMode::List,
             ViewerCommand::SetThumbnailEdge(160),
@@ -353,6 +361,8 @@ fn picking_permission_table_covers_every_command_variant() {
             ViewerCommand::RemoveOpened(p) => ViewerCommand::RemoveOpened(p.clone()),
             ViewerCommand::CollapseTree(group) => ViewerCommand::CollapseTree(*group),
             ViewerCommand::ToggleGroup(g) => ViewerCommand::ToggleGroup(*g),
+            ViewerCommand::CollapseAllBranches => ViewerCommand::CollapseAllBranches,
+            ViewerCommand::RevealCurrentFolder => ViewerCommand::RevealCurrentFolder,
             ViewerCommand::OpenFavoritesIndex => ViewerCommand::OpenFavoritesIndex,
             ViewerCommand::OpenOpenedIndex => ViewerCommand::OpenOpenedIndex,
             ViewerCommand::BackgroundFolder(p) => ViewerCommand::BackgroundFolder(p.clone()),
@@ -374,6 +384,7 @@ fn picking_permission_table_covers_every_command_variant() {
             ViewerCommand::Previous => ViewerCommand::Previous,
             ViewerCommand::MoveSelection(d) => ViewerCommand::MoveSelection(*d),
             ViewerCommand::SetDisplayMode(m) => ViewerCommand::SetDisplayMode(*m),
+            ViewerCommand::SetSpreadCover(c) => ViewerCommand::SetSpreadCover(*c),
             ViewerCommand::SetThumbnailEdge(e) => ViewerCommand::SetThumbnailEdge(*e),
             ViewerCommand::RefreshFolder => ViewerCommand::RefreshFolder,
             ViewerCommand::Seek(i) => ViewerCommand::Seek(*i),

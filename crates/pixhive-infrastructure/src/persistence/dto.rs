@@ -36,6 +36,8 @@ pub(super) struct SettingsDto {
     spread: Option<bool>,
     #[serde(default)]
     mode: Option<ModeDto>,
+    #[serde(default = "default_true")]
+    spread_cover: bool,
     #[serde(default)]
     thumbnail_edge: u32,
     #[serde(default)]
@@ -206,6 +208,7 @@ impl From<SettingsDto> for AppSettings {
                     DisplayMode::Single
                 }
             }),
+            spread_cover: dto.spread_cover,
             thumbnail_edge: pixhive_application::settings::thumbnail_edge(dto.thumbnail_edge),
             folder: dto.folder,
             nav,
@@ -240,6 +243,7 @@ impl From<&AppSettings> for SettingsDto {
             folder: s.folder.clone(),
             spread: Some(s.display_mode.is_spread()),
             mode: Some(s.display_mode.into()),
+            spread_cover: s.spread_cover,
             thumbnail_edge: s.thumbnail_edge,
             nav: Some(NavDto::from(&s.nav)),
             volume: Some(s.volume),

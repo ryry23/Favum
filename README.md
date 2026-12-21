@@ -1,5 +1,5 @@
 # PixHive
 
-Rustで作ったWindows用画像ビューアーです。起動するファイルは `dist/PixHive.exe` です。
+Rustで作ったWindows用画像ビューアーです。配布は [GitHub Releases](https://github.com/ryry23/PixHive/releases) の `PixHive.zip` から取得し、展開した `PixHive.exe` を起動してください。
 
 ライセンスは Apache-2.0 です。Copyright 2026 ryry23。

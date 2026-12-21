@@ -20,6 +20,7 @@ pub struct Model {
     pub(super) restoring: Option<Restore>,
     pub(super) visit_id: VisitId,
     pub(super) display_mode: DisplayMode,
+    pub(super) spread_cover: bool,
     pub(super) thumbnail_edge: u32,
     pub(super) picking: bool,
     pub(super) error: Option<ViewerError>,

@@ -508,6 +508,13 @@ impl Viewer {
                 cx.listener(move |v, _, _, cx| v.command(ViewerCommand::SetDisplayMode(mode), cx)),
             ));
         }
+        let spread_cover = self.service.view_model().spread_cover();
+        let check = if spread_cover { "✓" } else { " " };
+        sub = sub.child(separator()).child(
+            item("spread-cover", format!("{check}  表紙を単独表示")).on_click(cx.listener(
+                move |v, _, _, cx| v.command(ViewerCommand::SetSpreadCover(!spread_cover), cx),
+            )),
+        );
         sub
     }
 }

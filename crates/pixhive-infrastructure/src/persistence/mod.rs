@@ -358,4 +358,29 @@ mod tests {
         std::fs::remove_dir_all(&dir).unwrap();
         assert!(!err.to_string().is_empty());
     }
+
+    #[test]
+    fn spread_cover_defaults_to_true_and_round_trips_false() {
+        use pixhive_application::ports::SettingsStore;
+        let dir = std::env::temp_dir().join(format!("pixhive-spread-cover-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).unwrap();
+        std::fs::write(
+            dir.join("app-settings.ron"),
+            "(favorites:[],recent:[],root:None,folder:None,thumbnail_edge:224)",
+        )
+        .unwrap();
+        let mut store = FileSettingsStore::new(dir.clone());
+        assert!(store.load().unwrap().spread_cover);
+        store
+            .save(&AppSettings {
+                spread_cover: false,
+                ..Default::default()
+            })
+            .unwrap();
+        store.flush();
+        assert!(!store.load().unwrap().spread_cover);
+        drop(store);
+        std::fs::remove_dir_all(&dir).unwrap();
+    }
 }
