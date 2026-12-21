@@ -112,6 +112,16 @@ impl ViewerService {
             service.start(Destination::Restore(root, folder), None);
         } else {
             service.model.tab.content = super::tab_content::TabContent::Home;
+            if let Some((root, tab_folder)) = service
+                .model
+                .restoring
+                .as_ref()
+                .and_then(super::restore::Restore::first_root_target)
+            {
+                service.start(Destination::Restore(root, Some(tab_folder)), None);
+            } else {
+                service.model.restoring = None;
+            }
         }
         service
     }

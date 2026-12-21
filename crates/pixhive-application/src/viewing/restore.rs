@@ -30,6 +30,15 @@ impl Restore {
             tab.offset = (tab.offset as f32 * factor).round() as u32;
         }
     }
+    pub(super) fn first_root_target(&self) -> Option<(PathBuf, PathBuf)> {
+        self.tabs.iter().find_map(|tab| {
+            if tab.home {
+                return None;
+            }
+            let root = tab.root.as_ref()?;
+            contains(root, &tab.folder).then(|| (root.clone(), tab.folder.clone()))
+        })
+    }
 }
 impl ViewerService {
     pub(super) fn snapshot(&self) -> Vec<SavedTab> {
@@ -299,5 +308,59 @@ mod tests {
         assert!(!s.state().viewing);
         assert!(s.media_path().is_none());
         assert_eq!(s.list_selection(), Some(0));
+    }
+    #[test]
+    fn restart_on_home_only_clears_restoring_and_saves_changes() {
+        use crate::settings::SavedTab;
+        let (_, io, saved) = setup();
+        {
+            let mut st = saved.borrow_mut();
+            st.settings.root = None;
+            st.settings.tabs = Some(vec![SavedTab {
+                home: true,
+                ..Default::default()
+            }]);
+            st.settings.active = 0;
+        }
+        let mut s = ViewerService::new(
+            Box::new(FakeBackend(io)),
+            Box::new(FakeStore(saved.clone())),
+        );
+        assert_eq!(s.tab_count(), 1);
+        assert_eq!(s.tab_kind(0), crate::viewing::TabKind::Home);
+        s.execute(ViewerCommand::SetThumbnailEdge(224));
+        assert_eq!(saved.borrow().settings.thumbnail_edge, 224);
+    }
+    #[test]
+    fn restart_on_home_with_background_tab_restores_all_tabs_and_saves() {
+        use crate::settings::SavedTab;
+        let (_, io, saved) = setup();
+        {
+            let mut st = saved.borrow_mut();
+            st.settings.root = None;
+            st.settings.tabs = Some(vec![
+                SavedTab {
+                    root: Some("r".into()),
+                    folder: "r/a".into(),
+                    ..Default::default()
+                },
+                SavedTab {
+                    home: true,
+                    ..Default::default()
+                },
+            ]);
+            st.settings.active = 1;
+        }
+        let mut s = ViewerService::new(
+            Box::new(FakeBackend(io)),
+            Box::new(FakeStore(saved.clone())),
+        );
+        s.poll();
+        assert_eq!(s.tab_count(), 2);
+        assert_eq!(s.active_index(), 1);
+        assert_eq!(s.tab_kind(1), crate::viewing::TabKind::Home);
+        assert_eq!(s.tab_folder(0), Some(&PathBuf::from("r/a")));
+        s.execute(ViewerCommand::SetThumbnailEdge(224));
+        assert_eq!(saved.borrow().settings.thumbnail_edge, 224);
     }
 }
