@@ -122,17 +122,18 @@ fn display_starts_while_prefetch_is_decoding() {
 #[test]
 fn unpolled_prefetch_results_do_not_block_display() {
     let mut h = Harness::new(false);
-    let [p1, p2, p3, d] = ["ahead1", "ahead2", "ahead3", "display"].map(request);
+    let [p1, p2, p3, p4, d] = ["ahead1", "ahead2", "ahead3", "ahead4", "display"].map(request);
     h.worker
-        .replace_images(vec![], vec![p1.clone(), p2.clone(), p3.clone()]);
+        .replace_images(vec![], vec![p1.clone(), p2.clone(), p3.clone(), p4.clone()]);
     for p in [&p1, &p2] {
         assert_eq!(&receive(&h.started), p);
         h.release(p);
     }
     assert_eq!(receive(&h.started), p3);
-    // P3 finishes but cannot be sent until the UI polls.
+    // P3 finishes but cannot be sent until the UI polls; p4 must not occupy the second worker.
     h.open(&p3);
-    h.worker.replace_images(vec![d.clone()], vec![]);
+    h.idle();
+    h.worker.replace_images(vec![d.clone()], vec![p4.clone()]);
     assert_eq!(receive(&h.started), d);
     h.release(&d);
     let delivered: Vec<_> = h
@@ -146,6 +147,8 @@ fn unpolled_prefetch_results_do_not_block_display() {
         .collect();
     assert!(delivered.contains(&d));
     receive(&h.done);
+    assert_eq!(receive(&h.started), p4);
+    h.release(&p4);
     h.worker.poll();
     wait_until(|| h.worker.images.queue.0.lock().unwrap().in_flight.is_empty());
 }

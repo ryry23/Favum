@@ -165,16 +165,12 @@ impl WorkerBackend {
                             }
                         });
                     let done_at = started_at.map(|_| Instant::now());
-                    if ahead || result.is_none() {
+                    let Some(result) = result else {
                         let mut q = queue.0.lock().unwrap();
                         q.prefetching &= !ahead;
-                        if result.is_none() {
-                            q.in_flight.remove(&request);
-                        }
+                        q.in_flight.remove(&request);
                         drop(q);
                         queue.1.notify_all();
-                    }
-                    let Some(result) = result else {
                         if let (Some(enqueued_at), Some(started_at)) = (enqueued_at, started_at) {
                             log_skipped_image(&request, ahead, enqueued_at, started_at);
                         }
@@ -195,15 +191,19 @@ impl WorkerBackend {
                         );
                     }
                     let tx = if ahead { &prefetch_tx } else { &display_tx };
-                    if tx
-                        .send(BackgroundEvent::Image(ImageResult {
-                            request,
-                            result: result.map_err(|_| {
-                                pixhive_application::error::ViewerError::ImageUnreadable
-                            }),
-                        }))
-                        .is_err()
-                    {
+                    let send_result = tx.send(BackgroundEvent::Image(ImageResult {
+                        request,
+                        result: result
+                            .map_err(|_| pixhive_application::error::ViewerError::ImageUnreadable),
+                    }));
+                    // Hold `prefetching` until send finishes so a full prefetch channel cannot occupy every worker.
+                    if ahead {
+                        let mut q = queue.0.lock().unwrap();
+                        q.prefetching = false;
+                        drop(q);
+                        queue.1.notify_all();
+                    }
+                    if send_result.is_err() {
                         return;
                     }
                     wake();
