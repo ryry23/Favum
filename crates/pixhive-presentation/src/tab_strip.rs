@@ -430,13 +430,24 @@ impl Viewer {
         } else {
             tab.hover(|s| s.bg(rgb(theme::BG_HOVER)))
         };
+        let count = self.service.view_model().tab_count();
+        let locked_home = count == 1 && kind == TabKind::Home;
+        let show_close = width >= 44. && (active || hovered) && !locked_home;
         let content = div()
             .flex()
             .w_full()
             .items_center()
             .gap(px(if compact { 2. } else { TAB_GAP }))
             .child(tab_icon(kind, active, icon_size))
-            .child(div().flex_1().min_w_0().text_sm().truncate().child(label));
+            .child(
+                div()
+                    .flex_1()
+                    .min_w_0()
+                    .text_sm()
+                    .whitespace_nowrap()
+                    .overflow_hidden()
+                    .child(label),
+            );
         tab = tab.child(
             div()
                 .id(("tab-select", index))
@@ -467,9 +478,33 @@ impl Viewer {
                     }),
                 ),
         );
-        let count = self.service.view_model().tab_count();
-        let locked_home = count == 1 && kind == TabKind::Home;
-        if width >= 44. && (active || hovered) && !locked_home {
+        let fade_bg = if active {
+            theme::BG_ACTIVE
+        } else if hovered {
+            theme::BG_HOVER
+        } else {
+            theme::BG_BASE
+        };
+        let fade_right = if show_close {
+            if compact { 17. } else { 25. }
+        } else {
+            0.
+        };
+        let fade_width = if compact { 12. } else { 22. };
+        tab = tab.child(
+            div()
+                .absolute()
+                .top_0()
+                .bottom_0()
+                .right(px(fade_right))
+                .w(px(fade_width))
+                .bg(linear_gradient(
+                    90.,
+                    linear_color_stop(rgba(fade_bg << 8), 0.),
+                    linear_color_stop(rgb(fade_bg), 1.),
+                )),
+        );
+        if show_close {
             tab = tab.child(tab_close_button(index, active, compact, cx));
         }
         tab
