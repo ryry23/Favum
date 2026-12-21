@@ -33,7 +33,6 @@ pub(super) fn reset_for(command: &ViewerCommand) -> Reset {
             | ViewerCommand::OpenHome
             | ViewerCommand::OpenBookmark(_)
             | ViewerCommand::OpenLibrary(_)
-            | ViewerCommand::NewHomeTab
             | ViewerCommand::CloseTab(_)
             | ViewerCommand::ShowList
             | ViewerCommand::OpenItem(_)
@@ -240,14 +239,6 @@ mod tests {
             ),
             (
                 ViewerCommand::OpenHome,
-                Reset {
-                    seek: true,
-                    volume: true,
-                    tab_hover: true,
-                },
-            ),
-            (
-                ViewerCommand::NewHomeTab,
                 Reset {
                     seek: true,
                     volume: true,

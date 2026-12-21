@@ -147,16 +147,6 @@ impl Tabs {
         index
     }
 
-    /// Pushes `old` to the background at the current active index and moves `active` to the end.
-    pub(super) fn append_active(&mut self, old: TabState) {
-        let target = self.count();
-        let prev = self.active;
-        self.mru.retain(|&i| i != prev);
-        self.mru.push(prev);
-        self.tabs.insert(prev, old);
-        self.active = target;
-    }
-
     pub(super) fn enqueue(
         &mut self,
         requested: PathBuf,

@@ -403,20 +403,6 @@ impl ViewerService {
             self.insert_beside(tab, pending.foreground);
         }
     }
-    pub(super) fn new_home_tab(&mut self) {
-        let tab = TabState {
-            content: super::tab_content::TabContent::Home,
-            ..Default::default()
-        };
-        if self.tab_count() == 0 {
-            self.swap_tab(tab);
-            self.save();
-            return;
-        }
-        let old = self.swap_tab(tab);
-        self.model.background_tabs.append_active(old);
-        self.save();
-    }
     pub(super) fn insert_beside(&mut self, tab: TabState, foreground: bool) {
         if self.tab_count() == 0 {
             self.swap_tab(tab);

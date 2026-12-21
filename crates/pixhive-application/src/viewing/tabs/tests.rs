@@ -379,7 +379,7 @@ fn tab_kind_operation_table_covers_all_five_kinds() {
         // Item indices in `root/sub`: 0 = child folder, 1 = book.epub, 2 = clip.mp4, 3 = 0.png, 4 = 1.png, 5 = 2.png.
         match kind {
             TabKind::Home => {
-                s.execute(NewHomeTab);
+                s.execute(OpenHome);
             }
             TabKind::Folder => {
                 s.execute(Next); // None (default 0) + 1 => selection = Some(1)

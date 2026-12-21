@@ -101,7 +101,6 @@ fn allowed_while_picking(cmd: &ViewerCommand) -> bool {
         | ViewerCommand::SelectTab(_)
         | ViewerCommand::MoveTab(..)
         | ViewerCommand::CloseTab(_)
-        | ViewerCommand::NewHomeTab
         | ViewerCommand::OpenItem(_)
         | ViewerCommand::SetThumbnailEdge(_)
         | ViewerCommand::RefreshFolder
