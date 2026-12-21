@@ -124,7 +124,7 @@ pub(super) struct Opened {
 }
 
 struct PendingVideo {
-    pixels: Option<Vec<u8>>,
+    bytes: Vec<u8>,
     time: f64,
 }
 
@@ -295,6 +295,13 @@ impl Opened {
         }
     }
 
+    pub(super) fn audio_clock_seconds(&self) -> Option<f64> {
+        self.audio
+            .as_ref()
+            .and_then(|a| a.out.as_ref())
+            .and_then(AudioOut::clock_seconds)
+    }
+
     pub(super) fn seek(
         &mut self,
         seconds: f64,
@@ -407,7 +414,7 @@ impl Opened {
         frame: &mut Option<Arc<Vec<u8>>>,
         frame_id: &mut u64,
     ) -> Result<(), PlaybackError> {
-        let mut shown = false;
+        let mut latest: Option<Vec<u8>> = None;
         for _ in 0..32 {
             self.ensure_pending_video()?;
             let Some(video) = &mut self.video else {
@@ -422,13 +429,14 @@ impl Opened {
             let pending = video.pending.take().expect("pending video");
             video.last_time = pending.time;
             video.started = true;
-            if let Some(pixels) = pending.pixels {
-                video.first_frame = Some(Arc::new(pixels));
-                *frame = video.first_frame.clone();
-                shown = true;
-            }
+            latest = Some(pending.bytes);
         }
-        if shown {
+        if let Some(bytes) = latest
+            && let Some(video) = &mut self.video
+            && let Some(pixels) = video.pack_frame(&bytes)
+        {
+            video.first_frame = Some(Arc::new(pixels));
+            *frame = video.first_frame.clone();
             *frame_id = frame_id.saturating_add(1);
         }
         Ok(())
@@ -480,9 +488,8 @@ impl Opened {
             SampleRead::Empty => {}
             SampleRead::Data { bytes, time } => {
                 if let Some(video) = &mut self.video {
-                    let pixels = video.pack_frame(&bytes);
                     let time = video.normalized_time(time);
-                    video.pending = Some(PendingVideo { pixels, time });
+                    video.pending = Some(PendingVideo { bytes, time });
                 }
             }
         }

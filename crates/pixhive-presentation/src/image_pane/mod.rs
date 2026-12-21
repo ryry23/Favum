@@ -131,14 +131,18 @@ impl Viewer {
         }
         let (displayed, displayed_ratios, displayed_animations) = {
             let cache = self.image_cache.read(cx);
+            let pane = self.image_pane.read(cx);
             let (displayed, displayed_ratios) = cache.displayed();
-            let displayed = displayed.to_vec();
-            let displayed_ratios = displayed_ratios.to_vec();
             let displayed_animations: Vec<_> = displayed
                 .iter()
+                .filter(|req| !pane.animations.iter().any(|s| &s.request == *req))
                 .filter_map(|req| cache.animation(req).map(|frames| (req.clone(), frames)))
                 .collect();
-            (displayed, displayed_ratios, displayed_animations)
+            (
+                displayed.to_vec(),
+                displayed_ratios.to_vec(),
+                displayed_animations,
+            )
         };
         let now = Instant::now();
         let mut animated_images: Vec<(ImageRequest, Arc<RenderImage>)> = Vec::new();

@@ -24,6 +24,8 @@ pub(super) struct Playback {
     inner: reader::Opened,
     clock: Option<Instant>,
     clock_origin: f64,
+    #[cfg(windows)]
+    audio_clock_origin: Option<f64>,
 }
 
 impl Playback {
@@ -85,6 +87,10 @@ impl Playback {
         self.playing = true;
         self.clock = Some(Instant::now());
         self.clock_origin = self.position;
+        #[cfg(windows)]
+        {
+            self.audio_clock_origin = self.inner.audio_clock_seconds();
+        }
         Ok(())
     }
 
@@ -93,7 +99,10 @@ impl Playback {
         self.playing = false;
         self.clock = None;
         #[cfg(windows)]
-        self.inner.stop_audio();
+        {
+            self.audio_clock_origin = None;
+            self.inner.stop_audio();
+        }
     }
 
     pub(super) fn seek(&mut self, seconds: f64) -> Result<(), PlaybackError> {
@@ -140,7 +149,15 @@ impl Playback {
 
     fn sync_clock(&mut self) {
         if let Some(start) = self.clock {
-            let elapsed = self.clock_origin + start.elapsed().as_secs_f64();
+            #[cfg(windows)]
+            let elapsed_opt = self
+                .audio_clock_origin
+                .zip(self.inner.audio_clock_seconds())
+                .map(|(origin, current)| (current - origin).max(0.));
+            #[cfg(not(windows))]
+            let elapsed_opt: Option<f64> = None;
+            let elapsed =
+                self.clock_origin + elapsed_opt.unwrap_or_else(|| start.elapsed().as_secs_f64());
             self.position = if self.duration > 0. {
                 elapsed.min(self.duration)
             } else {
@@ -186,6 +203,8 @@ pub(super) fn open_playback(
             inner: opened,
             clock: None,
             clock_origin: 0.,
+            #[cfg(windows)]
+            audio_clock_origin: None,
         };
         playback.position = 0.;
         Ok(playback)

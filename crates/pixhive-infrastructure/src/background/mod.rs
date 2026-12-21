@@ -87,6 +87,7 @@ pub struct WorkerBackend {
     stopped: Arc<AtomicBool>,
     tx: mpsc::Sender<BackgroundEvent>,
     rx: mpsc::Receiver<BackgroundEvent>,
+    handles: Mutex<Vec<thread::JoinHandle<()>>>,
     player: super::playback::MediaPlayer,
     wake: Wake,
 }
@@ -224,18 +225,26 @@ impl WorkerBackend {
             stopped,
             tx,
             rx,
+            handles: Mutex::new(Vec::new()),
             player: super::playback::MediaPlayer::new(wake.clone()),
             wake,
         }
     }
 
+    fn track_handle(&self, handle: thread::JoinHandle<()>) {
+        let mut handles = self.handles.lock().unwrap();
+        handles.retain(|h| !h.is_finished());
+        handles.push(handle);
+    }
+
     fn spawn(&self, job: impl FnOnce() -> BackgroundEvent + Send + 'static) {
         let tx = self.tx.clone();
         let wake = self.wake.clone();
-        thread::spawn(move || {
+        let handle = thread::spawn(move || {
             let _ = tx.send(job());
             wake();
         });
+        self.track_handle(handle);
     }
 }
 
@@ -264,7 +273,15 @@ impl BackgroundPort for WorkerBackend {
         });
     }
     fn pick_folder(&mut self) {
-        self.spawn(|| BackgroundEvent::Picked(rfd::FileDialog::new().pick_folder()));
+        // OS file dialogs can block indefinitely; do not join this thread on drop.
+        let tx = self.tx.clone();
+        let wake = self.wake.clone();
+        thread::spawn(move || {
+            let _ = tx.send(BackgroundEvent::Picked(
+                rfd::FileDialog::new().pick_folder(),
+            ));
+            wake();
+        });
     }
     fn scan_folder(&mut self, epoch: Epoch, path: PathBuf) {
         let root = self.scope.lock().unwrap().clone();
@@ -327,7 +344,7 @@ impl BackgroundPort for WorkerBackend {
         let stopped = self.stopped.clone();
         let tx = self.tx.clone();
         let wake = self.wake.clone();
-        thread::spawn(move || {
+        let handle = thread::spawn(move || {
             if stopped.load(Ordering::Relaxed) || token.load(Ordering::Relaxed) != generation.get()
             {
                 return;
@@ -351,13 +368,14 @@ impl BackgroundPort for WorkerBackend {
             });
             wake();
         });
+        self.track_handle(handle);
     }
     fn read_metadata(&mut self, generation: Generation, images: ImageList) {
         let token = self.generation.clone();
         let stopped = self.stopped.clone();
         let tx = self.tx.clone();
         let wake = self.wake.clone();
-        thread::spawn(move || {
+        let handle = thread::spawn(move || {
             let count = images.len();
             let start = super::perf::enabled().then(Instant::now);
             let metadata = header_list(images, generation.get(), &token, &stopped);
@@ -379,6 +397,7 @@ impl BackgroundPort for WorkerBackend {
             });
             wake();
         });
+        self.track_handle(handle);
     }
     fn set_generation(&mut self, generation: Generation) {
         self.generation.store(generation.get(), Ordering::Relaxed);
@@ -436,5 +455,9 @@ impl Drop for WorkerBackend {
         self.stopped.store(true, Ordering::Relaxed);
         self.player.stop();
         self.images.close();
+        let handles = std::mem::take(&mut *self.handles.lock().unwrap());
+        for handle in handles {
+            let _ = handle.join();
+        }
     }
 }

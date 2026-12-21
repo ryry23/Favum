@@ -139,9 +139,12 @@ fn run(rx: mpsc::Receiver<Command>, snapshot: Arc<Mutex<MediaSnapshot>>, wake: W
     let mut engine = engine::Engine::start();
     let mut playback: Option<Playback> = None;
     let mut volume = 1.0f32;
+    let mut pending = std::collections::VecDeque::new();
     loop {
         let playing = playback.as_ref().is_some_and(Playback::is_playing);
-        let command = if playing {
+        let command = if let Some(cmd) = pending.pop_front() {
+            Some(cmd)
+        } else if playing {
             match rx.recv_timeout(Duration::from_millis(8)) {
                 Ok(command) => Some(command),
                 Err(RecvTimeoutError::Timeout) => None,
@@ -153,6 +156,7 @@ fn run(rx: mpsc::Receiver<Command>, snapshot: Arc<Mutex<MediaSnapshot>>, wake: W
                 Err(_) => break,
             }
         };
+        let command = coalesce_command(command, &rx, &mut pending);
         match command {
             Some(Command::Shutdown) => break,
             Some(Command::Open {
@@ -251,6 +255,28 @@ fn run(rx: mpsc::Receiver<Command>, snapshot: Arc<Mutex<MediaSnapshot>>, wake: W
             }
         }
     }
+}
+
+fn coalesce_command(
+    initial: Option<Command>,
+    rx: &mpsc::Receiver<Command>,
+    pending: &mut std::collections::VecDeque<Command>,
+) -> Option<Command> {
+    let mut current = initial?;
+    while matches!(current, Command::Open { .. } | Command::Stop) {
+        match rx.try_recv() {
+            Ok(next @ (Command::Open { .. } | Command::Stop | Command::Shutdown)) => {
+                // Earlier Play/Pause/Seek targeted the superseded Open/Stop.
+                pending.retain(|cmd| matches!(cmd, Command::Volume(_)));
+                current = next;
+            }
+            Ok(other) => {
+                pending.push_back(other);
+            }
+            Err(_) => break,
+        }
+    }
+    Some(current)
 }
 
 fn publish(snapshot: &Mutex<MediaSnapshot>, next: MediaSnapshot, wake: &Wake) {

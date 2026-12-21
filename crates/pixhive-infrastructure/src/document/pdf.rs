@@ -4,7 +4,12 @@ use hayro::{
 };
 use pixhive_application::loading::{DecodedImage, frame_long_side};
 use pixhive_domain::image::ImageMetadata;
-use std::{fs, path::Path};
+use std::{
+    fs,
+    path::{Path, PathBuf},
+    sync::{Arc, LazyLock, Mutex},
+    time::SystemTime,
+};
 
 pub(super) fn outline(path: &Path) -> Result<Vec<ImageMetadata>, String> {
     let pdf = open(path)?;
@@ -137,13 +142,27 @@ fn straight_alpha(premultiplied: &[u8]) -> Vec<u8> {
 
 const MAX_PDF_BYTES: u64 = 512 * 1024 * 1024;
 
-fn open(path: &Path) -> Result<Pdf, String> {
-    let len = fs::metadata(path).map_err(|e| e.to_string())?.len();
-    if len > MAX_PDF_BYTES {
+type CachedPdf = (PathBuf, (SystemTime, u64), Arc<Pdf>);
+
+static PDF_CACHE: LazyLock<Mutex<Option<CachedPdf>>> = LazyLock::new(|| Mutex::new(None));
+
+fn open(path: &Path) -> Result<Arc<Pdf>, String> {
+    let meta = fs::metadata(path).map_err(|e| e.to_string())?;
+    let stamp = (
+        meta.modified().unwrap_or(SystemTime::UNIX_EPOCH),
+        meta.len(),
+    );
+    if let Some((cached_path, cached_stamp, pdf)) = PDF_CACHE.lock().unwrap().as_ref()
+        && cached_path == path
+        && *cached_stamp == stamp
+    {
+        return Ok(Arc::clone(pdf));
+    }
+    if meta.len() > MAX_PDF_BYTES {
         return Err("ファイルが大きすぎます".into());
     }
     let bytes = fs::read(path).map_err(|e| e.to_string())?;
-    Pdf::new(bytes).map_err(|error| {
+    let pdf = Arc::new(Pdf::new(bytes).map_err(|error| {
         let text = error.to_string();
         let lower = text.to_ascii_lowercase();
         if lower.contains("encrypt") || lower.contains("password") {
@@ -151,7 +170,9 @@ fn open(path: &Path) -> Result<Pdf, String> {
         } else {
             format!("ファイルを開けません ({text})")
         }
-    })
+    })?);
+    *PDF_CACHE.lock().unwrap() = Some((path.to_path_buf(), stamp, Arc::clone(&pdf)));
+    Ok(pdf)
 }
 
 #[cfg(test)]

@@ -158,17 +158,24 @@ fn write_file(directory: &Path, settings: &AppSettings) -> Result<(), String> {
     std::fs::rename(temp, directory.join("app-settings.ron")).map_err(|e| e.to_string())
 }
 
+fn decode_settings(text: &str) -> Result<AppSettings, pixhive_application::error::ViewerError> {
+    use pixhive_application::error::ViewerError;
+    let mut settings: AppSettings = ron::from_str::<SettingsDto>(text)
+        .map(Into::into)
+        .map_err(|e| ViewerError::SettingsLoad(e.to_string()))?;
+    settings.roots = dto::canonical_roots(settings.roots);
+    Ok(settings)
+}
+
 impl SettingsStore for FileSettingsStore {
     fn load(&mut self) -> Result<AppSettings, pixhive_application::error::ViewerError> {
         use pixhive_application::error::ViewerError;
         let path = self.0.directory.join("app-settings.ron");
         if path.exists() {
-            return ron::from_str::<SettingsDto>(
+            return decode_settings(
                 &std::fs::read_to_string(path)
                     .map_err(|e| ViewerError::SettingsLoad(e.to_string()))?,
-            )
-            .map(Into::into)
-            .map_err(|e| ViewerError::SettingsLoad(e.to_string()));
+            );
         }
         let legacy = self.0.directory.join("settings.ron");
         if !legacy.exists() {
@@ -180,9 +187,7 @@ impl SettingsStore for FileSettingsStore {
         )
         .map_err(|e| ViewerError::SettingsLoad(e.to_string()))?;
         match map.get("settings") {
-            Some(s) => ron::from_str::<SettingsDto>(s)
-                .map(Into::into)
-                .map_err(|e| ViewerError::SettingsLoad(e.to_string())),
+            Some(s) => decode_settings(s),
             None => Ok(AppSettings::default()),
         }
     }
@@ -328,7 +333,8 @@ mod tests {
         let missing = PathBuf::from(format!("pixhive-missing-{}", std::process::id()));
         let mut dto = SettingsDto::default();
         dto.roots = Some(vec![plain, visited.clone(), missing.clone()]);
-        let settings = AppSettings::from(dto);
+        let mut settings = AppSettings::from(dto);
+        settings.roots = dto::canonical_roots(settings.roots);
         assert_eq!(settings.roots, vec![visited, missing]);
         std::fs::remove_dir_all(&dir).unwrap();
     }

@@ -52,10 +52,9 @@ impl Viewer {
         )
     }
     pub(super) fn reveal_volume(&mut self, cx: &mut Context<Self>) {
-        let token = self.volume.update(cx, |v, cx| {
+        let token = self.volume.update(cx, |v, _| {
             v.shown = Some(Instant::now());
             v.hide_token = v.hide_token.wrapping_add(1);
-            cx.notify();
             v.hide_token
         });
         cx.notify();
@@ -64,13 +63,17 @@ impl Viewer {
             cx.background_executor()
                 .timer(Duration::from_millis(layout::VOLUME_HIDE_MS))
                 .await;
-            volume.update(cx, |v, cx| {
+            let cleared = volume.update(cx, |v, _| {
                 if v.hide_token == token {
                     v.shown = None;
-                    cx.notify();
+                    true
+                } else {
+                    false
                 }
             });
-            let _ = view.update(cx, |_, cx| cx.notify());
+            if cleared {
+                let _ = view.update(cx, |_, cx| cx.notify());
+            }
         })
         .detach();
     }

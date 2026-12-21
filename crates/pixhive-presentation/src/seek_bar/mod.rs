@@ -363,15 +363,8 @@ impl Viewer {
         scale: f32,
         cx: &App,
     ) -> Stateful<Div> {
-        let mode = self.service.view_model().display_mode();
         let count = self.seek_count();
-        let edge = layout::thumbnail_request(layout::SEEK_PREVIEW, scale);
-        let requests = self
-            .service
-            .state()
-            .preview_unit(mode, count, index)
-            .map(|unit| self.requests_for_unit(&unit, edge, edge))
-            .unwrap_or_default();
+        let requests = self.seek_preview_requests(scale, cx);
         let ctx = preview::SeekPreviewContext {
             pointer_x: self.seek.read(cx).x,
             count,

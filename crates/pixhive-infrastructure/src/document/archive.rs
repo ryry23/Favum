@@ -1,33 +1,39 @@
-use super::{DocumentError, cache, header, is_image_name, stamp};
+use super::{DocumentError, cache, header_from_reader, is_image_name, stamp, with_zip};
 use crate::imaging;
 use pixhive_application::loading::DecodedImage;
 use pixhive_domain::image::ImageMetadata;
-use std::{fs::File, io::Read, path::Path};
+use std::{fs::File, io::Read, path::Path, time::SystemTime};
 
-fn zip_frames(path: &Path) -> Result<Vec<String>, DocumentError> {
+fn zip_frames(path: &Path) -> Result<((SystemTime, u64), Vec<String>), DocumentError> {
     let stamp = stamp(path)?;
     if let Some(hit) = cache().lock().unwrap().get(path)
         && hit.stamp == stamp
     {
-        return Ok(hit.frames.clone());
+        return Ok((stamp, hit.frames.clone()));
     }
     let frames = read_zip_images(path)?;
     if frames.is_empty() {
         return Err(DocumentError::NoImages);
     }
     super::insert_cached_index(path.to_path_buf(), stamp, frames.clone());
-    Ok(frames)
+    Ok((stamp, frames))
 }
 
 pub(super) fn outline(path: &Path) -> Result<Vec<ImageMetadata>, DocumentError> {
-    let frames = zip_frames(path)?;
-    let mut archive = open_plain_zip(path)?;
-    let mut sizes = Vec::with_capacity(frames.len());
-    for name in &frames {
-        let bytes = read_plain_zip(&mut archive, name)?;
-        sizes.push(header(&bytes));
-    }
-    Ok(sizes)
+    let (stamp, frames) = zip_frames(path)?;
+    with_zip(path, stamp, open_plain_zip, |archive| {
+        let mut sizes = Vec::with_capacity(frames.len());
+        for name in &frames {
+            let mut file = archive
+                .by_name(name)
+                .map_err(|_| DocumentError::Protected)?;
+            let declared = file.size();
+            sizes.push(header_from_reader(&mut file, declared, |_| {
+                DocumentError::Protected
+            })?);
+        }
+        Ok(sizes)
+    })
 }
 
 pub(super) fn decode_frame(
@@ -36,10 +42,11 @@ pub(super) fn decode_frame(
     frame_w: u32,
     frame_h: u32,
 ) -> Result<DecodedImage, DocumentError> {
-    let frames = zip_frames(path)?;
+    let (stamp, frames) = zip_frames(path)?;
     let name = frames.get(frame as usize).ok_or(DocumentError::NoImages)?;
-    let mut archive = open_plain_zip(path)?;
-    let bytes = read_plain_zip(&mut archive, name)?;
+    let bytes = with_zip(path, stamp, open_plain_zip, |archive| {
+        read_plain_zip(archive, name)
+    })?;
     Ok(imaging::decode_bytes(&bytes, frame_w, frame_h)?)
 }
 

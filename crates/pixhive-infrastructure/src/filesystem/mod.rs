@@ -210,6 +210,12 @@ pub(super) fn first_image_or_child(root: &Path, path: &Path) -> CoverScan {
                 best_image = Some((entry_path, key));
             }
         } else if best_image.is_none() {
+            let Ok(file_type) = entry.file_type() else {
+                continue;
+            };
+            if !file_type.is_dir() || file_type.is_symlink() {
+                continue;
+            }
             let Ok(kind) = entry.metadata() else {
                 continue;
             };

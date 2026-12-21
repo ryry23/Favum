@@ -3,7 +3,7 @@ use std::collections::VecDeque;
 use windows::Win32::{
     Media::Audio::{
         AUDCLNT_SHAREMODE_SHARED, AUDCLNT_STREAMFLAGS_AUTOCONVERTPCM,
-        AUDCLNT_STREAMFLAGS_SRC_DEFAULT_QUALITY, IAudioClient, IAudioRenderClient,
+        AUDCLNT_STREAMFLAGS_SRC_DEFAULT_QUALITY, IAudioClient, IAudioClock, IAudioRenderClient,
         IMMDeviceEnumerator, ISimpleAudioVolume, MMDeviceEnumerator, WAVE_FORMAT_PCM, WAVEFORMATEX,
         eConsole, eRender,
     },
@@ -13,6 +13,7 @@ use windows::Win32::{
 pub(super) struct AudioOut {
     client: IAudioClient,
     render: IAudioRenderClient,
+    clock: Option<(IAudioClock, u64)>,
     session_volume: Option<ISimpleAudioVolume>,
     buffer_frames: u32,
     block_align: u16,
@@ -57,6 +58,10 @@ impl AudioOut {
             let render = client
                 .GetService::<IAudioRenderClient>()
                 .map_err(|_| PlaybackError::AudioFailed)?;
+            let clock = client.GetService::<IAudioClock>().ok().and_then(|c| {
+                let freq = c.GetFrequency().ok()?;
+                (freq > 0).then_some((c, freq))
+            });
             let session_volume = client.GetService::<ISimpleAudioVolume>().ok();
             let buffer_frames = client
                 .GetBufferSize()
@@ -64,6 +69,7 @@ impl AudioOut {
             Ok(Self {
                 client,
                 render,
+                clock,
                 session_volume,
                 buffer_frames,
                 block_align,
@@ -101,6 +107,14 @@ impl AudioOut {
     pub(super) fn drained(&self) -> bool {
         // SAFETY: client was initialized on this playback thread.
         unsafe { self.client.GetCurrentPadding() }.is_ok_and(|padding| padding == 0)
+    }
+
+    pub(super) fn clock_seconds(&self) -> Option<f64> {
+        let (clock, freq) = self.clock.as_ref()?;
+        let mut position = 0u64;
+        // SAFETY: clock belongs to this initialized audio client on the playback thread.
+        unsafe { clock.GetPosition(&mut position, None) }.ok()?;
+        Some(position as f64 / *freq as f64)
     }
 
     pub(super) fn write(&self, pending: &mut VecDeque<u8>) -> Result<(), PlaybackError> {

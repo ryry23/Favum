@@ -7,9 +7,11 @@ use image::{ImageDecoder, ImageReader};
 use pixhive_application::loading::DecodedImage;
 use pixhive_domain::image::ImageMetadata;
 use std::{
+    cell::RefCell,
     collections::HashMap,
     fmt,
-    io::Cursor,
+    fs::File,
+    io::{Cursor, Read},
     path::{Path, PathBuf},
     sync::Mutex,
     time::SystemTime,
@@ -54,6 +56,67 @@ pub(super) struct EpubIndex {
 }
 
 const MAX_INDEX_CACHE: usize = 64;
+const HEADER_PROBE_BYTES: u64 = 64 * 1024;
+
+type CachedZip = (PathBuf, (SystemTime, u64), zip::ZipArchive<File>);
+
+thread_local! {
+    static ZIP_CACHE: RefCell<Option<CachedZip>> = const { RefCell::new(None) };
+}
+
+pub(super) fn with_zip<T>(
+    path: &Path,
+    stamp: (SystemTime, u64),
+    open: impl FnOnce(&Path) -> Result<zip::ZipArchive<File>, DocumentError>,
+    use_archive: impl FnOnce(&mut zip::ZipArchive<File>) -> Result<T, DocumentError>,
+) -> Result<T, DocumentError> {
+    ZIP_CACHE.with(|cell| {
+        let mut slot = cell.borrow_mut();
+        let reusable = slot.as_ref().is_some_and(|(cached_path, cached_stamp, _)| {
+            cached_path == path && *cached_stamp == stamp
+        });
+        if !reusable {
+            *slot = Some((path.to_path_buf(), stamp, open(path)?));
+        }
+        let (_, _, archive) = slot.as_mut().expect("zip cache populated");
+        let result = use_archive(archive);
+        if result.is_err() {
+            *slot = None;
+        }
+        result
+    })
+}
+
+pub(super) fn header_from_reader(
+    reader: &mut impl Read,
+    declared_size: u64,
+    io_err: impl Fn(String) -> DocumentError,
+) -> Result<ImageMetadata, DocumentError> {
+    if declared_size > imaging::MAX_ALLOC {
+        return Err(DocumentError::SizeLimitExceeded);
+    }
+    let mut buf = Vec::with_capacity(declared_size.min(HEADER_PROBE_BYTES) as usize);
+    reader
+        .take(HEADER_PROBE_BYTES)
+        .read_to_end(&mut buf)
+        .map_err(|e| io_err(e.to_string()))?;
+    let meta = header(&buf);
+    if meta.width > 0 && meta.height > 0 {
+        return Ok(meta);
+    }
+    if (buf.len() as u64) < HEADER_PROBE_BYTES {
+        return Ok(meta);
+    }
+    let remaining = (imaging::MAX_ALLOC + 1).saturating_sub(buf.len() as u64);
+    reader
+        .take(remaining)
+        .read_to_end(&mut buf)
+        .map_err(|e| io_err(e.to_string()))?;
+    if buf.len() as u64 > imaging::MAX_ALLOC {
+        return Err(DocumentError::SizeLimitExceeded);
+    }
+    Ok(header(&buf))
+}
 
 pub(super) fn cache() -> &'static Mutex<HashMap<PathBuf, EpubIndex>> {
     static CACHE: std::sync::LazyLock<Mutex<HashMap<PathBuf, EpubIndex>>> =

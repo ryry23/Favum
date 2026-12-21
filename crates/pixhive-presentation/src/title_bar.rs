@@ -221,10 +221,11 @@ pub(super) fn title_bar(viewer: &Viewer, window: &Window, cx: &mut Context<Viewe
             let tb = viewer.title_bar.read(cx);
             (tb.drag.is_none(), tb.hover_tab, tb.tip_at)
         };
+        let now = Instant::now();
         for index in 0..count {
             if drag_none
                 && hover_tab == Some(index)
-                && tab_tip_ready(tip_at, Instant::now())
+                && tab_tip_ready(tip_at, now)
                 && !menu_open
                 && let Some(card) = viewer.tab_tip_card(
                     index,

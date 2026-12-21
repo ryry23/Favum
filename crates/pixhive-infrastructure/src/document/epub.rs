@@ -1,34 +1,36 @@
-use super::{DocumentError, cache, header, is_image_name, stamp};
+use super::{DocumentError, cache, header_from_reader, is_image_name, stamp, with_zip};
 use crate::imaging;
 use pixhive_application::loading::DecodedImage;
 use pixhive_domain::image::ImageMetadata;
 use roxmltree::Document;
-use std::{collections::HashMap, fs::File, io::Read, path::Path};
+use std::{collections::HashMap, fs::File, io::Read, path::Path, time::SystemTime};
 
-fn epub_frames(path: &Path) -> Result<Vec<String>, DocumentError> {
+fn epub_frames(path: &Path) -> Result<((SystemTime, u64), Vec<String>), DocumentError> {
     let stamp = stamp(path)?;
     if let Some(hit) = cache().lock().unwrap().get(path)
         && hit.stamp == stamp
     {
-        return Ok(hit.frames.clone());
+        return Ok((stamp, hit.frames.clone()));
     }
     let frames = read_spine(path)?;
     if frames.is_empty() {
         return Err(DocumentError::NoImages);
     }
     super::insert_cached_index(path.to_path_buf(), stamp, frames.clone());
-    Ok(frames)
+    Ok((stamp, frames))
 }
 
 pub(super) fn outline(path: &Path) -> Result<Vec<ImageMetadata>, DocumentError> {
-    let frames = epub_frames(path)?;
-    let mut archive = open_zip(path)?;
-    let mut sizes = Vec::with_capacity(frames.len());
-    for name in &frames {
-        let bytes = read_zip(&mut archive, name)?;
-        sizes.push(header(&bytes));
-    }
-    Ok(sizes)
+    let (stamp, frames) = epub_frames(path)?;
+    with_zip(path, stamp, open_zip, |archive| {
+        let mut sizes = Vec::with_capacity(frames.len());
+        for name in &frames {
+            let mut file = find_zip_entry(archive, name)?;
+            let declared = file.size();
+            sizes.push(header_from_reader(&mut file, declared, DocumentError::Io)?);
+        }
+        Ok(sizes)
+    })
 }
 
 pub(super) fn decode_frame(
@@ -37,10 +39,9 @@ pub(super) fn decode_frame(
     frame_w: u32,
     frame_h: u32,
 ) -> Result<DecodedImage, DocumentError> {
-    let frames = epub_frames(path)?;
+    let (stamp, frames) = epub_frames(path)?;
     let name = frames.get(frame as usize).ok_or(DocumentError::NoImages)?;
-    let mut archive = open_zip(path)?;
-    let bytes = read_zip(&mut archive, name)?;
+    let bytes = with_zip(path, stamp, open_zip, |archive| read_zip(archive, name))?;
     Ok(imaging::decode_bytes(&bytes, frame_w, frame_h)?)
 }
 
@@ -181,15 +182,21 @@ fn percent_decode(input: &str) -> String {
     String::from_utf8_lossy(&out).into_owned()
 }
 
+fn find_zip_entry<'a>(
+    archive: &'a mut zip::ZipArchive<File>,
+    name: &str,
+) -> Result<zip::read::ZipFile<'a, File>, DocumentError> {
+    let index = [name, name.trim_start_matches('/')]
+        .into_iter()
+        .find_map(|candidate| archive.index_for_name(candidate))
+        .ok_or_else(|| DocumentError::OpenFailedDetail(name.to_string()))?;
+    archive
+        .by_index(index)
+        .map_err(|_| DocumentError::OpenFailedDetail(name.to_string()))
+}
+
 fn read_zip(archive: &mut zip::ZipArchive<File>, name: &str) -> Result<Vec<u8>, DocumentError> {
-    let file = 'entry: {
-        for candidate in [name, name.trim_start_matches('/')] {
-            if let Ok(file) = archive.by_name(candidate) {
-                break 'entry file;
-            }
-        }
-        return Err(DocumentError::OpenFailedDetail(name.to_string()));
-    };
+    let file = find_zip_entry(archive, name)?;
     if file.size() > imaging::MAX_ALLOC {
         return Err(DocumentError::SizeLimitExceeded);
     }

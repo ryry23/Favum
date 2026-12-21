@@ -5,7 +5,7 @@ use pixhive_domain::viewing::DisplayMode;
 use serde::{Deserialize, Serialize};
 use std::{collections::HashSet, path::PathBuf};
 
-fn canonical_roots(paths: Vec<PathBuf>) -> Vec<PathBuf> {
+pub(super) fn canonical_roots(paths: Vec<PathBuf>) -> Vec<PathBuf> {
     let mut roots = Vec::with_capacity(paths.len());
     for path in paths {
         let path = crate::filesystem::canonical_folder(&path).unwrap_or(path);
@@ -159,7 +159,6 @@ impl From<SettingsDto> for AppSettings {
         {
             roots.push(root);
         }
-        roots = canonical_roots(roots);
         let nav = dto
             .nav
             .map(Into::into)
