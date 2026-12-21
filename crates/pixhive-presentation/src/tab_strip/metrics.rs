@@ -1,0 +1,181 @@
+use super::super::*;
+use crate::title_bar::{CONTROLS, DRAG, HEIGHT, PLUS_WIDTH};
+use std::time::Duration;
+
+pub(super) const TAB_PAD: f32 = 9.;
+pub(super) const TAB_ICON: f32 = 14.;
+pub(super) const TAB_GAP: f32 = 6.;
+const TAB_MARGIN: f32 = 4.;
+pub(super) const PREVIEW_WIDTH: f32 = 200.;
+pub(super) const PREVIEW_HEIGHT: f32 = 150.;
+pub(super) const TAB_TIP_DELAY: Duration = Duration::from_millis(400);
+
+#[derive(Default)]
+pub(crate) struct TabPreview {
+    pub(crate) id: Option<u64>,
+    pub(crate) image: Option<Arc<RenderImage>>,
+}
+
+impl TabPreview {
+    pub fn clear(&mut self, window: &mut Window) {
+        if let Some(image) = self.image.take() {
+            let _ = window.drop_image(image);
+        }
+        self.id = None;
+    }
+}
+
+pub(super) fn tip_bounds(width: f32, origin: f32) -> (f32, f32) {
+    let limit = (width - 12.).clamp(1., 640.);
+    (origin.min(width - limit - 6.).max(0.), limit)
+}
+
+pub(crate) fn tab_tip_ready(since: Option<Instant>, now: Instant) -> bool {
+    since.is_some_and(|start| now.saturating_duration_since(start) >= TAB_TIP_DELAY)
+}
+
+pub(crate) fn tab_margin(width: f32, split: f32, count: usize) -> f32 {
+    let n = count.max(1) as f32;
+    let available = (width - split - CONTROLS - DRAG - PLUS_WIDTH).max(0.);
+    if available / n >= TAB_MARGIN + 4. {
+        TAB_MARGIN
+    } else {
+        0.
+    }
+}
+
+pub(crate) fn tab_width(width: f32, split: f32, count: usize) -> f32 {
+    let n = count.max(1) as f32;
+    let margin = tab_margin(width, split, count);
+    ((width - split - CONTROLS - DRAG - PLUS_WIDTH - margin * n).max(0.) / n).min(180.)
+}
+
+#[cfg(test)]
+pub(super) fn tab_step(width: f32, split: f32, count: usize) -> f32 {
+    tab_width(width, split, count) + tab_margin(width, split, count)
+}
+
+pub(super) fn tab_label_truncated(width: f32, label: &str) -> bool {
+    let compact = width < 60.;
+    let pad = if compact { 2. } else { TAB_PAD };
+    let gap = if compact { 2. } else { TAB_GAP };
+    let icon = if compact {
+        12f32.min((width - 4.).max(1.))
+    } else {
+        TAB_ICON
+    };
+    let available = (width - pad - icon - gap - 6.).max(0.);
+    let estimated: f32 = label
+        .chars()
+        .map(|c| if c.is_ascii() { 7. } else { 13. })
+        .sum();
+    estimated > available
+}
+
+pub(super) fn should_show_tab_tip(
+    has_preview: bool,
+    has_progress: bool,
+    width: f32,
+    label: &str,
+) -> bool {
+    has_preview || has_progress || tab_label_truncated(width, label)
+}
+
+pub(crate) struct TabDrag {
+    pub(crate) from: usize,
+    pub(crate) start: f32,
+    pub(crate) moving: bool,
+    pub(crate) slot: Option<usize>,
+}
+
+impl TabDrag {
+    pub(crate) fn update(&mut self, x: f32, y: f32, width: f32, split: f32, count: usize) {
+        self.moving |= (x - self.start).abs() >= 5.;
+        let step = tab_width(width, split, count) + tab_margin(width, split, count);
+        self.slot = if self.moving
+            && step > 0.
+            && (0.0..HEIGHT).contains(&y)
+            && x >= split
+            && x < width - CONTROLS
+        {
+            Some((((x - split) / step).round() as usize).min(count))
+        } else {
+            None
+        };
+    }
+    pub(crate) fn destination(&self) -> Option<usize> {
+        let slot = self.slot?;
+        Some(slot - usize::from(slot > self.from))
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{
+        CONTROLS, DRAG, should_show_tab_tip, tab_margin, tab_step, tab_tip_ready, tab_width,
+    };
+    use crate::title_bar::split_width;
+    use std::time::{Duration, Instant};
+    #[test]
+    fn tab_tip_fits_narrow_windows_and_the_last_tab() {
+        assert_eq!(super::tip_bounds(480., 400.), (6., 468.));
+        assert_eq!(super::tip_bounds(1100., 900.), (454., 640.));
+    }
+    #[test]
+    fn tab_path_waits_before_it_appears() {
+        let start = Instant::now();
+        assert!(!tab_tip_ready(None, start));
+        assert!(!tab_tip_ready(Some(start), start));
+        assert!(tab_tip_ready(
+            Some(start),
+            start + Duration::from_millis(400)
+        ));
+    }
+    #[test]
+    fn tab_tip_skips_plain_untruncated_labels() {
+        assert!(!should_show_tab_tip(false, false, 180., "folder"));
+        assert!(should_show_tab_tip(true, false, 180., "folder"));
+        assert!(should_show_tab_tip(false, true, 180., "folder"));
+        assert!(should_show_tab_tip(
+            false,
+            false,
+            80.,
+            "very_long_folder_name"
+        ));
+    }
+    #[test]
+    fn drag_snaps_to_boundaries_and_cancels_outside() {
+        let mut d = super::TabDrag {
+            from: 1,
+            start: 420.,
+            moving: false,
+            slot: None,
+        };
+        d.update(424., 10., 1100., 220., 3);
+        assert!(!d.moving);
+        d.update(240., 10., 1100., 220., 3);
+        assert_eq!(d.destination(), Some(0));
+        d.update(730., 10., 1100., 220., 3);
+        assert_eq!(d.destination(), Some(2));
+        d.update(730., 48., 1100., 220., 3);
+        assert_eq!(d.destination(), None);
+        d.update(1050., 10., 1100., 220., 3);
+        assert_eq!(d.destination(), None);
+        let step = tab_step(1100., 220., 3);
+        d.update(220. + step * 2., 10., 1100., 220., 3);
+        assert_eq!(d.slot, Some(2));
+    }
+    #[test]
+    fn tabs_shrink_and_keep_drag_space() {
+        for w in [360., 640., 1080.] {
+            for n in [1, 3, 15] {
+                let split = split_width(w, 200.);
+                let margin = tab_margin(w, split, n);
+                let tw = tab_width(w, split, n);
+                assert!(split >= 152. && tw > 0. && tw <= 180.);
+                assert!(split + (tw + margin) * n as f32 + CONTROLS + DRAG <= w + 0.01);
+            }
+        }
+        assert_eq!(split_width(900., 280.), 280.);
+    }
+}
