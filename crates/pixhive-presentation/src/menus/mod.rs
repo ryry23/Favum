@@ -23,7 +23,7 @@ pub(super) fn popup(
         !popup.main_menu && popup.target.is_none() && service.view_model().state().viewing;
     let reserve = match &popup.target {
         Some(target) => target.reserve_height(),
-        None if popup.main_menu => 112.,
+        None if popup.main_menu => 148.,
         None if viewing => 188.,
         None => 80.,
     };
@@ -401,10 +401,20 @@ fn main_menu(
             menu = menu.child(submenu("最近のフォルダ", cx));
         }
     }
-    overlay =
-        overlay.child(menu.child(separator()).child(
-            sibling_item("quit", "終了", cx).on_click(|_, window, _| window.remove_window()),
-        ));
+    overlay = overlay.child(
+        menu.child(separator())
+            .child(
+                sibling_item("licenses", "ライセンス", cx).on_click(cx.listener(|v, _, _, cx| {
+                    v.menu = None;
+                    v.submenu_open = false;
+                    v.licenses_open = true;
+                    cx.notify();
+                })),
+            )
+            .child(
+                sibling_item("quit", "終了", cx).on_click(|_, window, _| window.remove_window()),
+            ),
+    );
     if is_main && submenu_open {
         let recent: Vec<_> = service.view_model().recent().cloned().collect();
         if let Some(sub) = recent_submenu(recent, x, y, w, cx) {

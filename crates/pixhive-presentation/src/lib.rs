@@ -17,6 +17,7 @@ mod image_pane;
 mod input;
 mod keymap;
 mod layout;
+mod licenses;
 mod menus;
 mod nav_item;
 mod nav_tree;
@@ -47,6 +48,7 @@ pub struct Viewer {
     sidebar: Entity<sidebar::Sidebar>,
     image_pane: Entity<image_pane::ImagePane>,
     submenu_open: bool,
+    licenses_open: bool,
     browser: Entity<browser::Browser>,
     home: Entity<home::HomeState>,
     seek: Entity<seek_bar::SeekBar>,
@@ -107,6 +109,7 @@ impl Viewer {
             sidebar,
             image_pane,
             submenu_open: false,
+            licenses_open: false,
             browser,
             home: cx.new(|_| home::HomeState::default()),
             seek,
@@ -360,6 +363,9 @@ impl Viewer {
                 fullscreen,
                 cx,
             ));
+        }
+        if self.licenses_open {
+            root = root.child(licenses::modal(width, height, cx));
         }
         root
     }
