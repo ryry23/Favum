@@ -101,20 +101,26 @@ fn window_controls(window: &Window) -> [Stateful<Div>; 3] {
     })
 }
 
-#[expect(
-    clippy::too_many_arguments,
-    reason = "ナビボタン描画に必要な状態と操作対象をまとめて受け取る"
-)]
-fn nav_button(
-    i: usize,
+struct NavButton {
+    index: usize,
     icon: &'static str,
     label: &'static str,
     step: Option<Step>,
+}
+
+fn nav_button(
+    spec: NavButton,
     service: &ViewerService,
     title_bar: &Entity<TitleBar>,
     menu_open: bool,
     cx: &mut Context<Viewer>,
 ) -> (Stateful<Div>, Option<Div>) {
+    let NavButton {
+        index: i,
+        icon,
+        label,
+        step,
+    } = spec;
     let enabled = step.map_or(!service.view_model().is_picking(), |step| {
         service.view_model().can_navigate(step)
     });
@@ -182,12 +188,14 @@ pub(super) fn title_bar(viewer: &Viewer, window: &Window, cx: &mut Context<Viewe
         .bg(rgb(theme::BG_BASE));
     let mut tip = None;
     let menu_open = viewer.menu.is_some();
-    for (i, (icon, label, step)) in BUTTONS.into_iter().enumerate() {
+    for (index, (icon, label, step)) in BUTTONS.into_iter().enumerate() {
         let (button, nav_tip) = nav_button(
-            i,
-            icon,
-            label,
-            step,
+            NavButton {
+                index,
+                icon,
+                label,
+                step,
+            },
             &viewer.service,
             &viewer.title_bar,
             menu_open,

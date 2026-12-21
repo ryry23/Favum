@@ -349,29 +349,37 @@ impl Viewer {
             root = self.attach_time_preview(root, footer, cx);
         }
         if !media && let Some(index) = seek_preview {
-            let requests = self
-                .service
-                .state()
-                .preview_unit(mode, count, index)
-                .map(|unit| {
-                    let edge = layout::thumbnail_request(layout::SEEK_PREVIEW, scale);
-                    self.requests_for_unit(&unit, edge, edge)
-                })
-                .unwrap_or_default();
-            let pointer_x = self.seek.read(cx).x;
-            let cache = self.image_cache.read(cx);
-            root = preview::attach_seek_preview(
-                root,
-                &self.service,
-                cache,
-                pointer_x,
-                count,
-                index,
-                track,
-                footer.top,
-                &requests,
-            );
+            root = self.attach_unit_preview(root, index, track, footer.top, scale, cx);
         }
         root
+    }
+
+    fn attach_unit_preview(
+        &self,
+        root: Stateful<Div>,
+        index: usize,
+        track: TrackRect,
+        footer_top: f32,
+        scale: f32,
+        cx: &App,
+    ) -> Stateful<Div> {
+        let mode = self.service.view_model().display_mode();
+        let count = self.seek_count();
+        let edge = layout::thumbnail_request(layout::SEEK_PREVIEW, scale);
+        let requests = self
+            .service
+            .state()
+            .preview_unit(mode, count, index)
+            .map(|unit| self.requests_for_unit(&unit, edge, edge))
+            .unwrap_or_default();
+        let ctx = preview::SeekPreviewContext {
+            pointer_x: self.seek.read(cx).x,
+            count,
+            index,
+            track,
+            footer_top,
+            requests: &requests,
+        };
+        preview::attach_seek_preview(root, &self.service, self.image_cache.read(cx), ctx)
     }
 }

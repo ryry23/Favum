@@ -2,21 +2,29 @@ use super::super::layout::TrackRect;
 use super::super::*;
 use pixhive_application::loading::ImageRequest;
 
-#[expect(
-    clippy::too_many_arguments,
-    reason = "プレビュー描画に必要なサービス参照・座標・要求列をまとめて受け取る"
-)]
+pub(super) struct SeekPreviewContext<'a> {
+    pub(super) pointer_x: f32,
+    pub(super) count: usize,
+    pub(super) index: usize,
+    pub(super) track: TrackRect,
+    pub(super) footer_top: f32,
+    pub(super) requests: &'a [ImageRequest],
+}
+
 pub(super) fn attach_seek_preview(
     mut root: Stateful<Div>,
     service: &ViewerService,
     cache: &ImageCache,
-    pointer_x: f32,
-    count: usize,
-    index: usize,
-    track: TrackRect,
-    footer_top: f32,
-    requests: &[ImageRequest],
+    ctx: SeekPreviewContext<'_>,
 ) -> Stateful<Div> {
+    let SeekPreviewContext {
+        pointer_x,
+        count,
+        index,
+        track,
+        footer_top,
+        requests,
+    } = ctx;
     let mode = service.view_model().display_mode();
     let Some(unit) = service.state().preview_unit(mode, count, index) else {
         return root;

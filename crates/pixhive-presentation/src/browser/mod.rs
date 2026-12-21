@@ -7,6 +7,12 @@ use state::{GridLayout, empty_list_message, visible};
 
 const SCROLL_SETTLE_MS: u64 = 50;
 
+struct TileItem {
+    index: usize,
+    is_selected: bool,
+    scrolling: bool,
+}
+
 impl Viewer {
     fn mark_scroll_active(&mut self, cx: &mut Context<Self>) {
         let token = self.browser.update(cx, |b, _| {
@@ -169,10 +175,12 @@ impl Viewer {
             for i in range {
                 if let Some(tile) = self.thumbnail_tile(
                     &c,
-                    i,
-                    selected == Some(i),
+                    TileItem {
+                        index: i,
+                        is_selected: selected == Some(i),
+                        scrolling,
+                    },
                     &grid_layout,
-                    scrolling,
                     &mut image_wanted,
                     cx,
                 ) {
@@ -204,23 +212,22 @@ impl Viewer {
         pane
     }
     #[expect(
-        clippy::too_many_arguments,
-        reason = "Passing grid layout, scroll state, and wanted request collector keeps browse flat"
-    )]
-    #[expect(
         clippy::too_many_lines,
         reason = "サムネイル1タイル分の GPUI 組み立てと選択・操作イベント登録をまとめている"
     )]
     fn thumbnail_tile(
         &mut self,
         c: &FolderContents,
-        i: usize,
-        is_selected: bool,
+        item: TileItem,
         grid: &GridLayout,
-        scrolling: bool,
         image_wanted: &mut Vec<ImageRequest>,
         cx: &mut Context<Self>,
     ) -> Option<AnyElement> {
+        let TileItem {
+            index: i,
+            is_selected,
+            scrolling,
+        } = item;
         let mut tile = div()
             .id(("thumbnail", i))
             .on_mouse_down(
