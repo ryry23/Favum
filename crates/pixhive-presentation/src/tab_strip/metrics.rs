@@ -82,10 +82,18 @@ impl TabDrag {
             && x >= split
             && x < width - CONTROLS
         {
-            Some((((x - split) / step).round() as usize).min(count))
+            Some((((x - split) / step).round() as usize).clamp(0, count))
         } else {
             None
         };
+    }
+    pub(crate) fn clamp_home_pinned(&mut self, home_pinned: bool) {
+        if home_pinned
+            && let Some(slot) = self.slot.as_mut()
+            && *slot == 0
+        {
+            *slot = 1;
+        }
     }
     pub(crate) fn destination(&self) -> Option<usize> {
         let slot = self.slot?;

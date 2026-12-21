@@ -7,6 +7,7 @@ pub(super) const DRAG_THRESHOLD: f32 = 5.;
 
 #[derive(Clone, Debug)]
 pub(super) struct BookmarkDrag {
+    pub is_bookmark: bool,
     pub from: usize,
     pub start_x: f32,
     pub start_y: f32,
@@ -58,6 +59,9 @@ pub(crate) struct HomeState {
     pub bookmark_grid_origin: (f32, f32),
     pub bookmark_cols: usize,
     pub bookmark_count: usize,
+    pub library_grid_origin: (f32, f32),
+    pub library_cols: usize,
+    pub library_count: usize,
     pub card_edge: f32,
 }
 
@@ -70,24 +74,43 @@ impl HomeState {
         self.offset = self.offset.clamp(0., self.max_scroll.max(0.));
     }
 
-    pub fn begin_bookmark_drag(&mut self, index: usize, x: f32, y: f32) {
+    pub fn begin_drag(&mut self, is_bookmark: bool, index: usize, x: f32, y: f32) {
         self.suppressed_click = false;
+        let (grid_origin, cols, count) = if is_bookmark {
+            (
+                self.bookmark_grid_origin,
+                self.bookmark_cols,
+                self.bookmark_count,
+            )
+        } else {
+            (
+                self.library_grid_origin,
+                self.library_cols,
+                self.library_count,
+            )
+        };
         self.drag = Some(BookmarkDrag {
+            is_bookmark,
             from: index,
             start_x: x,
             start_y: y,
             moving: false,
             target: None,
-            grid_left: self.bookmark_grid_origin.0,
-            grid_top: self.bookmark_grid_origin.1,
-            cols: self.bookmark_cols,
-            count: self.bookmark_count,
+            grid_left: grid_origin.0,
+            grid_top: grid_origin.1,
+            cols,
+            count,
             card_edge: if self.card_edge > 0. {
                 self.card_edge
             } else {
                 pixhive_application::settings::THUMBNAIL_EDGE as f32
             },
         });
+    }
+
+    #[cfg(test)]
+    pub fn begin_bookmark_drag(&mut self, index: usize, x: f32, y: f32) {
+        self.begin_drag(true, index, x, y);
     }
 
     pub fn handle_mouse_move(&mut self, x: f32, y: f32) -> bool {
@@ -101,14 +124,14 @@ impl HomeState {
         self.drag.take().is_some()
     }
 
-    pub fn handle_mouse_up(&mut self) -> Option<(usize, usize)> {
+    pub fn handle_mouse_up(&mut self) -> Option<(bool, usize, usize)> {
         let drag = self.drag.take()?;
         if drag.moving {
             self.suppressed_click = true;
             if let Some(to) = drag.target
                 && to != drag.from
             {
-                return Some((drag.from, to));
+                return Some((drag.is_bookmark, drag.from, to));
             }
         }
         None
@@ -152,7 +175,7 @@ mod tests {
 
         h.begin_bookmark_drag(0, 150., 120.);
         assert!(h.handle_mouse_move(360., 120.));
-        assert_eq!(h.handle_mouse_up(), Some((0, 1)));
+        assert_eq!(h.handle_mouse_up(), Some((true, 0, 1)));
         assert!(h.take_suppressed_click());
     }
 

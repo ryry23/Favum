@@ -90,6 +90,7 @@ fn allowed_while_picking(cmd: &ViewerCommand) -> bool {
         | ViewerCommand::AddBookmark(_)
         | ViewerCommand::RemoveBookmark(_)
         | ViewerCommand::MoveBookmark(..)
+        | ViewerCommand::MoveLibrary(..)
         | ViewerCommand::RemoveLibrary(_)
         | ViewerCommand::OpenHome
         | ViewerCommand::BackgroundFolder(_)

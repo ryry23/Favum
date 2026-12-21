@@ -66,6 +66,15 @@ impl Shelf {
         self.roots.len() != len
     }
 
+    pub fn move_root(&mut self, from: usize, to: usize) -> bool {
+        if from == to || from >= self.roots.len() || to >= self.roots.len() {
+            return false;
+        }
+        let item = self.roots.remove(from);
+        self.roots.insert(to, item);
+        true
+    }
+
     pub fn align_root(&mut self, requested: &Path, canonical: &Path) {
         if requested == canonical {
             return;

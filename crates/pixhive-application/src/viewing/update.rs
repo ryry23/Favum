@@ -268,6 +268,7 @@ impl ViewerService {
             ViewerCommand::AddBookmark(path) if self.can_bookmark(&path) => self.add_bookmark(path),
             ViewerCommand::RemoveBookmark(path) => self.remove_bookmark(path),
             ViewerCommand::MoveBookmark(from, to) => self.move_bookmark(from, to),
+            ViewerCommand::MoveLibrary(from, to) => self.move_library(from, to),
             ViewerCommand::RemoveLibrary(path) => self.remove_library(path),
             ViewerCommand::CollapseTree => {
                 self.model.nav.collapse_root();

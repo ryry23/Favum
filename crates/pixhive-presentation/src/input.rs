@@ -137,8 +137,13 @@ impl Viewer {
             return;
         }
         self.sidebar.update(cx, |s, _| s.stop_resizing());
-        if let Some((from, to)) = self.home.update(cx, |h, _| h.handle_mouse_up()) {
-            self.command(ViewerCommand::MoveBookmark(from, to), cx);
+        if let Some((is_bookmark, from, to)) = self.home.update(cx, |h, _| h.handle_mouse_up()) {
+            let cmd = if is_bookmark {
+                ViewerCommand::MoveBookmark(from, to)
+            } else {
+                ViewerCommand::MoveLibrary(from, to)
+            };
+            self.command(cmd, cx);
         }
         self.track_tab(e.position, window, true, cx);
         self.seek.update(cx, |s, _| {

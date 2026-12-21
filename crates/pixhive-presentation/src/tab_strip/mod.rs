@@ -42,11 +42,13 @@ impl Viewer {
         let width = f32::from(window.viewport_size().width);
         let split = split_width(width, self.sidebar.read(cx).width());
         let count = self.service.view_model().tab_count();
+        let home_pinned = count > 0 && self.service.view_model().tab_kind(0) == TabKind::Home;
         let x = f32::from(p.x);
         let y = f32::from(p.y);
         let outcome = self.title_bar.update(cx, |t, _| {
             let drag = t.drag.as_mut()?;
             drag.update(x, y, width, split, count);
+            drag.clamp_home_pinned(home_pinned);
             if release {
                 let drag = t.drag.take().unwrap();
                 Some(if let Some(to) = drag.destination() {
@@ -335,17 +337,21 @@ impl Viewer {
                 MouseButton::Left,
                 cx.listener(move |v, event: &MouseDownEvent, _, cx| {
                     if !v.service.view_model().is_picking() {
-                        v.title_bar.update(cx, |t, _| {
-                            t.drag = Some(TabDrag {
-                                from: index,
-                                start: f32::from(event.position.x),
-                                moving: false,
-                                slot: None,
+                        if v.service.view_model().tab_kind(index) == TabKind::Home {
+                            v.command(ViewerCommand::SelectTab(index), cx);
+                        } else {
+                            v.title_bar.update(cx, |t, _| {
+                                t.drag = Some(TabDrag {
+                                    from: index,
+                                    start: f32::from(event.position.x),
+                                    moving: false,
+                                    slot: None,
+                                });
+                                t.hover_tab = None;
+                                t.tip_at = None;
                             });
-                            t.hover_tab = None;
-                            t.tip_at = None;
-                        });
-                        cx.notify();
+                            cx.notify();
+                        }
                     }
                 }),
             )

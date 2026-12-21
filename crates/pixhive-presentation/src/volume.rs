@@ -254,7 +254,10 @@ impl Viewer {
             root = root.child(
                 div()
                     .absolute()
-                    .left(px(m.speaker - m.button * 0.5 - m.time_width))
+                    .left(px(m.speaker
+                        - m.button * 0.5
+                        - layout::MEDIA_TIME_SPEAKER_GAP
+                        - m.time_width))
                     .top(px(y - 11.))
                     .w(px(m.time_width))
                     .h(px(22.))

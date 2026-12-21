@@ -83,7 +83,7 @@ impl Viewer {
             )
             .on_click(cx.listener(move |v, e: &ClickEvent, _, cx| {
                 cx.stop_propagation();
-                let suppressed = is_bookmark && v.home.update(cx, |h, _| h.take_suppressed_click());
+                let suppressed = v.home.update(cx, |h, _| h.take_suppressed_click());
                 if !suppressed && e.click_count() == 1 {
                     let cmd = if is_bookmark {
                         ViewerCommand::OpenBookmark(open_path.clone())
@@ -93,22 +93,21 @@ impl Viewer {
                     v.command(cmd, cx);
                 }
             }));
-        if is_bookmark {
-            card = card.on_mouse_down(
-                MouseButton::Left,
-                cx.listener(move |v, e: &MouseDownEvent, _, cx| {
-                    if !v.service.view_model().is_picking() {
-                        v.home.update(cx, |h, _| {
-                            h.begin_bookmark_drag(
-                                index,
-                                f32::from(e.position.x),
-                                f32::from(e.position.y),
-                            );
-                        });
-                    }
-                }),
-            );
-        }
+        card = card.on_mouse_down(
+            MouseButton::Left,
+            cx.listener(move |v, e: &MouseDownEvent, _, cx| {
+                if !v.service.view_model().is_picking() {
+                    v.home.update(cx, |h, _| {
+                        h.begin_drag(
+                            is_bookmark,
+                            index,
+                            f32::from(e.position.x),
+                            f32::from(e.position.y),
+                        );
+                    });
+                }
+            }),
+        );
         card
     }
 
@@ -155,16 +154,13 @@ impl Viewer {
             cover_wanted.push(req);
         }
         let home_state = self.home.read(cx);
-        let dragging_self = is_bookmark
-            && home_state
-                .drag
-                .as_ref()
-                .is_some_and(|d| d.moving && d.from == index);
-        let drop_target = is_bookmark
-            && home_state
-                .drag
-                .as_ref()
-                .is_some_and(|d| d.moving && d.target == Some(index) && d.from != index);
+        let dragging_self = home_state
+            .drag
+            .as_ref()
+            .is_some_and(|d| d.moving && d.is_bookmark == is_bookmark && d.from == index);
+        let drop_target = home_state.drag.as_ref().is_some_and(|d| {
+            d.moving && d.is_bookmark == is_bookmark && d.target == Some(index) && d.from != index
+        });
         let id = (
             if is_bookmark {
                 "home-bookmark"
@@ -279,22 +275,31 @@ impl Viewer {
         let mut est_h = top_pad + bottom_pad;
         let heading_h = state::SECTION_HEADING_H;
         let bookmark_count = bookmarks.len();
+        let library_count = roots.len();
         let mut bookmark_cols = 1;
+        let mut library_cols = 1;
+        let mut library_top = top_pad;
         let mut cover_wanted = Vec::new();
         if has_bookmarks {
             let (section, cols, rows) =
                 self.home_section(true, bookmarks, content_w, card_size, &mut cover_wanted, cx);
             bookmark_cols = cols;
-            est_h += heading_h + rows as f32 * edge + rows.saturating_sub(1) as f32 * CARD_GAP;
+            let section_h =
+                heading_h + rows as f32 * edge + rows.saturating_sub(1) as f32 * CARD_GAP;
+            est_h += section_h;
+            library_top += section_h;
             column = column.child(section);
         }
         if has_bookmarks && has_roots {
-            est_h += 36. * 2. + 1.;
+            let divider_h = 36. * 2. + 1.;
+            est_h += divider_h;
+            library_top += divider_h;
             column = column.child(div().w_full().h(px(1.)).bg(rgb(theme::bg_home_divider())));
         }
         if has_roots {
-            let (section, _, rows) =
+            let (section, cols, rows) =
                 self.home_section(false, roots, content_w, card_size, &mut cover_wanted, cx);
+            library_cols = cols;
             est_h += heading_h + rows as f32 * edge + rows.saturating_sub(1) as f32 * CARD_GAP;
             column = column.child(section);
         }
@@ -312,10 +317,16 @@ impl Viewer {
             h.clamp();
             h.bookmark_cols = bookmark_cols;
             h.bookmark_count = bookmark_count;
+            h.library_cols = library_cols;
+            h.library_count = library_count;
             h.card_edge = edge;
             h.bookmark_grid_origin = (
                 content_left,
                 title_bar::HEIGHT + top_pad + heading_h - h.offset,
+            );
+            h.library_grid_origin = (
+                content_left,
+                title_bar::HEIGHT + library_top + heading_h - h.offset,
             );
             h.offset
         });

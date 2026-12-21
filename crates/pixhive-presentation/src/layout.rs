@@ -251,19 +251,32 @@ pub(super) struct MediaLayout {
     pub top: f32,
     pub left: f32,
 }
+pub(super) const MEDIA_TIME_SPEAKER_GAP: f32 = 12.;
+const MEDIA_RIGHT_PAD: f32 = 4.;
 pub(super) fn media_layout(f: FooterRect, duration: f64) -> MediaLayout {
     let button = (f.width / 7.).min(32.);
     let time = media_time_width(duration);
+    let right_extra = button + MEDIA_RIGHT_PAD + MEDIA_TIME_SPEAKER_GAP;
     let show = duration.is_finite()
         && duration > 0.
-        && track_rect(f, 3. * button, button + time).width >= 140.;
+        && track_rect(f, 3. * button, right_extra + time).width >= 140.;
     let time_width = if show { time } else { 0. };
-    let track = track_rect(f, 3. * button, button + time_width);
+    let track = track_rect(
+        f,
+        3. * button,
+        button
+            + MEDIA_RIGHT_PAD
+            + if show {
+                MEDIA_TIME_SPEAKER_GAP + time_width
+            } else {
+                0.
+            },
+    );
     MediaLayout {
         track,
         time_width,
         button,
-        speaker: f.left + f.width - button * 0.75,
+        speaker: f.left + f.width - button * 0.75 - MEDIA_RIGHT_PAD,
         top: f.top,
         left: f.left + button * 0.75,
     }
