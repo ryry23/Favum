@@ -111,13 +111,7 @@ impl ViewerService {
                     return;
                 }
                 self.model.background_tabs.clear_mru();
-                self.suspend();
-                self.model.tab.root = None;
-                self.model.tab.nav = Default::default();
-                self.model.tab.from_home = false;
-                self.model.tab.content = super::tab_content::TabContent::Home;
-                self.model.tab.browser.selection = None;
-                self.activate();
+                self.reset_to_home();
             }
             super::background_tabs::Closed::SwitchTo(next) => {
                 self.swap_tab(*next);

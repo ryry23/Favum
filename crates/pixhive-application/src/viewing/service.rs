@@ -257,6 +257,15 @@ impl ViewerService {
             self.model.nav.reveal(&root, &folder);
         }
     }
+    pub(super) fn reset_to_home(&mut self) {
+        self.suspend();
+        self.model.tab.root = None;
+        self.model.tab.nav = Default::default();
+        self.model.tab.from_home = false;
+        self.model.tab.content = super::tab_content::TabContent::Home;
+        self.model.tab.browser.selection = None;
+        self.activate();
+    }
     pub(super) fn open_home(&mut self) {
         if self.model.picking {
             return;
@@ -273,13 +282,7 @@ impl ViewerService {
         if self.model.tab.content.is_home() {
             return;
         }
-        self.suspend();
-        self.model.tab.root = None;
-        self.model.tab.nav = Default::default();
-        self.model.tab.from_home = false;
-        self.model.tab.content = super::tab_content::TabContent::Home;
-        self.model.tab.browser.selection = None;
-        self.activate();
+        self.reset_to_home();
         self.save();
     }
     pub(super) fn align_root(&mut self, requested: &Path, canonical: &Path) {
