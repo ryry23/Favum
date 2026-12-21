@@ -31,7 +31,7 @@ try {
         $ArgsList += $Filter
     }
 
-    Write-Host "Running benchmarks (profile=$Profile, filter='$Filter')..."
+    Write-Host "[1/1] bench (profile=$Profile, filter='$Filter') ..."
     $Stopwatch = [System.Diagnostics.Stopwatch]::StartNew()
     $PrevEAP = $ErrorActionPreference
     $ErrorActionPreference = "Continue"
@@ -39,13 +39,16 @@ try {
     $ExitCode = $LASTEXITCODE
     $ErrorActionPreference = $PrevEAP
     $Stopwatch.Stop()
+    $elapsed = [math]::Round($Stopwatch.Elapsed.TotalSeconds, 2)
 
-    Write-Host ("Elapsed: {0:N2}s  Log: {1}" -f $Stopwatch.Elapsed.TotalSeconds, $LogFile)
     if ($ExitCode -ne 0) {
-        Write-Host "Benchmark failed. Tail of log:"
+        Write-Host "[1/1] bench failed (${elapsed}s)"
         Get-Content $LogFile -Tail 25
+        Write-Host "Logs: $LogFile"
         exit 1
     }
+    Write-Host "[1/1] bench ok (${elapsed}s)"
+    Write-Host "Logs: $LogFile"
 }
 finally {
     Pop-Location

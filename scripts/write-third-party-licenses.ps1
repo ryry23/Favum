@@ -20,13 +20,37 @@ function Get-TreePackages([string]$Target) {
     return $packages
 }
 
-$wanted = [System.Collections.Generic.HashSet[string]]::new()
-foreach ($item in @(Get-TreePackages 'x86_64-pc-windows-msvc')) { [void]$wanted.Add($item) }
-foreach ($item in @(Get-TreePackages 'x86_64-pc-windows-gnu')) { [void]$wanted.Add($item) }
-@($wanted) | Where-Object { $_ -like 'pixhive *' } | ForEach-Object { [void]$wanted.Remove($_) }
+$timer = [Diagnostics.Stopwatch]::StartNew()
+function Invoke-LicenseStep([int]$Index, [int]$Total, [string]$Name, [scriptblock]$Action) {
+    $stepTimer = [Diagnostics.Stopwatch]::StartNew()
+    Write-Host "[$Index/$Total] $Name ..."
+    try {
+        $result = & $Action
+    } catch {
+        $elapsed = [math]::Round($stepTimer.Elapsed.TotalSeconds, 2)
+        Write-Host "[$Index/$Total] $Name failed (${elapsed}s)"
+        throw
+    }
+    $elapsed = [math]::Round($stepTimer.Elapsed.TotalSeconds, 2)
+    Write-Host "[$Index/$Total] $Name ok (${elapsed}s)"
+    return $result
+}
 
-$metadata = & cargo metadata --locked --format-version 1 --manifest-path (Join-Path $root 'Cargo.toml') | ConvertFrom-Json
-if ($LASTEXITCODE -ne 0) { throw 'cargo metadata failed' }
+$wanted = [System.Collections.Generic.HashSet[string]]::new()
+Invoke-LicenseStep 1 3 'cargo-tree' {
+    foreach ($item in @(Get-TreePackages 'x86_64-pc-windows-msvc')) { [void]$wanted.Add($item) }
+    foreach ($item in @(Get-TreePackages 'x86_64-pc-windows-gnu')) { [void]$wanted.Add($item) }
+    @($wanted) | Where-Object { $_ -like 'pixhive *' } | ForEach-Object { [void]$wanted.Remove($_) }
+}
+
+$metadata = Invoke-LicenseStep 2 3 'cargo-metadata' {
+    $json = & cargo metadata --locked --format-version 1 --manifest-path (Join-Path $root 'Cargo.toml') | ConvertFrom-Json
+    if ($LASTEXITCODE -ne 0) { throw 'cargo metadata failed' }
+    $json
+}
+
+$stepTimer = [Diagnostics.Stopwatch]::StartNew()
+Write-Host '[3/3] write-licenses ...'
 
 $out = [System.Collections.Generic.List[string]]::new()
 $out.Add('PixHive third-party licenses')
@@ -155,4 +179,6 @@ freely, subject to the following restrictions:
 
 $path = Join-Path $root 'THIRD_PARTY_LICENSES.txt'
 [System.IO.File]::WriteAllLines($path, $out)
+Write-Host "[3/3] write-licenses ok ($([math]::Round($stepTimer.Elapsed.TotalSeconds, 2))s)"
+Write-Host "PASS: licenses ($($wanted.Count) crates); elapsed=$([math]::Round($timer.Elapsed.TotalSeconds, 1))s"
 Write-Output $path
