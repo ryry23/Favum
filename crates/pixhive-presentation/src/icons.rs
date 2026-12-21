@@ -9,7 +9,7 @@ pub(super) fn glyph(icon: &'static str, size: f32) -> Div {
 }
 
 pub(super) fn media_icon() -> Div {
-    let ink = rgb(theme::TEXT_ICON);
+    let ink = rgb(theme::text_icon());
     div()
         .relative()
         .flex_none()
@@ -38,7 +38,7 @@ pub(super) fn media_icon() -> Div {
 }
 
 pub(super) fn document_icon() -> Div {
-    let ink = rgb(theme::TEXT_ICON);
+    let ink = rgb(theme::text_icon());
     div()
         .relative()
         .flex_none()
@@ -62,16 +62,16 @@ pub(super) fn document_icon() -> Div {
                 .w(px(36.))
                 .h(px(48.))
                 .border_1()
-                .bg(rgb(theme::BG_NAV_OPENED))
+                .bg(rgb(theme::bg_nav_opened()))
                 .border_color(ink),
         )
 }
 
 pub(super) fn folder_icon(large: bool, selected: bool) -> Div {
     let ink = rgb(if selected || large {
-        theme::SAND
+        theme::sand()
     } else {
-        theme::TEXT_ICON
+        theme::text_icon()
     });
     if !large {
         return div()
@@ -109,15 +109,15 @@ pub(super) fn folder_icon(large: bool, selected: bool) -> Div {
                 .border(px(stroke))
                 .rounded(px(stroke))
                 .border_color(ink)
-                .bg(rgb(theme::BG_NAV_DIVIDER)),
+                .bg(rgb(theme::bg_nav_divider())),
         )
 }
 
 pub(super) fn bookmark_icon(filled: bool, accent: bool) -> Div {
     let color = rgb(if accent {
-        theme::SAND
+        theme::sand()
     } else {
-        theme::TEXT_ICON
+        theme::text_icon()
     });
     div().flex_none().w(px(12.)).h(px(14.)).child(
         canvas(

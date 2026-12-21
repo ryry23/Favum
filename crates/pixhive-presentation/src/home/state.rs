@@ -119,7 +119,7 @@ pub(super) fn section_heading(title: &'static str) -> Div {
     div()
         .text_sm()
         .font_weight(FontWeight::SEMIBOLD)
-        .text_color(rgb(theme::TEXT_HOME_HEADING))
+        .text_color(rgb(theme::text_home_heading()))
         .mb(px(12.))
         .child(title)
 }

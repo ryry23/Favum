@@ -52,7 +52,7 @@ pub(super) fn decorate(container: Stateful<Div>, card: FolderCard) -> Stateful<D
                 div()
                     .flex_1()
                     .text_sm()
-                    .text_color(rgb(theme::TEXT_NAV_ROOT))
+                    .text_color(rgb(theme::text_nav_root()))
                     .truncate()
                     .child(card.title),
             )
@@ -60,7 +60,7 @@ pub(super) fn decorate(container: Stateful<Div>, card: FolderCard) -> Stateful<D
         div()
             .w_full()
             .text_sm()
-            .text_color(rgb(theme::TEXT_NAV_ROOT))
+            .text_color(rgb(theme::text_nav_root()))
             .truncate()
             .child(card.title)
     };
@@ -78,7 +78,7 @@ pub(super) fn decorate(container: Stateful<Div>, card: FolderCard) -> Stateful<D
             div()
                 .w_full()
                 .text_xs()
-                .text_color(rgb(theme::TEXT_MUTED))
+                .text_color(rgb(theme::text_muted()))
                 .truncate()
                 .child(sub)
         }));

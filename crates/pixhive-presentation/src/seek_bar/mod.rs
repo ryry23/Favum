@@ -295,14 +295,14 @@ impl Viewer {
         root = root.child(if footer.floating {
             panel
                 .rounded(px(theme::RADIUS_UI))
-                .bg(rgba(theme::BG_FOOTER_FLOATING))
+                .bg(rgba(theme::bg_footer_floating()))
                 .border_1()
-                .border_color(rgb(theme::BORDER_POPUP))
+                .border_color(rgb(theme::border_popup()))
         } else {
             panel
-                .bg(rgb(theme::BG_BASE))
+                .bg(rgb(theme::bg_base()))
                 .border_t_1()
-                .border_color(rgb(theme::BORDER_SUBTLE))
+                .border_color(rgb(theme::border_subtle()))
         });
         if track.width <= 0. || (media && !enabled) {
             return root;
@@ -317,7 +317,7 @@ impl Viewer {
                 .rounded(px(bar_h / 2.))
                 .bg(rgb(color))
         };
-        root = root.child(line(track.left, track.width, theme::BG_SLIDER_TRACK));
+        root = root.child(line(track.left, track.width, theme::bg_slider_track()));
         let fill_w = track.width * fill;
         if enabled && fill_w > 0. {
             let start = if reverse {
@@ -325,12 +325,12 @@ impl Viewer {
             } else {
                 track.left
             };
-            root = root.child(line(start, fill_w, theme::SAND));
+            root = root.child(line(start, fill_w, theme::sand()));
         }
         let (thumb, color) = if active {
-            (layout::SEEK_THUMB_ACTIVE, theme::BG_SLIDER_THUMB_ACTIVE)
+            (layout::SEEK_THUMB_ACTIVE, theme::bg_slider_thumb_active())
         } else {
-            (layout::SEEK_THUMB, theme::BG_VOLUME_FILL)
+            (layout::SEEK_THUMB, theme::bg_volume_fill())
         };
         let thumb = thumb.min(track.width);
         let offset = (layout::seek_ratio(fill, reverse) * track.width - thumb / 2.)

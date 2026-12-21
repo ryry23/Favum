@@ -21,6 +21,9 @@ fn main() {
     gpui_platform::application().run(|cx: &mut App| {
         cx.bind_keys(presentation::key_bindings());
         let data = data_dir();
+        if let Ok(raw) = std::fs::read_to_string(data.join("theme.cfg")) {
+            presentation::install_theme(&raw);
+        }
         let window_store = std::rc::Rc::new(WindowStateStore::new(data.join("window.ron")));
         let initial = window_store
             .load()

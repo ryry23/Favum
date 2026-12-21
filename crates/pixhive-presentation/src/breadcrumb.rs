@@ -132,7 +132,7 @@ fn bookmark_toggle(
     if !disabled {
         toggle = toggle
             .cursor_pointer()
-            .hover(|s| s.bg(rgb(theme::BG_ACTIVE)))
+            .hover(|s| s.bg(rgb(theme::bg_active())))
             .on_mouse_down(MouseButton::Left, move |_, window, cx| {
                 on_toggle(target_path.clone(), window, cx);
             });
@@ -158,9 +158,9 @@ pub(super) fn render_breadcrumb_view(
     let mut row = div()
         .h(px(HEIGHT))
         .w_full()
-        .bg(rgb(theme::BG_HOME_CARD))
+        .bg(rgb(theme::bg_home_card()))
         .border_b_1()
-        .border_color(rgb(theme::BORDER_SUBTLE))
+        .border_color(rgb(theme::border_subtle()))
         .px(px(8.))
         .flex()
         .items_center()
@@ -179,11 +179,11 @@ pub(super) fn render_breadcrumb_view(
 
     if truncated {
         row = row
-            .child(div().text_color(rgb(theme::TEXT_MUTED)).child("…"))
+            .child(div().text_color(rgb(theme::text_muted())).child("…"))
             .child(
                 div()
                     .px(px(3.))
-                    .text_color(rgb(theme::TEXT_MUTED))
+                    .text_color(rgb(theme::text_muted()))
                     .child("›"),
             );
     }
@@ -193,7 +193,7 @@ pub(super) fn render_breadcrumb_view(
             row = row.child(
                 div()
                     .px(px(3.))
-                    .text_color(rgb(theme::TEXT_MUTED))
+                    .text_color(rgb(theme::text_muted()))
                     .child("›"),
             );
         }
@@ -202,7 +202,7 @@ pub(super) fn render_breadcrumb_view(
                 div()
                     .px(px(4.))
                     .py(px(2.))
-                    .text_color(rgb(theme::TEXT_PRIMARY))
+                    .text_color(rgb(theme::text_primary()))
                     .whitespace_nowrap()
                     .child(seg.label.clone()),
             );
@@ -214,7 +214,7 @@ pub(super) fn render_breadcrumb_view(
                 .px(px(4.))
                 .py(px(2.))
                 .rounded(px(theme::RADIUS_SM))
-                .text_color(rgb(theme::TEXT_SECONDARY))
+                .text_color(rgb(theme::text_secondary()))
                 .whitespace_nowrap();
             if !disabled {
                 let on_open = on_open.clone();
@@ -222,8 +222,8 @@ pub(super) fn render_breadcrumb_view(
                 item = item
                     .cursor_pointer()
                     .hover(|s| {
-                        s.bg(rgb(theme::BG_ACTIVE))
-                            .text_color(rgb(theme::TEXT_PRIMARY))
+                        s.bg(rgb(theme::bg_active()))
+                            .text_color(rgb(theme::text_primary()))
                     })
                     .on_mouse_down(MouseButton::Left, move |_, window, cx| {
                         on_open(target_left.clone(), window, cx);

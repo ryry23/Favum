@@ -6,7 +6,7 @@ pub use nav::{NavExpand, legacy_expand};
 
 pub const THUMBNAIL_EDGES: [u32; 5] = [96, 128, 160, 224, 320];
 pub const THUMBNAIL_EDGE: u32 = 224;
-pub const THUMBNAIL_GAP: u32 = 12;
+pub const THUMBNAIL_GAP: u32 = 6;
 pub const MEDIA_POSITION_LIMIT: usize = 200;
 
 pub fn trim_media_positions(positions: &mut Vec<(PathBuf, f64)>) {
@@ -107,7 +107,7 @@ mod tests {
         assert_eq!(step_thumbnail_edge(224, -1), 160);
         assert_eq!(step_thumbnail_edge(96, -5), 96);
         assert_eq!(step_thumbnail_edge(320, 3), 320);
-        assert_eq!(thumbnail_pitch(224), 236.);
+        assert_eq!(thumbnail_pitch(224), 230.);
         assert_eq!(AppSettings::default().thumbnail_edge, 224);
         assert_eq!(AppSettings::default().volume, 1.);
         assert_eq!(volume(0.4), 0.4);

@@ -121,9 +121,9 @@ impl Viewer {
         ));
         row = row
             .text_color(rgb(if selected {
-                theme::TEXT_PRIMARY
+                theme::text_primary()
             } else {
-                theme::TEXT_NAV_ROOT
+                theme::text_nav_root()
             }))
             .when(selected, |d| d.font_weight(FontWeight::SEMIBOLD))
             .child(

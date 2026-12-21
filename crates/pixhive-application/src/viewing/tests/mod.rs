@@ -189,15 +189,17 @@ fn thumbnail_edge_is_shared_clamped_and_scales_history() {
     assert_eq!(saved.borrow().settings.thumbnail_edge, 160);
     s.execute(ViewerCommand::OpenRoot("root".into()));
     s.poll();
-    s.remember_offset(172.);
+    let pitch_160 = crate::settings::thumbnail_pitch(160);
+    let pitch_320 = crate::settings::thumbnail_pitch(320);
+    s.remember_offset(pitch_160);
     s.execute(ViewerCommand::OpenFolder("root/child".into()));
     s.poll();
     assert_eq!(s.restore_position().0, 0.);
     s.execute(ViewerCommand::SetThumbnailEdge(320));
     s.execute(ViewerCommand::Navigate(Step::Back));
     s.poll();
-    let factor = 332. / 172.;
-    assert!((s.restore_position().0 - 172. * factor).abs() < 0.01);
+    let factor = pitch_320 / pitch_160;
+    assert!((s.restore_position().0 - pitch_160 * factor).abs() < 0.01);
     assert_eq!(s.folder().cloned(), Some(PathBuf::from("root")));
     let restored = ViewerService::new(
         Box::new(FakeBackend(io)),

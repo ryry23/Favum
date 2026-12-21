@@ -36,6 +36,7 @@ use pixhive_application::{
 };
 use pixhive_domain::viewing::{Direction, DisplayMode};
 use std::{sync::Arc, time::Instant};
+pub use theme::install_theme;
 
 type MediaFrame = ((u64, u64), Arc<gpui::RenderImage>);
 pub struct Viewer {
@@ -323,8 +324,8 @@ impl Viewer {
             .id("viewer")
             .track_focus(&self.focus)
             .size_full()
-            .bg(rgb(theme::BG_BLACK))
-            .text_color(rgb(theme::TEXT_WHITE))
+            .bg(rgb(theme::bg_black()))
+            .text_color(rgb(theme::text_white()))
             .font_family("Meiryo")
             .relative();
         let mut root = self.bind_root_events(root, width, height, fullscreen, frame, cx);

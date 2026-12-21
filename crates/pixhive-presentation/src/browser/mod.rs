@@ -27,18 +27,18 @@ fn tile_shell(index: usize, grid: &GridLayout, is_selected: bool) -> Stateful<Di
         .border_1()
         .rounded(px(theme::RADIUS_THUMB))
         .bg(rgb(if is_selected {
-            theme::BG_SIDEBAR
+            theme::bg_sidebar()
         } else {
-            theme::BG_LIST
+            theme::bg_list()
         }))
         .border_color(rgb(if is_selected {
-            theme::SAND
+            theme::sand()
         } else {
-            theme::BORDER_THUMB_IDLE
+            theme::border_thumb_idle()
         }))
         .hover(|d| {
-            d.bg(rgb(theme::BG_SIDEBAR))
-                .border_color(rgb(theme::BORDER_THUMB_HOVER))
+            d.bg(rgb(theme::bg_sidebar()))
+                .border_color(rgb(theme::border_thumb_hover()))
         })
         .cursor_pointer()
 }
@@ -82,7 +82,7 @@ impl Viewer {
     ) -> Div {
         let mut pane = div().size_full().text_sm();
         if !self.service.view_model().state().viewing {
-            pane = pane.bg(rgb(theme::BG_LIST));
+            pane = pane.bg(rgb(theme::bg_list()));
         }
         let generation = self.service.view_model().generation();
         let (restore_offset, restore_reveal) = self.service.view_model().restore_position();
@@ -166,7 +166,8 @@ impl Viewer {
         let grid_layout = GridLayout {
             columns,
             pitch,
-            drawn: (width - 12.).clamp(1., edge as f32),
+            drawn: (width - pixhive_application::settings::THUMBNAIL_GAP as f32)
+                .clamp(1., edge as f32),
             request_edge: layout::thumbnail_request(edge as f32, window.scale_factor()),
             gutter: ((width - columns as f32 * pitch) / 2.).max(0.),
             inset: pixhive_application::settings::THUMBNAIL_GAP as f32 / 2.,
@@ -235,7 +236,7 @@ impl Viewer {
                 div()
                     .absolute()
                     .bottom_0()
-                    .bg(rgb(theme::BG_ERROR))
+                    .bg(rgb(theme::bg_error()))
                     .child(e),
             );
         }
@@ -303,11 +304,11 @@ impl Viewer {
                 .and_then(|req| self.image_cache.read(cx).get(req));
             let body = folder_card::decorate(
                 tile.rounded(px(theme::RADIUS_THUMB))
-                    .bg(rgb(theme::BG_HOME_CARD))
+                    .bg(rgb(theme::bg_home_card()))
                     .border_color(rgb(if is_selected {
-                        theme::SAND
+                        theme::sand()
                     } else {
-                        theme::BORDER_HOME_CARD
+                        theme::border_home_card()
                     })),
                 folder_card::FolderCard {
                     image,
@@ -330,11 +331,11 @@ impl Viewer {
                 .to_string_lossy()
                 .into_owned();
             return Some(
-                tile.bg(rgb(theme::BG_HOME_CARD))
+                tile.bg(rgb(theme::bg_home_card()))
                     .border_color(rgb(if is_selected {
-                        theme::SAND
+                        theme::sand()
                     } else {
-                        theme::BORDER_HOME_CARD
+                        theme::border_home_card()
                     }))
                     .flex()
                     .flex_col()
@@ -355,11 +356,11 @@ impl Viewer {
                 .to_string_lossy()
                 .into_owned();
             return Some(
-                tile.bg(rgb(theme::BG_HOME_CARD))
+                tile.bg(rgb(theme::bg_home_card()))
                     .border_color(rgb(if is_selected {
-                        theme::SAND
+                        theme::sand()
                     } else {
-                        theme::BORDER_HOME_CARD
+                        theme::border_home_card()
                     }))
                     .flex()
                     .flex_col()

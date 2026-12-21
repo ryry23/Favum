@@ -25,14 +25,14 @@ fn home_card_shell(props: HomeCardProps) -> Stateful<Div> {
         .w(px(props.edge))
         .h(px(props.edge))
         .rounded(px(theme::RADIUS_THUMB))
-        .bg(rgb(theme::BG_HOME_CARD))
+        .bg(rgb(theme::bg_home_card()))
         .border_1()
         .border_color(rgb(if props.drop_target {
-            theme::SAND
+            theme::sand()
         } else {
-            theme::BORDER_HOME_CARD
+            theme::border_home_card()
         }))
-        .hover(|d| d.border_color(rgb(theme::SAND)))
+        .hover(|d| d.border_color(rgb(theme::sand())))
         .cursor_pointer()
         .when(props.dragging_self, |d| d.opacity(0.45))
 }
@@ -252,7 +252,7 @@ impl Viewer {
                 .items_center()
                 .justify_center()
                 .text_sm()
-                .text_color(rgb(theme::TEXT_MUTED))
+                .text_color(rgb(theme::text_muted()))
                 .child("「フォルダを開く…」または Ctrl+O でライブラリを追加")
                 .into_any_element();
         }
@@ -273,7 +273,7 @@ impl Viewer {
         }
         if has_bookmarks && has_roots {
             est_h += 36. * 2. + 1.;
-            column = column.child(div().w_full().h(px(1.)).bg(rgb(theme::BG_HOME_DIVIDER)));
+            column = column.child(div().w_full().h(px(1.)).bg(rgb(theme::bg_home_divider())));
         }
         if has_roots {
             let (section, _, rows) =

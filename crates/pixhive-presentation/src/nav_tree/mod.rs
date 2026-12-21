@@ -88,9 +88,9 @@ impl Viewer {
         .pl(px(depth as f32 * 14.))
         .pr_2()
         .text_color(rgb(if active {
-            theme::TEXT_PRIMARY
+            theme::text_primary()
         } else {
-            theme::TEXT_NAV_CHILD
+            theme::text_nav_child()
         }))
         .when(active, |d| d.font_weight(FontWeight::SEMIBOLD))
         .on_mouse_down(
@@ -149,7 +149,7 @@ impl Viewer {
                     .top_0()
                     .bottom_0()
                     .w(px(1.))
-                    .bg(rgb(theme::RULE)),
+                    .bg(rgb(theme::rule())),
             )
             .child(row)
             .into_any_element()
@@ -190,8 +190,8 @@ impl Viewer {
                         .px(px(28.))
                         .flex()
                         .items_center()
-                        .bg(rgb(theme::BG_NAV_OPENED))
-                        .text_color(rgb(theme::TEXT_SUBTLE))
+                        .bg(rgb(theme::bg_nav_opened()))
+                        .text_color(rgb(theme::text_subtle()))
                         .child("...")
                         .into_any_element(),
                 ),
@@ -259,7 +259,7 @@ impl Viewer {
             .flex_1()
             .relative()
             .w_full()
-            .bg(rgb(theme::BG_NAV_OPENED))
+            .bg(rgb(theme::bg_nav_opened()))
             .text_size(px(13.))
             .overflow_hidden()
             .on_scroll(cx.listener(|v, e: &ScrollEvent, _, cx| {
@@ -282,7 +282,7 @@ impl Viewer {
                     .flex()
                     .flex_col()
                     .border_b_1()
-                    .border_color(rgb(theme::BORDER_SUBTLE))
+                    .border_color(rgb(theme::border_subtle()))
                     .children(sticky_elements),
             );
         }
@@ -294,7 +294,7 @@ impl Viewer {
             .w(px(split))
             .flex()
             .flex_col()
-            .bg(rgb(theme::BG_NAV_OPENED))
+            .bg(rgb(theme::bg_nav_opened()))
             .child(nav_action_bar(
                 self.service.view_model().is_home(),
                 self.active_nav_target().is_some(),
@@ -308,9 +308,9 @@ impl Viewer {
             .top(px(title_bar::HEIGHT))
             .bottom_0()
             .w(px(5.))
-            .bg(rgb(theme::BG_LIST))
+            .bg(rgb(theme::bg_list()))
             .border_l_1()
-            .border_color(rgb(theme::BORDER_SUBTLE))
+            .border_color(rgb(theme::border_subtle()))
             .cursor_col_resize()
             .on_mouse_down(
                 MouseButton::Left,

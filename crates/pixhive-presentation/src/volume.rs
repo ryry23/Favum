@@ -217,9 +217,9 @@ impl Viewer {
                 .font_family("Segoe MDL2 Assets")
                 .text_size(px(15f32.min(w)))
                 .text_color(rgb(if enabled {
-                    theme::TEXT_VOLUME_BUTTON
+                    theme::text_volume_button()
                 } else {
-                    theme::TEXT_VOLUME_BUTTON_DISABLED
+                    theme::text_volume_button_disabled()
                 }));
             if enabled {
                 button = button.cursor_pointer();
@@ -227,7 +227,7 @@ impl Viewer {
             if over {
                 button = button
                     .rounded(px(theme::RADIUS_SM))
-                    .bg(rgb(theme::BG_VOLUME_ACTIVE));
+                    .bg(rgb(theme::bg_volume_active()));
             }
             root = root.child(button.child(icon));
         }
@@ -248,7 +248,7 @@ impl Viewer {
                     .items_center()
                     .justify_center()
                     .text_size(px(12.))
-                    .text_color(rgb(theme::TEXT_DIM))
+                    .text_color(rgb(theme::text_dim()))
                     .whitespace_nowrap()
                     .child(label),
             );
@@ -267,9 +267,9 @@ impl Viewer {
                     .cursor_pointer(),
             );
             for (w, height, ty, color) in [
-                (4., h, top, theme::BG_SLIDER_TRACK),
-                (4., fill, top + h - fill, theme::SAND),
-                (9., 9., top + h - fill - 4.5, theme::BG_VOLUME_FILL),
+                (4., h, top, theme::bg_slider_track()),
+                (4., fill, top + h - fill, theme::sand()),
+                (9., 9., top + h - fill - 4.5, theme::bg_volume_fill()),
             ] {
                 root = root.child(
                     div()
@@ -306,7 +306,7 @@ impl Viewer {
                 .top(px(bottom))
                 .w(px(1.))
                 .h(px(track.center - bottom))
-                .bg(rgb(theme::BG_VOLUME_FILL)),
+                .bg(rgb(theme::bg_volume_fill())),
         )
         .child(
             div()
@@ -315,7 +315,7 @@ impl Viewer {
                 .top(px(track.center - 3.))
                 .size(px(6.))
                 .rounded_full()
-                .bg(rgba(theme::BG_VOLUME_TRACK)),
+                .bg(rgba(theme::bg_volume_track())),
         )
         .child(
             ui::tooltip()

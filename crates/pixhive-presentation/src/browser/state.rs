@@ -95,12 +95,12 @@ pub(super) fn empty_list_message(error: Option<String>) -> Div {
     let message = if let Some(error) = error {
         div()
             .text_size(px(14.))
-            .text_color(rgb(theme::TEXT_WARM))
+            .text_color(rgb(theme::text_warm()))
             .child(error)
     } else {
         div()
             .text_size(px(14.))
-            .text_color(rgb(theme::TEXT_WARM))
+            .text_color(rgb(theme::text_warm()))
             .child("空のフォルダ")
     };
     div()

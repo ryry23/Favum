@@ -27,19 +27,19 @@ pub(super) fn render_nav_action_bar(
         .cursor_pointer()
         .text_size(px(11.5))
         .bg(rgb(if is_home {
-            theme::BG_NAV_ACTIVE
+            theme::bg_nav_active()
         } else {
-            theme::BG_SIDEBAR
+            theme::bg_sidebar()
         }))
         .text_color(rgb(if is_home {
-            theme::TEXT_PRIMARY
+            theme::text_primary()
         } else {
-            theme::TEXT_NAV_ROOT
+            theme::text_nav_root()
         }))
         .when(is_home, |d| d.font_weight(FontWeight::SEMIBOLD))
         .hover(|s| {
-            s.bg(rgb(theme::BG_ICON_HOVER))
-                .text_color(rgb(theme::TEXT_PRIMARY))
+            s.bg(rgb(theme::bg_icon_hover()))
+                .text_color(rgb(theme::text_primary()))
         })
         .child(icons::bookmark_icon(is_home, is_home))
         .child("ブックマーク")
@@ -52,17 +52,17 @@ pub(super) fn render_nav_action_bar(
         theme::ICON_BUTTON_H,
     )
     .text_color(rgb(if can_reveal {
-        theme::TEXT_ICON
+        theme::text_icon()
     } else {
-        theme::TEXT_SUBTLE
+        theme::text_subtle()
     }))
     .child(icons::glyph("\u{e81d}", 13.));
     if can_reveal {
         reveal_btn = reveal_btn
             .cursor_pointer()
             .hover(|s| {
-                s.bg(rgb(theme::BG_ICON_HOVER))
-                    .text_color(rgb(theme::TEXT_PRIMARY))
+                s.bg(rgb(theme::bg_icon_hover()))
+                    .text_color(rgb(theme::text_primary()))
             })
             .on_click(move |_, window, cx| {
                 on_reveal(window, cx);
@@ -75,13 +75,13 @@ pub(super) fn render_nav_action_bar(
     )
     .flex_col()
     .cursor_pointer()
-    .text_color(rgb(theme::TEXT_ICON))
+    .text_color(rgb(theme::text_icon()))
     .hover(|s| {
-        s.bg(rgb(theme::BG_ICON_HOVER))
-            .text_color(rgb(theme::TEXT_PRIMARY))
+        s.bg(rgb(theme::bg_icon_hover()))
+            .text_color(rgb(theme::text_primary()))
     })
     .child(div().text_size(px(8.)).line_height(px(6.)).child("⌄"))
-    .child(div().w(px(12.)).h(px(1.)).bg(rgb(theme::TEXT_ICON)))
+    .child(div().w(px(12.)).h(px(1.)).bg(rgb(theme::text_icon())))
     .child(div().text_size(px(8.)).line_height(px(6.)).child("⌃"))
     .on_click(move |_, window, cx| {
         on_collapse_all(window, cx);
@@ -96,11 +96,11 @@ pub(super) fn render_nav_action_bar(
         .flex()
         .items_center()
         .justify_between()
-        .bg(rgb(theme::BG_SIDEBAR))
+        .bg(rgb(theme::bg_sidebar()))
         .border_b_1()
-        .border_color(rgb(theme::BORDER_SUBTLE))
+        .border_color(rgb(theme::border_subtle()))
         .text_size(px(11.5))
-        .text_color(rgb(theme::TEXT_SUBTLE))
+        .text_color(rgb(theme::text_subtle()))
         .child(bookmark_btn)
         .child(
             div()

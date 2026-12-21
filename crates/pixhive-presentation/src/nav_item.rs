@@ -26,9 +26,9 @@ pub(super) fn nav_id(kind: &'static str, origin: &Path, path: &Path) -> u64 {
 
 pub(super) fn nav_bg(selected: bool) -> u32 {
     if selected {
-        theme::BG_NAV_ACTIVE
+        theme::bg_nav_active()
     } else {
-        theme::BG_NAV_OPENED
+        theme::bg_nav_opened()
     }
 }
 

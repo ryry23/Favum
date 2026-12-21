@@ -24,9 +24,9 @@ fn tab_icon(kind: TabKind, active: bool, icon_size: f32) -> Div {
         .font_family("Segoe MDL2 Assets")
         .text_size(px(icon_size))
         .text_color(rgb(if active {
-            theme::TEXT_PRIMARY
+            theme::text_primary()
         } else {
-            theme::TEXT_MUTED
+            theme::text_muted()
         }))
         .child(glyph)
 }
@@ -129,7 +129,7 @@ fn render_tab_tip_card(props: TabTipCardProps) -> Div {
             .h(px(h))
             .overflow_hidden()
             .rounded(px(theme::RADIUS_THUMB))
-            .bg(rgb(theme::BG_SIDEBAR))
+            .bg(rgb(theme::bg_sidebar()))
             .children(image.map(|data| {
                 img(data)
                     .absolute()
@@ -151,13 +151,13 @@ fn render_tab_tip_card(props: TabTipCardProps) -> Div {
             div()
                 .min_w_0()
                 .truncate()
-                .text_color(rgb(theme::TEXT_WHITE))
+                .text_color(rgb(theme::text_white()))
                 .child(name),
         )
         .children(progress.map(|text| {
             div()
                 .flex_none()
-                .text_color(rgb(theme::TEXT_DIM))
+                .text_color(rgb(theme::text_dim()))
                 .child(text)
         }));
     ui::popup()
@@ -311,11 +311,11 @@ impl Viewer {
             .items_center()
             .rounded_t(px(theme::RADIUS_TAB))
             .text_color(rgb(if active {
-                theme::TEXT_PRIMARY
+                theme::text_primary()
             } else if hovered {
-                theme::TEXT_SECONDARY
+                theme::text_secondary()
             } else {
-                theme::TEXT_MUTED
+                theme::text_muted()
             }))
             .on_hover(cx.listener(move |v, over: &bool, _, cx| {
                 if *over
@@ -388,13 +388,13 @@ impl Viewer {
             tab = tab.opacity(0.45);
         }
         tab = if active {
-            tab.bg(rgb(theme::BG_LIST))
+            tab.bg(rgb(theme::bg_list()))
                 .border_t_1()
                 .border_l_1()
                 .border_r_1()
-                .border_color(rgb(theme::BG_ACTIVE))
+                .border_color(rgb(theme::bg_active()))
         } else {
-            tab.hover(|s| s.bg(rgb(theme::BG_HOVER)))
+            tab.hover(|s| s.bg(rgb(theme::bg_hover())))
         };
         let count = self.service.view_model().tab_count();
         let locked_home = count == 1 && kind == TabKind::Home;
@@ -437,11 +437,11 @@ impl Viewer {
                 ),
         );
         let fade_bg = if active {
-            theme::BG_LIST
+            theme::bg_list()
         } else if hovered {
-            theme::BG_HOVER
+            theme::bg_hover()
         } else {
-            theme::BG_BASE
+            theme::bg_base()
         };
         tab = tab.child(tab_fade(fade_bg, show_close, compact));
         if show_close {
@@ -475,15 +475,15 @@ fn tab_close_button(
         .justify_center()
         .rounded(px(theme::RADIUS_TAB))
         .bg(rgb(if active {
-            theme::BG_LIST
+            theme::bg_list()
         } else {
-            theme::BG_HOVER
+            theme::bg_hover()
         }))
-        .text_color(rgb(theme::TEXT_MUTED))
+        .text_color(rgb(theme::text_muted()))
         .cursor_pointer()
         .hover(|s| {
-            s.bg(rgb(theme::BG_TAB_CLOSE_HOVER))
-                .text_color(rgb(theme::TEXT_PRIMARY))
+            s.bg(rgb(theme::bg_tab_close_hover()))
+                .text_color(rgb(theme::text_primary()))
         })
         .font_family("Segoe MDL2 Assets")
         .text_size(px(9.))

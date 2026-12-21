@@ -4,26 +4,26 @@ use gpui::{prelude::*, *};
 /// Shared surface for floating panels (menus, popups, previews).
 pub(super) fn popup() -> Div {
     div()
-        .bg(rgb(theme::BG_POPUP))
+        .bg(rgb(theme::bg_popup()))
         .border_1()
-        .border_color(rgb(theme::BORDER_POPUP))
+        .border_color(rgb(theme::border_popup()))
         .rounded(px(theme::RADIUS_UI))
 }
 
 /// Shared surface for hover tooltips.
 pub(super) fn tooltip() -> Div {
     div()
-        .bg(rgb(theme::BG_POPUP))
+        .bg(rgb(theme::bg_popup()))
         .border_1()
-        .border_color(rgb(theme::BORDER_POPUP))
+        .border_color(rgb(theme::border_popup()))
         .rounded(px(theme::RADIUS_SM))
         .text_size(px(theme::TEXT_SIZE_SM))
-        .text_color(rgb(theme::TEXT_PRIMARY))
+        .text_color(rgb(theme::text_primary()))
 }
 
 /// 1px horizontal divider using the shared rule color.
 pub(super) fn h_divider() -> Div {
-    div().h(px(1.)).bg(rgb(theme::RULE))
+    div().h(px(1.)).bg(rgb(theme::rule()))
 }
 
 /// Small rounded icon button frame shared across action bars and breadcrumbs.
@@ -46,7 +46,7 @@ pub(super) fn nav_pill_frame(height: f32) -> Div {
         .h(px(height))
         .w_full()
         .px(px(theme::NAV_PILL_INSET_X))
-        .bg(rgb(theme::BG_NAV_OPENED))
+        .bg(rgb(theme::bg_nav_opened()))
         .flex()
         .items_center()
 }
@@ -67,7 +67,7 @@ pub(super) fn nav_pill(id: impl Into<ElementId>, selected: bool) -> Stateful<Div
             if selected {
                 s
             } else {
-                s.bg(rgb(theme::BG_HOVER))
+                s.bg(rgb(theme::bg_hover()))
             }
         })
 }
@@ -99,10 +99,10 @@ pub(super) fn nav_toggle_button(
         .items_center()
         .justify_center()
         .rounded(px(theme::RADIUS_SM))
-        .text_color(rgb(theme::TEXT_SUBTLE))
+        .text_color(rgb(theme::text_subtle()))
         .hover(|s| {
-            s.bg(rgb(theme::BG_ICON_HOVER))
-                .text_color(rgb(theme::TEXT_PRIMARY))
+            s.bg(rgb(theme::bg_icon_hover()))
+                .text_color(rgb(theme::text_primary()))
         })
         .cursor_pointer()
         .child(if open { "▾" } else { "▸" })

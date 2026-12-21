@@ -69,19 +69,19 @@ fn window_controls(window: &Window) -> [Stateful<Div>; 3] {
             "window-minimize",
             WindowControlArea::Min,
             "\u{e921}",
-            theme::BG_TITLE_BUTTON_HOVER,
+            theme::bg_title_button_hover(),
         ),
         (
             "window-maximize",
             WindowControlArea::Max,
             max_icon,
-            theme::BG_TITLE_BUTTON_HOVER,
+            theme::bg_title_button_hover(),
         ),
         (
             "window-close",
             WindowControlArea::Close,
             "\u{e8bb}",
-            theme::BG_CLOSE_HOVER,
+            theme::bg_close_hover(),
         ),
     ]
     .map(|(id, area, icon, color)| {
@@ -133,16 +133,16 @@ fn nav_button(
         .items_center()
         .justify_center()
         .text_color(rgb(if enabled {
-            theme::TEXT_TITLE_BUTTON
+            theme::text_title_button()
         } else {
-            theme::TEXT_TITLE_BUTTON_DISABLED
+            theme::text_title_button_disabled()
         }))
         .child(icon);
     let mut tip = None;
     if enabled {
         button = button
             .cursor_pointer()
-            .hover(|b| b.bg(rgb(theme::BG_TITLE_BUTTON_HOVER)))
+            .hover(|b| b.bg(rgb(theme::bg_title_button_hover())))
             .on_hover(cx.listener(move |v, over: &bool, _, cx| {
                 v.title_bar.update(cx, |t, _| {
                     if *over {
@@ -186,7 +186,7 @@ pub(super) fn title_bar(viewer: &Viewer, window: &Window, cx: &mut Context<Viewe
         .right_0()
         .h(px(HEIGHT))
         .flex()
-        .bg(rgb(theme::BG_BASE));
+        .bg(rgb(theme::bg_base()));
     let mut tip = None;
     let menu_open = viewer.menu.is_some();
     for (index, (icon, label, step)) in BUTTONS.into_iter().enumerate() {
@@ -249,7 +249,7 @@ pub(super) fn title_bar(viewer: &Viewer, window: &Window, cx: &mut Context<Viewe
                     .top(px(3.))
                     .w(px(2.))
                     .h(px(HEIGHT - 6.))
-                    .bg(rgb(theme::SAND)),
+                    .bg(rgb(theme::sand())),
             );
         }
     }

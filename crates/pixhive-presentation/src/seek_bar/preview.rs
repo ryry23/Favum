@@ -70,7 +70,7 @@ pub(super) fn attach_seek_preview(
             .top(px(top - 2.))
             .w(px(total + 4.))
             .h(px(preview_h + 4.))
-            .bg(rgb(theme::BG_SEEK_RAIL)),
+            .bg(rgb(theme::bg_seek_rail())),
     );
     for i in order {
         let w = widths[i];
@@ -81,7 +81,7 @@ pub(super) fn attach_seek_preview(
                 .top(px(top))
                 .w(px(w))
                 .h(px(preview_h))
-                .bg(rgb(theme::BG_SEEK_PREVIEW)),
+                .bg(rgb(theme::bg_seek_preview())),
         );
         if let Some(request) = requests.get(i) {
             let resolved = cache.resolve(request);
