@@ -304,6 +304,7 @@ impl Viewer {
             .child(nav_action_bar(
                 self.service.view_model().is_home(),
                 self.active_nav_target().is_some(),
+                self.service.view_model().is_picking(),
                 cx,
             ))
             .child(tree)

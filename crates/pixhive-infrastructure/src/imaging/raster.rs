@@ -196,6 +196,7 @@ fn downscale_bmp(mut file: impl Read + Seek, edge: u32) -> Result<Option<Decoded
         {
             dst[..3].copy_from_slice(&[src[2], src[1], src[0]]);
             if channels == 4 {
+                // BI_RGB 32-bit BMP treats the 4th byte as reserved padding (often 0), so output opaque alpha.
                 dst[3] = 255;
             }
         }

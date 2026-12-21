@@ -325,7 +325,7 @@ impl Viewer {
             .size_full()
             .bg(rgb(theme::bg_black()))
             .text_color(rgb(theme::text_white()))
-            .font_family("Meiryo")
+            .font_family(theme::FONT_UI)
             .relative();
         let mut root = self.bind_root_events(root, width, height, fullscreen, frame, cx);
         let placement = image_pane::Placement {

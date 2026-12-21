@@ -519,6 +519,7 @@ pub(super) const ICON_BUTTON_W: f32 = 24.;
 pub(super) const ICON_BUTTON_H: f32 = 20.;
 pub(super) const TOGGLE_W: f32 = 23.;
 
+pub(super) const FONT_UI: &str = "Meiryo";
 pub(super) const FONT_ICON: &str = "Segoe MDL2 Assets";
 pub(super) const TEXT_SIZE_SM: f32 = 12.;
 pub(super) const TEXT_SIZE_NAV: f32 = 13.;

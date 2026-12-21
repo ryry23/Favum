@@ -126,7 +126,7 @@ fn nav_button(
     });
     let mut button = div()
         .id(("nav", i))
-        .font_family("Segoe MDL2 Assets")
+        .font_family(theme::FONT_ICON)
         .text_size(px(15.))
         .h_full()
         .w(px(38.))
