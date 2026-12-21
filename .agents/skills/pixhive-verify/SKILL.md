@@ -9,7 +9,7 @@ description: >-
 手順、範囲、画面確認、配布は `docs/TESTING.md`。
 
 - 開発ツールは PATH に入れない。`cargo` が無いときは `./scripts/setup-toolchain.ps1`。
-- 変更後は `./verify.ps1`。ドキュメントだけならビルドしない。リリース前は `./verify.ps1 -Scope All`。
+- 普段の開発・変更後はスピード重視で `./verify.ps1 -Fast` を基本とする（debug ビルドを使い回し、`release` ビルドは省く）。ドキュメントだけならビルドしない。リリース前や明示的に依頼されたときだけ `./verify.ps1 -Scope All`。
   - `-Scope`: `Auto`（既定）/ `All` / `Presentation` / `Infrastructure` / `Docs`
   - 主なスイッチ: `-PlanOnly`、`-SkipBuild`、`-Fast`、`-ReleaseFast`
 - 報告は範囲、Rust テスト件数、ビルドの有無、未確認事項だけ。詳細ログは会話へ貼らない。
