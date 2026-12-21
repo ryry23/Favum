@@ -277,7 +277,11 @@ impl Viewer {
             layout::seek_ratio(track.ratio(seek_x), reverse)
         } else if media {
             let m = self.service.view_model().media();
-            (m.position / m.duration).clamp(0., 1.) as f32
+            if m.position.is_finite() && m.duration.is_finite() && m.duration > 0. {
+                (m.position / m.duration).clamp(0., 1.) as f32
+            } else {
+                0.
+            }
         } else {
             let (progress, last) = self
                 .service

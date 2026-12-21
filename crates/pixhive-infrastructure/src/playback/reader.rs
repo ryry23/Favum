@@ -108,9 +108,11 @@ impl AudioStream {
     }
 
     fn drained(&self) -> bool {
-        self.eos
-            && self.pending.is_empty()
-            && self.out.as_ref().map(AudioOut::drained).unwrap_or(true)
+        let pending_empty = match &self.out {
+            Some(out) => self.pending.len() < out.block_align(),
+            None => self.pending.is_empty(),
+        };
+        self.eos && pending_empty && self.out.as_ref().map(AudioOut::drained).unwrap_or(true)
     }
 }
 
@@ -404,6 +406,9 @@ impl Opened {
             && let Some(out) = &audio.out
         {
             out.write(&mut audio.pending)?;
+            if audio.eos && audio.pending.len() < out.block_align() {
+                audio.pending.clear();
+            }
         }
         Ok(())
     }

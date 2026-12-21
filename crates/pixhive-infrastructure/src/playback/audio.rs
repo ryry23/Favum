@@ -100,6 +100,10 @@ impl AudioOut {
         }
     }
 
+    pub(super) fn block_align(&self) -> usize {
+        usize::from(self.block_align.max(1))
+    }
+
     pub(super) fn bytes_per_second(&self) -> usize {
         self.sample_rate as usize * self.block_align as usize
     }

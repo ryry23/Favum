@@ -78,7 +78,18 @@ impl Playback {
     }
 
     pub(super) fn ended(&self) -> bool {
-        self.duration > 0. && self.position >= self.duration - 0.05
+        if self.duration > 0. {
+            self.position >= self.duration - 0.05
+        } else {
+            #[cfg(windows)]
+            {
+                self.inner.ended
+            }
+            #[cfg(not(windows))]
+            {
+                false
+            }
+        }
     }
 
     pub(super) fn play(&mut self) -> Result<(), PlaybackError> {
@@ -106,9 +117,11 @@ impl Playback {
     }
 
     pub(super) fn seek(&mut self, seconds: f64) -> Result<(), PlaybackError> {
+        let Some(target) = sanitize_seek_target(seconds, self.duration) else {
+            return Ok(());
+        };
         let playing = self.playing;
         self.pause();
-        let target = seconds.clamp(0., self.duration.max(0.));
         #[cfg(windows)]
         self.inner.seek(
             target,
@@ -136,7 +149,9 @@ impl Playback {
                 &mut self.height,
             )?;
             if self.inner.ended {
-                self.position = self.duration;
+                if self.duration > 0. {
+                    self.position = self.duration;
+                }
                 self.pause();
             }
         }
@@ -165,6 +180,18 @@ impl Playback {
             };
         }
     }
+}
+
+fn sanitize_seek_target(seconds: f64, duration: f64) -> Option<f64> {
+    if !seconds.is_finite() {
+        return None;
+    }
+    let max = if duration.is_finite() {
+        duration.max(0.)
+    } else {
+        0.
+    };
+    Some(seconds.clamp(0., max))
 }
 
 pub(super) fn open_playback(
@@ -213,5 +240,19 @@ pub(super) fn open_playback(
     {
         let _ = (engine, generation);
         Err(PlaybackError::UnsupportedEnvironment)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::sanitize_seek_target;
+
+    #[test]
+    fn sanitize_seek_target_rejects_non_finite_and_clamps() {
+        assert_eq!(sanitize_seek_target(f64::NAN, 10.), None);
+        assert_eq!(sanitize_seek_target(f64::INFINITY, 10.), None);
+        assert_eq!(sanitize_seek_target(-2., 10.), Some(0.));
+        assert_eq!(sanitize_seek_target(12., 10.), Some(10.));
+        assert_eq!(sanitize_seek_target(5., f64::NAN), Some(0.));
     }
 }
