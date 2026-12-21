@@ -1,0 +1,110 @@
+use image::{DynamicImage, ImageFormat, metadata::Orientation};
+
+fn read_u16(bytes: &[u8], offset: usize, le: bool) -> Option<u16> {
+    let slice: [u8; 2] = bytes.get(offset..offset + 2)?.try_into().ok()?;
+    Some(if le {
+        u16::from_le_bytes(slice)
+    } else {
+        u16::from_be_bytes(slice)
+    })
+}
+
+fn read_u32(bytes: &[u8], offset: usize, le: bool) -> Option<u32> {
+    let slice: [u8; 4] = bytes.get(offset..offset + 4)?.try_into().ok()?;
+    Some(if le {
+        u32::from_le_bytes(slice)
+    } else {
+        u32::from_be_bytes(slice)
+    })
+}
+
+/// Finds the first APP1 `Exif\0\0` payload inside a JPEG byte slice.
+fn find_exif_tiff(jpeg: &[u8]) -> Option<&[u8]> {
+    if jpeg.get(0..2)? != [0xFF, 0xD8] {
+        return None;
+    }
+    let mut pos = 2;
+    while pos + 4 <= jpeg.len() {
+        if jpeg[pos] != 0xFF {
+            return None;
+        }
+        let marker = jpeg[pos + 1];
+        if marker == 0xDA || marker == 0xD9 {
+            return None;
+        }
+        let len = usize::from(u16::from_be_bytes([jpeg[pos + 2], jpeg[pos + 3]]));
+        if len < 2 || pos + 2 + len > jpeg.len() {
+            return None;
+        }
+        if marker == 0xE1 {
+            let payload = &jpeg[pos + 4..pos + 2 + len];
+            if payload.starts_with(b"Exif\0\0") {
+                return payload.get(6..);
+            }
+        }
+        pos += 2 + len;
+    }
+    None
+}
+
+/// Extracts `(thumbnail_jpeg_bytes, ifd0_orientation)` from a JPEG's EXIF IFD1.
+fn extract_exif_thumb(jpeg: &[u8]) -> Option<(&[u8], Orientation)> {
+    let tiff = find_exif_tiff(jpeg)?;
+    let le = match tiff.get(0..2)? {
+        b"II" => true,
+        b"MM" => false,
+        _ => return None,
+    };
+    if read_u16(tiff, 2, le)? != 42 {
+        return None;
+    }
+    let ifd0_off = read_u32(tiff, 4, le)? as usize;
+    let ifd0_count = usize::from(read_u16(tiff, ifd0_off, le)?);
+    let mut orientation = Orientation::NoTransforms;
+    for i in 0..ifd0_count {
+        let entry = ifd0_off + 2 + i * 12;
+        if read_u16(tiff, entry, le)? == 0x0112 {
+            let value = read_u16(tiff, entry + 8, le)?;
+            orientation = Orientation::from_exif(value as u8).unwrap_or(Orientation::NoTransforms);
+            break;
+        }
+    }
+    let ifd1_ptr = ifd0_off + 2 + ifd0_count * 12;
+    let ifd1_off = read_u32(tiff, ifd1_ptr, le)? as usize;
+    if ifd1_off == 0 {
+        return None;
+    }
+    let ifd1_count = usize::from(read_u16(tiff, ifd1_off, le)?);
+    let mut thumb_off = None;
+    let mut thumb_len = None;
+    for i in 0..ifd1_count {
+        let entry = ifd1_off + 2 + i * 12;
+        let tag = read_u16(tiff, entry, le)?;
+        match tag {
+            0x0201 => thumb_off = Some(read_u32(tiff, entry + 8, le)? as usize),
+            0x0202 => thumb_len = Some(read_u32(tiff, entry + 8, le)? as usize),
+            _ => {}
+        }
+    }
+    let (off, len) = (thumb_off?, thumb_len?);
+    let thumb = tiff.get(off..off.checked_add(len)?)?;
+    if thumb.len() < 4 || thumb[0..2] != [0xFF, 0xD8] {
+        return None;
+    }
+    Some((thumb, orientation))
+}
+
+/// Decodes an embedded EXIF thumbnail when it is large enough for `edge`.
+pub(super) fn decode_exif_thumbnail(jpeg: &[u8], edge: u32) -> Option<DynamicImage> {
+    if edge > 320 {
+        return None;
+    }
+    let (thumb, orientation) = extract_exif_thumb(jpeg)?;
+    let mut img = image::load_from_memory_with_format(thumb, ImageFormat::Jpeg).ok()?;
+    let long = img.width().max(img.height());
+    if long < edge / 2 {
+        return None;
+    }
+    img.apply_orientation(orientation);
+    Some(img)
+}

@@ -1,3 +1,4 @@
+mod exif_thumb;
 mod raster;
 mod raw_preview;
 
@@ -242,6 +243,9 @@ pub(super) fn decode_bytes(
             return Ok(scaled);
         }
         if format == Some(ImageFormat::Jpeg) {
+            if let Some(img) = exif_thumb::decode_exif_thumbnail(bytes, edge) {
+                return Ok(fit(img, edge));
+            }
             return match scaled_jpeg(bytes, edge) {
                 ScaledJpeg::Ready(img) => Ok(fit(img, edge)),
                 ScaledJpeg::Full => full(
