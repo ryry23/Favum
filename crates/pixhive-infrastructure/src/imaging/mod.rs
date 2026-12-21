@@ -112,6 +112,10 @@ fn decode_with_options(
         let bytes = raw_preview::read_file(path).map_err(ImagingError::from)?;
         return decode_bytes(&bytes, frame_w, frame_h);
     }
+    if extension_is(path, &["jpg", "jpeg", "jpe", "jfif"]) {
+        let bytes = std::fs::read(path).map_err(|e| ImagingError::Message(e.to_string()))?;
+        return decode_bytes(&bytes, frame_w, frame_h);
+    }
     let header = read_header(path);
     let (size, orientation, format) = match header {
         Some(h) => (h.size, h.orientation, h.format),
