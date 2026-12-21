@@ -3,10 +3,10 @@ use crate::{
     effect::{Effect, MediaEffect},
     error::ViewerError,
     ports::MediaSnapshot,
-    settings::volume,
+    settings::{trim_media_positions, volume},
 };
 use pixhive_domain::viewing::Direction;
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 
 /// Playback state and preferences owned by the viewing model.
 #[derive(Clone, Default)]
@@ -16,17 +16,20 @@ pub(super) struct MediaState {
     autoplay: bool,
     volume_before_mute: Option<f32>,
     request: Option<(u64, PathBuf)>,
+    positions: Vec<(PathBuf, f64)>,
+    pending_seek: Option<f64>,
 }
 
 pub(super) enum Accepted {
     None,
     Ended,
-    Ready,
+    Ready { seek: Option<f64>, play: bool },
     Error(ViewerError),
 }
 
 impl MediaState {
-    pub(super) fn new(volume: f32) -> Self {
+    pub(super) fn new(volume: f32, mut positions: Vec<(PathBuf, f64)>) -> Self {
+        trim_media_positions(&mut positions);
         Self {
             snapshot: MediaSnapshot {
                 volume,
@@ -36,7 +39,32 @@ impl MediaState {
             autoplay: false,
             volume_before_mute: None,
             request: None,
+            positions,
+            pending_seek: None,
         }
+    }
+
+    pub(super) fn positions(&self) -> &[(PathBuf, f64)] {
+        &self.positions
+    }
+
+    pub(super) fn media_position(&self, path: &Path) -> Option<f64> {
+        self.positions
+            .iter()
+            .find(|(p, _)| p == path)
+            .map(|(_, pos)| *pos)
+    }
+
+    pub(super) fn record_position(&mut self, path: PathBuf, position: f64) {
+        self.positions.retain(|(p, _)| p != &path);
+        if position.is_finite() && position > 0.0 {
+            self.positions.push((path, position));
+            trim_media_positions(&mut self.positions);
+        }
+    }
+
+    pub(super) fn remove_position(&mut self, path: &Path) {
+        self.positions.retain(|(p, _)| p != path);
     }
 
     pub(super) fn volume(&self) -> f32 {
@@ -74,6 +102,7 @@ impl MediaState {
         };
         self.autoplay = false;
         self.request = None;
+        self.pending_seek = None;
     }
 
     pub(super) fn set_volume(&mut self, next: f32) -> Option<f32> {
@@ -113,10 +142,24 @@ impl MediaState {
         if ended {
             return Accepted::Ended;
         }
-        if self.snapshot.ready && self.autoplay {
-            self.autoplay = false;
-            self.snapshot.playing = true;
-            return Accepted::Ready;
+        if self.snapshot.ready {
+            let seek = self.pending_seek.take().filter(|pos| {
+                let duration = self.snapshot.duration;
+                duration <= 0.0 || *pos < duration
+            });
+            let play = if self.autoplay {
+                self.autoplay = false;
+                self.snapshot.playing = true;
+                true
+            } else {
+                false
+            };
+            if seek.is_some() || play {
+                if let Some(pos) = seek {
+                    self.snapshot.position = pos;
+                }
+                return Accepted::Ready { seek, play };
+            }
         }
         Accepted::None
     }
@@ -128,6 +171,7 @@ impl MediaState {
     }
 
     pub(super) fn mark_opened(&mut self, generation: u64, path: PathBuf) {
+        self.pending_seek = self.media_position(&path);
         self.request = Some((generation, path));
     }
 }
@@ -149,6 +193,10 @@ impl ViewerService {
         let Some(path) = self.media_neighbor(direction).cloned() else {
             return false;
         };
+        if let Some(current) = self.model.tab.content.media_path().cloned() {
+            let pos = self.model.media_state.snapshot().position;
+            self.model.media_state.record_position(current, pos);
+        }
         self.suspend();
         self.model.tab.browser.selection = self.model.tab.current().and_then(|c| c.index_of(&path));
         self.model.tab.show_media(path, false);
@@ -157,6 +205,12 @@ impl ViewerService {
         self.model.media_state.set_autoplay(autoplay);
         self.save();
         true
+    }
+    pub(super) fn record_current_media_position(&mut self) {
+        if let Some(path) = self.model.tab.content.media_path().cloned() {
+            let pos = self.model.media_state.snapshot().position;
+            self.model.media_state.record_position(path, pos);
+        }
     }
     pub(super) fn change_volume(&mut self, next: f32) {
         let Some(next) = self.model.media_state.set_volume(next) else {
@@ -176,15 +230,26 @@ impl ViewerService {
         {
             return;
         }
+        let ended_path = snapshot.path.clone();
         match self.model.media_state.accept(snapshot) {
             Accepted::Error(error) => {
                 self.model.error = Some(error);
             }
             Accepted::Ended => {
-                self.step_media(Direction::Next, true);
+                self.model.media_state.remove_position(&ended_path);
+                if !self.step_media(Direction::Next, true) {
+                    self.save();
+                }
             }
-            Accepted::Ready => {
-                self.model.effects.push(Effect::Media(MediaEffect::Play));
+            Accepted::Ready { seek, play } => {
+                if let Some(pos) = seek {
+                    self.model
+                        .effects
+                        .push(Effect::Media(MediaEffect::Seek(pos)));
+                }
+                if play {
+                    self.model.effects.push(Effect::Media(MediaEffect::Play));
+                }
             }
             Accepted::None => {}
         }
@@ -197,7 +262,7 @@ mod tests {
 
     #[test]
     fn media_state_volume_and_mute_keep_snapshot_in_sync() {
-        let mut state = MediaState::new(0.8);
+        let mut state = MediaState::new(0.8, Vec::new());
         assert_eq!(state.volume(), 0.8);
         assert_eq!(state.snapshot().volume, 0.8);
 
@@ -217,7 +282,7 @@ mod tests {
 
     #[test]
     fn media_state_accept_reports_ended_ready_and_error() {
-        let mut state = MediaState::new(0.6);
+        let mut state = MediaState::new(0.6, Vec::new());
         let mut s = MediaSnapshot {
             ready: true,
             playing: true,
@@ -240,7 +305,13 @@ mod tests {
         err.error = None;
         err.ready = true;
         state.set_autoplay(true);
-        assert!(matches!(state.accept(err), Accepted::Ready));
+        assert!(matches!(
+            state.accept(err),
+            Accepted::Ready {
+                seek: None,
+                play: true
+            }
+        ));
         assert!(!state.autoplay());
         assert!(state.snapshot().playing);
     }

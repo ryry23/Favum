@@ -110,6 +110,7 @@ impl ViewerService {
                 thumbnail_edge: self.model.thumbnail_edge,
                 nav: self.model.nav.clone(),
                 volume: self.model.media_state.volume(),
+                media_positions: self.model.media_state.positions().to_vec(),
             })
             .err();
     }
@@ -299,6 +300,8 @@ impl ViewerService {
                 if self.model.media_state.snapshot().playing {
                     self.model.effects.push(Effect::Media(MediaEffect::Pause));
                     self.model.media_state.set_playing(false);
+                    self.record_current_media_position();
+                    self.save();
                 } else {
                     self.model.effects.push(Effect::Media(MediaEffect::Play));
                     self.model.media_state.set_playing(true);
@@ -311,9 +314,25 @@ impl ViewerService {
                     .effects
                     .push(Effect::Media(MediaEffect::Seek(seconds)));
                 self.model.media_state.set_position(seconds);
+                self.record_current_media_position();
+                self.save();
+            }
+            ViewerCommand::SeekMediaBy(delta) if self.viewing_media() => {
+                let snapshot = self.model.media_state.snapshot();
+                let duration = snapshot.duration.max(0.);
+                let seconds = (snapshot.position + delta).clamp(0., duration);
+                self.model
+                    .effects
+                    .push(Effect::Media(MediaEffect::Seek(seconds)));
+                self.model.media_state.set_position(seconds);
+                self.record_current_media_position();
+                self.save();
             }
             ViewerCommand::SetVolume(next) if self.viewing_media() => {
                 self.change_volume(next);
+            }
+            ViewerCommand::StepVolume(delta) if self.viewing_media() => {
+                self.change_volume(self.model.media_state.volume() + delta);
             }
             ViewerCommand::MoveSelection(delta) => {
                 let items = self.current_contents().map_or(0, |c| c.item_count());

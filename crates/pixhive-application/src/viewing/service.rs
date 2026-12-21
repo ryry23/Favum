@@ -56,7 +56,9 @@ pub enum ViewerCommand {
     StepMedia(Direction),
     ToggleMute,
     SeekMedia(f64),
+    SeekMediaBy(f64),
     SetVolume(f32),
+    StepVolume(f32),
 }
 
 pub struct ViewerService {
@@ -66,6 +68,9 @@ pub struct ViewerService {
 }
 
 impl ViewerService {
+    pub fn set_display_resize(&mut self, opts: crate::loading::DisplayResize) {
+        self.runner.set_display_resize(opts);
+    }
     pub fn new(runner: Box<dyn EffectRunner>, mut store: Box<dyn SettingsStore>) -> Self {
         let (mut settings, error) = match store.load() {
             Ok(s) => (s, None),
@@ -92,7 +97,10 @@ impl ViewerService {
                 picking: false,
                 loading: Default::default(),
                 posted: None,
-                media_state: super::media::MediaState::new(volume(settings.volume)),
+                media_state: super::media::MediaState::new(
+                    volume(settings.volume),
+                    settings.media_positions,
+                ),
                 preview: super::preview::PreviewState::default(),
                 effects: Default::default(),
             },

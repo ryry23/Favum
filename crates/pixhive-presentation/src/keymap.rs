@@ -9,6 +9,7 @@ actions!(
         Escape,
         ToggleFullscreen,
         TogglePlayback,
+        ToggleMute,
         CloseTab,
         NextTab,
         PreviousTab,
@@ -35,6 +36,7 @@ pub fn key_bindings() -> Vec<KeyBinding> {
     vec![
         KeyBinding::new("escape", Escape, Some("Viewer")),
         KeyBinding::new("space", TogglePlayback, Some("Media")),
+        KeyBinding::new("m", ToggleMute, Some("Media")),
         KeyBinding::new("f", ToggleFullscreen, Some("Viewing")),
         KeyBinding::new("ctrl-w", CloseTab, Some("Viewer")),
         KeyBinding::new("ctrl-tab", NextTab, Some("Viewer")),
@@ -123,6 +125,12 @@ pub(super) fn resolve_key(
             reveal_list: false,
         });
     }
+    if key == "m" && ctx.viewing && ctx.viewing_media && mods.is_none() && !ctx.picking {
+        return (!is_held).then_some(KeyAction::Command {
+            command: ViewerCommand::ToggleMute,
+            reveal_list: false,
+        });
+    }
     if key == "f" && ctx.viewing && mods.is_none() && !ctx.picking {
         return (!is_held).then_some(KeyAction::ToggleFullscreen);
     }
@@ -184,6 +192,10 @@ pub(super) fn resolve_key(
     let command = match key {
         "o" if mods.control => Some(ViewerCommand::PickFolder),
         "enter" if !ctx.viewing => Some(ViewerCommand::OpenItem(ctx.list_selection.unwrap_or(0))),
+        "left" if ctx.viewing && ctx.viewing_media => Some(ViewerCommand::SeekMediaBy(-10.0)),
+        "right" if ctx.viewing && ctx.viewing_media => Some(ViewerCommand::SeekMediaBy(10.0)),
+        "up" if ctx.viewing && ctx.viewing_media => Some(ViewerCommand::StepVolume(0.05)),
+        "down" if ctx.viewing && ctx.viewing_media => Some(ViewerCommand::StepVolume(-0.05)),
         "left" | "right" if ctx.viewing && !ctx.viewing_media => Some(
             image_pane::horizontal_command(key, ctx.display_mode == DisplayMode::ToLeft),
         ),
@@ -889,22 +901,61 @@ mod tests {
                 }),
             ),
             ("List ignores 1/2/3", "1", NONE, false, base_list(), None),
-            // Media viewing ignores Left/Right/1/2/3
+            // Media viewing handles Left/Right (seek), Up/Down (volume), M (mute), ignores 1/2/3
             (
-                "Media ignores Left",
+                "Media Left seeks -10s",
                 "left",
                 NONE,
                 false,
                 base_media(),
-                None,
+                Some(KeyAction::Command {
+                    command: ViewerCommand::SeekMediaBy(-10.0),
+                    reveal_list: false,
+                }),
             ),
             (
-                "Media ignores Right",
+                "Media Right seeks +10s",
                 "right",
                 NONE,
                 false,
                 base_media(),
-                None,
+                Some(KeyAction::Command {
+                    command: ViewerCommand::SeekMediaBy(10.0),
+                    reveal_list: false,
+                }),
+            ),
+            (
+                "Media Up increases volume",
+                "up",
+                NONE,
+                false,
+                base_media(),
+                Some(KeyAction::Command {
+                    command: ViewerCommand::StepVolume(0.05),
+                    reveal_list: false,
+                }),
+            ),
+            (
+                "Media Down decreases volume",
+                "down",
+                NONE,
+                false,
+                base_media(),
+                Some(KeyAction::Command {
+                    command: ViewerCommand::StepVolume(-0.05),
+                    reveal_list: false,
+                }),
+            ),
+            (
+                "Media M toggles mute",
+                "m",
+                NONE,
+                false,
+                base_media(),
+                Some(KeyAction::Command {
+                    command: ViewerCommand::ToggleMute,
+                    reveal_list: false,
+                }),
             ),
             ("Media ignores 1/2/3", "2", NONE, false, base_media(), None),
             // Unbound keys (Home/End/PageUp/PageDown are currently unbound in PixHive)

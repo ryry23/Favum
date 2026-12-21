@@ -1,5 +1,5 @@
 use pixhive_application::settings::{
-    AppSettings, NavExpand, NavGroup, SavedTab, legacy_expand, volume,
+    AppSettings, NavExpand, NavGroup, SavedTab, legacy_expand, trim_media_positions, volume,
 };
 use pixhive_domain::viewing::DisplayMode;
 use serde::{Deserialize, Serialize};
@@ -44,6 +44,8 @@ pub(super) struct SettingsDto {
     nav: Option<NavDto>,
     #[serde(default)]
     volume: Option<f32>,
+    #[serde(default)]
+    media_positions: Vec<(PathBuf, f64)>,
     #[serde(default, skip_serializing)]
     spread_folders: HashSet<PathBuf>,
 }
@@ -213,6 +215,11 @@ impl From<SettingsDto> for AppSettings {
             folder: dto.folder,
             nav,
             volume: volume(dto.volume.unwrap_or(1.)),
+            media_positions: {
+                let mut positions = dto.media_positions;
+                trim_media_positions(&mut positions);
+                positions
+            },
         }
     }
 }
@@ -247,6 +254,7 @@ impl From<&AppSettings> for SettingsDto {
             thumbnail_edge: s.thumbnail_edge,
             nav: Some(NavDto::from(&s.nav)),
             volume: Some(s.volume),
+            media_positions: s.media_positions.clone(),
             spread_folders: HashSet::new(),
         }
     }

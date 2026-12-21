@@ -79,7 +79,9 @@ fn allowed_while_picking(cmd: &ViewerCommand) -> bool {
         | ViewerCommand::TogglePlayback
         | ViewerCommand::ToggleMute
         | ViewerCommand::SeekMedia(_)
+        | ViewerCommand::SeekMediaBy(_)
         | ViewerCommand::SetVolume(_)
+        | ViewerCommand::StepVolume(_)
         | ViewerCommand::SetDisplayMode(_)
         | ViewerCommand::SetSpreadCover(_)
         | ViewerCommand::OpenFavorite(_)
@@ -392,7 +394,9 @@ fn picking_permission_table_covers_every_command_variant() {
             ViewerCommand::StepMedia(d) => ViewerCommand::StepMedia(*d),
             ViewerCommand::ToggleMute => ViewerCommand::ToggleMute,
             ViewerCommand::SeekMedia(r) => ViewerCommand::SeekMedia(*r),
+            ViewerCommand::SeekMediaBy(d) => ViewerCommand::SeekMediaBy(*d),
             ViewerCommand::SetVolume(v) => ViewerCommand::SetVolume(*v),
+            ViewerCommand::StepVolume(d) => ViewerCommand::StepVolume(*d),
         };
 
         s.execute(cmd_copy);

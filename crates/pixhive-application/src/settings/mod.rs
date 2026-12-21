@@ -7,6 +7,15 @@ pub use nav::{NavExpand, NavGroup, legacy_expand};
 pub const THUMBNAIL_EDGES: [u32; 5] = [96, 128, 160, 224, 320];
 pub const THUMBNAIL_EDGE: u32 = 224;
 pub const THUMBNAIL_GAP: u32 = 12;
+pub const MEDIA_POSITION_LIMIT: usize = 200;
+
+pub fn trim_media_positions(positions: &mut Vec<(PathBuf, f64)>) {
+    positions.retain(|(_, pos)| pos.is_finite() && *pos > 0.0);
+    if positions.len() > MEDIA_POSITION_LIMIT {
+        let excess = positions.len() - MEDIA_POSITION_LIMIT;
+        positions.drain(0..excess);
+    }
+}
 
 /// Keep a stored edge only when it is one of the steps. Anything else is the default.
 pub fn thumbnail_edge(value: u32) -> u32 {
@@ -53,6 +62,7 @@ pub struct AppSettings {
     pub thumbnail_edge: u32,
     pub nav: NavExpand,
     pub volume: f32,
+    pub media_positions: Vec<(PathBuf, f64)>,
 }
 impl Default for AppSettings {
     fn default() -> Self {
@@ -69,6 +79,7 @@ impl Default for AppSettings {
             thumbnail_edge: THUMBNAIL_EDGE,
             nav: NavExpand::default(),
             volume: 1.,
+            media_positions: Vec::new(),
         }
     }
 }

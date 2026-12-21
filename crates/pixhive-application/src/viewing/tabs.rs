@@ -287,6 +287,7 @@ impl ViewerService {
                 self.suspend();
                 self.model.tab.show_media(path, true);
                 self.activate();
+                self.model.media_state.set_autoplay(true);
             }
             self.save();
         } else if let Some(index) = c.image_index(i) {
@@ -719,9 +720,9 @@ mod tests {
         s.poll();
         s.poll();
         assert_eq!(io.borrow().media_opens.len(), 1);
-        assert!(!s.media().playing);
-        s.execute(TogglePlayback);
         assert!(s.media().playing);
+        s.execute(TogglePlayback);
+        assert!(!s.media().playing);
         s.execute(SeekMedia(0.5));
         assert_eq!(s.media().position, 5.);
         s.execute(SetVolume(0.4));
@@ -733,7 +734,6 @@ mod tests {
         s.poll();
         s.poll();
         assert_eq!(s.media().volume, 0.4);
-        s.execute(TogglePlayback);
         assert!(s.media().playing);
         s.execute(SeekMedia(0.5));
         assert_eq!(s.media().position, 5.);

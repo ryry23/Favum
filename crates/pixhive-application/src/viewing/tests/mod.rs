@@ -373,7 +373,6 @@ fn media_steps_keep_history_and_play_only_after_ready() {
     assert_eq!(s.media().volume, 0.35);
     s.execute(ViewerCommand::ToggleMute);
     s.execute(ViewerCommand::SetVolume(0.25));
-    s.execute(ViewerCommand::TogglePlayback);
     s.execute(ViewerCommand::StepMedia(Previous));
     assert!(!io.borrow().media_playing);
     io.borrow_mut().delay_media = true;
@@ -495,7 +494,7 @@ fn media_auto_next_on_natural_end_only() {
         }
         s.poll();
         assert_eq!(s.media_path(), Some(&PathBuf::from("r/a.mp4")));
-        assert!(!s.media().playing);
+        assert!(s.media().playing);
     }
 
     // 4. Error with ended=true -> does not advance.
