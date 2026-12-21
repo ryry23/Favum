@@ -287,8 +287,13 @@ impl Viewer {
                     .right_0()
                     .flex()
                     .flex_col()
+                    .bg(rgb(theme::bg_nav_opened()))
                     .border_b_1()
                     .border_color(rgb(theme::border_subtle()))
+                    .occlude()
+                    .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
+                    .on_mouse_down(MouseButton::Right, |_, _, cx| cx.stop_propagation())
+                    .on_mouse_down(MouseButton::Middle, |_, _, cx| cx.stop_propagation())
                     .children(sticky_elements),
             );
         }
