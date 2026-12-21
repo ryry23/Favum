@@ -530,7 +530,7 @@ fn tab_kind_operation_table_covers_all_five_kinds() {
             },
         ),
         (
-            "Folder: OpenItem(media) opens Media in the same tab with Back history",
+            "Folder: OpenItem(media) opens Media in the same tab",
             TabKind::Folder,
             Op::OpenItem(2),
             Expected {
@@ -539,7 +539,7 @@ fn tab_kind_operation_table_covers_all_five_kinds() {
                 selected: Some(0),
                 list_selection: Some(2),
                 tab_count: 2,
-                can_back: true,
+                can_back: false,
                 can_up: true,
             },
         ),
@@ -850,7 +850,7 @@ fn tab_kind_operation_table_covers_all_five_kinds() {
                 selected: Some(0),
                 list_selection: Some(2),
                 tab_count: 2,
-                can_back: true,
+                can_back: false,
                 can_up: true,
             },
         ),
@@ -864,7 +864,7 @@ fn tab_kind_operation_table_covers_all_five_kinds() {
                 selected: Some(0),
                 list_selection: Some(2),
                 tab_count: 2,
-                can_back: true,
+                can_back: false,
                 can_up: true,
             },
         ),
@@ -878,7 +878,7 @@ fn tab_kind_operation_table_covers_all_five_kinds() {
                 selected: Some(0),
                 list_selection: Some(2),
                 tab_count: 2,
-                can_back: true,
+                can_back: false,
                 can_up: true,
             },
         ),
@@ -897,16 +897,16 @@ fn tab_kind_operation_table_covers_all_five_kinds() {
             },
         ),
         (
-            "Media: Back returns to folder list in the same tab",
+            "Media: Back is ignored when no previous media exists",
             TabKind::Media,
             Op::Back,
             Expected {
-                kind: TabKind::Folder,
-                viewing: false,
-                selected: None,
+                kind: TabKind::Media,
+                viewing: true,
+                selected: Some(0),
                 list_selection: Some(2),
                 tab_count: 2,
-                can_back: true,
+                can_back: false,
                 can_up: true,
             },
         ),
@@ -934,7 +934,7 @@ fn tab_kind_operation_table_covers_all_five_kinds() {
                 selected: Some(0),
                 list_selection: Some(2),
                 tab_count: 2,
-                can_back: true,
+                can_back: false,
                 can_up: true,
             },
         ),
@@ -948,7 +948,7 @@ fn tab_kind_operation_table_covers_all_five_kinds() {
                 selected: Some(0),
                 list_selection: Some(2),
                 tab_count: 2,
-                can_back: true,
+                can_back: false,
                 can_up: true,
             },
         ),
@@ -980,4 +980,41 @@ fn tab_kind_operation_table_covers_all_five_kinds() {
         };
         assert_eq!(actual, *expected, "{case}");
     }
+}
+
+#[test]
+fn media_back_and_forward_step_between_neighbor_media() {
+    use ViewerCommand::*;
+    let (mut s, io, _) = setup();
+    s.execute(OpenRoot("r".into()));
+    s.poll();
+    folder(&io, s.generation(), "r", 0);
+    if let crate::ports::BackgroundEvent::Folder { contents, .. } = &mut io.borrow_mut().events[0] {
+        contents.media.push("r/a.mp4".into());
+        contents.media.push("r/b.mp4".into());
+        contents.media.push("r/c.mp4".into());
+    }
+    s.poll();
+    s.execute(OpenItem(0));
+    s.poll();
+    assert_eq!(s.media_path(), Some(&PathBuf::from("r/a.mp4")));
+    assert!(!s.can_navigate(Step::Back));
+    assert!(s.can_navigate(Step::Forward));
+
+    s.execute(Navigate(Step::Forward));
+    s.poll();
+    assert_eq!(s.media_path(), Some(&PathBuf::from("r/b.mp4")));
+    assert!(s.can_navigate(Step::Back));
+    assert!(s.can_navigate(Step::Forward));
+
+    s.execute(Navigate(Step::Forward));
+    s.poll();
+    assert_eq!(s.media_path(), Some(&PathBuf::from("r/c.mp4")));
+    assert!(s.can_navigate(Step::Back));
+    assert!(!s.can_navigate(Step::Forward));
+
+    s.execute(Navigate(Step::Back));
+    s.poll();
+    assert_eq!(s.media_path(), Some(&PathBuf::from("r/b.mp4")));
+    assert!(s.state().viewing);
 }

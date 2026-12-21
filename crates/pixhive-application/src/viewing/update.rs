@@ -153,6 +153,15 @@ impl ViewerService {
             ViewerCommand::Navigate(step) if self.can_navigate(step) => {
                 if step == Step::Up && self.model.tab.content.is_viewing() {
                     self.show_image_folder();
+                } else if self.viewing_media() && matches!(step, Step::Back | Step::Forward) {
+                    let direction = if step == Step::Back {
+                        Direction::Previous
+                    } else {
+                        Direction::Next
+                    };
+                    let playing = self.model.media_state.snapshot().playing
+                        || self.model.media_state.autoplay();
+                    self.step_media(direction, playing);
                 } else if let Some(path) = self
                     .model
                     .tab

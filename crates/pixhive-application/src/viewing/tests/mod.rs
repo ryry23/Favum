@@ -360,7 +360,8 @@ fn media_steps_keep_history_and_play_only_after_ready() {
     assert!(s.media().playing);
     assert_eq!(s.media().volume, 0.25);
     assert_eq!(s.media().position, 0.);
-    assert!(s.can_navigate(Step::Back));
+    assert!(!s.can_navigate(Step::Back));
+    assert!(s.can_navigate(Step::Forward));
     s.execute(ViewerCommand::ShowList);
     s.poll();
     assert!(!s.viewing_media());
@@ -369,7 +370,8 @@ fn media_steps_keep_history_and_play_only_after_ready() {
     s.poll();
     s.execute(ViewerCommand::StepMedia(Next));
     s.poll();
-    assert!(!s.can_navigate(Step::Back));
+    assert!(s.can_navigate(Step::Back));
+    assert!(!s.can_navigate(Step::Forward));
 }
 
 #[test]

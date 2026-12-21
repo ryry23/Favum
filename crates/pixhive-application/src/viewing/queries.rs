@@ -183,6 +183,14 @@ impl ViewerService {
         if step == Step::Up && self.model.tab.content.is_viewing() && self.folder().is_some() {
             return true;
         }
+        if self.viewing_media() && matches!(step, Step::Back | Step::Forward) {
+            let direction = if step == Step::Back {
+                pixhive_domain::viewing::Direction::Previous
+            } else {
+                pixhive_domain::viewing::Direction::Next
+            };
+            return self.can_step_media(direction);
+        }
         if step == Step::Back && self.model.tab.from_home && !self.model.tab.content.is_home() {
             return true;
         }
