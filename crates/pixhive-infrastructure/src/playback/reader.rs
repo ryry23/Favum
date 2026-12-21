@@ -530,6 +530,13 @@ impl Opened {
         if flags & windows::Win32::Media::MediaFoundation::MF_SOURCE_READERF_ERROR.0 as u32 != 0 {
             return Err(PlaybackError::OpenFailed);
         }
+        if flags
+            & windows::Win32::Media::MediaFoundation::MF_SOURCE_READERF_CURRENTMEDIATYPECHANGED.0
+                as u32
+            != 0
+        {
+            return Err(PlaybackError::OpenFailed);
+        }
         if let Some(sample) = sample {
             return Ok(SampleRead::Data {
                 bytes: mf::sample_bytes(&sample)?,

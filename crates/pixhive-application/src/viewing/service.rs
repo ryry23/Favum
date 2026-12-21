@@ -26,6 +26,7 @@ pub enum ViewerCommand {
     AddBookmark(PathBuf),
     RemoveBookmark(PathBuf),
     MoveBookmark(usize, usize),
+    MoveLibrary(usize, usize),
     RemoveLibrary(PathBuf),
     CollapseTree,
     CollapseAllBranches,
@@ -208,6 +209,11 @@ impl ViewerService {
             self.save();
         }
     }
+    pub(super) fn move_library(&mut self, from: usize, to: usize) {
+        if self.model.shelf.move_root(from, to) {
+            self.save();
+        }
+    }
     pub(super) fn remove_library(&mut self, path: PathBuf) {
         if !self.model.shelf.remove_root(&path) {
             return;
@@ -230,11 +236,11 @@ impl ViewerService {
         self.save();
     }
     pub(super) fn open_nav(&mut self, path: PathBuf) {
-        self.model.tab.from_home = self.model.tab.content.is_home();
+        self.model.tab.pending_from_home = Some(self.model.tab.content.is_home());
         self.start(Destination::Root(path), None);
     }
     pub(super) fn open_bookmark(&mut self, path: PathBuf) {
-        self.model.tab.from_home = self.model.tab.content.is_home();
+        self.model.tab.pending_from_home = Some(self.model.tab.content.is_home());
         if let Some(origin) = self.model.shelf.root_origin(&path).map(Path::to_path_buf) {
             if origin == path {
                 self.start(Destination::Root(path), None);
@@ -273,6 +279,7 @@ impl ViewerService {
         self.model.tab.root = None;
         self.model.tab.nav = Default::default();
         self.model.tab.from_home = false;
+        self.model.tab.pending_from_home = None;
         self.model.tab.content = super::tab_content::TabContent::Home;
         self.model.tab.browser.selection = None;
         self.activate();
@@ -309,7 +316,7 @@ impl ViewerService {
                 self.save();
             }
         } else {
-            self.model.tab.from_home = false;
+            self.model.tab.pending_from_home = Some(false);
             self.start(Destination::Root(path), None);
         }
     }

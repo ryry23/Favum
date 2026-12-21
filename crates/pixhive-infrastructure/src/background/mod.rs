@@ -353,7 +353,8 @@ impl BackgroundPort for WorkerBackend {
                     None,
                 ))
             };
-            if token.load(Ordering::Relaxed) != generation.get() {
+            if stopped.load(Ordering::Relaxed) || token.load(Ordering::Relaxed) != generation.get()
+            {
                 return;
             }
             let _ = tx.send(BackgroundEvent::Frames {
@@ -450,6 +451,7 @@ impl Drop for WorkerBackend {
         self.stopped.store(true, Ordering::Relaxed);
         self.player.stop();
         self.images.close();
+        super::document::clear_caches();
         let handles = std::mem::take(&mut *self.handles.lock().unwrap());
         for handle in handles {
             let _ = handle.join();

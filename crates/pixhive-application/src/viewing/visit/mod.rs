@@ -61,6 +61,7 @@ impl ViewerService {
         let visit = match result {
             Ok(v) => v,
             Err(e) => {
+                self.model.tab.pending_from_home = None;
                 self.model.error = Some(e);
                 match self.model.tab.nav.step.take() {
                     Some(step @ (Step::Back | Step::Forward)) => {
@@ -79,6 +80,7 @@ impl ViewerService {
             contents,
         } = visit;
         if !contains(&root, &folder) {
+            self.model.tab.pending_from_home = None;
             self.model.tab.nav.step = None;
             return;
         }
@@ -87,8 +89,12 @@ impl ViewerService {
                 || path != &folder
                 || (self.model.tab.nav.step.is_none() && self.folder() == Some(&folder)))
         {
+            self.model.tab.pending_from_home = None;
             self.model.tab.nav.step = None;
             return;
+        }
+        if let Some(from_home) = self.model.tab.pending_from_home.take() {
+            self.model.tab.from_home = from_home;
         }
         let record = match &destination {
             Destination::Root(_) => true,

@@ -13,6 +13,7 @@ pub(super) struct TabState {
     pub browser: BrowserState,
     pub content: TabContent,
     pub from_home: bool,
+    pub pending_from_home: Option<bool>,
 }
 
 impl TabState {

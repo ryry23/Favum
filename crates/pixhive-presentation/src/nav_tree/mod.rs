@@ -322,11 +322,14 @@ impl Viewer {
             .cursor_col_resize()
             .on_mouse_down(
                 MouseButton::Left,
-                cx.listener(|v, _, _, cx| {
-                    v.sidebar.update(cx, |s, _| s.start_resizing());
-                }),
+                cx.listener(|v, _, _, cx| v.start_sidebar_resize(cx)),
             )
             .into_any_element();
         Some((panel, divider, split + 5.))
+    }
+    fn start_sidebar_resize(&mut self, cx: &mut Context<Self>) {
+        if !self.service.view_model().is_picking() {
+            self.sidebar.update(cx, |s, _| s.start_resizing());
+        }
     }
 }

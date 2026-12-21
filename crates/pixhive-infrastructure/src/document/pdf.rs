@@ -146,7 +146,6 @@ type CachedPdf = (PathBuf, (SystemTime, u64), Arc<Pdf>);
 
 static PDF_CACHE: LazyLock<Mutex<Option<CachedPdf>>> = LazyLock::new(|| Mutex::new(None));
 
-#[expect(dead_code, reason = "helper for clearing PDF cache when tabs close")]
 pub fn clear_cache() {
     *PDF_CACHE.lock().unwrap() = None;
 }
