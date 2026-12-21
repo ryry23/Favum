@@ -53,10 +53,20 @@ pub(super) struct EpubIndex {
     pub(super) frames: Vec<String>,
 }
 
+const MAX_INDEX_CACHE: usize = 64;
+
 pub(super) fn cache() -> &'static Mutex<HashMap<PathBuf, EpubIndex>> {
     static CACHE: std::sync::LazyLock<Mutex<HashMap<PathBuf, EpubIndex>>> =
         std::sync::LazyLock::new(|| Mutex::new(HashMap::new()));
     &CACHE
+}
+
+pub(super) fn insert_cached_index(path: PathBuf, stamp: (SystemTime, u64), frames: Vec<String>) {
+    let mut map = cache().lock().unwrap();
+    if map.len() >= MAX_INDEX_CACHE && !map.contains_key(&path) {
+        map.clear();
+    }
+    map.insert(path, EpubIndex { stamp, frames });
 }
 
 pub(super) fn is_document(path: &Path) -> bool {

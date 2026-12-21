@@ -62,9 +62,10 @@ pub(super) fn downscale_file(
             BufReader::new(File::open(path).map_err(|e| e.to_string())?),
             edge,
         )?,
-        image::ImageFormat::Bmp => {
-            downscale_bmp_read(File::open(path).map_err(|e| e.to_string())?, edge)?
-        }
+        image::ImageFormat::Bmp => downscale_bmp_read(
+            BufReader::new(File::open(path).map_err(|e| e.to_string())?),
+            edge,
+        )?,
         _ => None,
     };
     Ok(scaled.map(|image| orient(image, orientation)))

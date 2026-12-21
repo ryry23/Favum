@@ -132,6 +132,14 @@ fn decode_with_options(
             let edge = fit_long_side(img.width(), img.height(), frame_w, frame_h);
             return Ok(fit(img, edge));
         }
+        let len = std::fs::metadata(path)
+            .map_err(|e| ImagingError::Message(e.to_string()))?
+            .len();
+        if len > MAX_ALLOC {
+            return Err(ImagingError::Message(
+                "size of image file exceeds maximum allowed size".into(),
+            ));
+        }
         let bytes = std::fs::read(path).map_err(|e| ImagingError::Message(e.to_string()))?;
         return decode_bytes(&bytes, frame_w, frame_h);
     }

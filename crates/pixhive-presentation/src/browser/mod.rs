@@ -205,7 +205,24 @@ impl Viewer {
             }));
         let scrolling = self.browser.read(cx).scroll_active;
         let mut image_wanted = Vec::new();
+        let mut overscan = Vec::new();
         if let Some(c) = contents {
+            let start = range.start.saturating_sub(grid_layout.columns);
+            let end = (range.end + grid_layout.columns).min(count);
+            for i in start..end {
+                if range.contains(&i) {
+                    continue;
+                }
+                if let Some(image_idx) = c.image_index(i)
+                    && let Some(img) = c.images.get(image_idx)
+                {
+                    overscan.push(self.service.request(
+                        img.path.clone(),
+                        grid_layout.request_edge,
+                        grid_layout.request_edge,
+                    ));
+                }
+            }
             if count == 0 {
                 grid = grid.child(empty_list_message(c.error.clone()));
             }
@@ -226,7 +243,7 @@ impl Viewer {
             }
         }
         let (keep, missing) = self.image_cache.update(cx, |cache, _| {
-            cache.prepare(&image_wanted, &[], |image| {
+            cache.prepare(&image_wanted, &overscan, |image| {
                 let _ = window.drop_image(image);
             })
         });

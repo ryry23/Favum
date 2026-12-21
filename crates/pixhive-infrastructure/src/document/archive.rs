@@ -1,4 +1,4 @@
-use super::{DocumentError, EpubIndex, cache, header, is_image_name, stamp};
+use super::{DocumentError, cache, header, is_image_name, stamp};
 use crate::imaging;
 use pixhive_application::loading::DecodedImage;
 use pixhive_domain::image::ImageMetadata;
@@ -15,13 +15,7 @@ fn zip_frames(path: &Path) -> Result<Vec<String>, DocumentError> {
     if frames.is_empty() {
         return Err(DocumentError::NoImages);
     }
-    cache().lock().unwrap().insert(
-        path.to_path_buf(),
-        EpubIndex {
-            stamp,
-            frames: frames.clone(),
-        },
-    );
+    super::insert_cached_index(path.to_path_buf(), stamp, frames.clone());
     Ok(frames)
 }
 

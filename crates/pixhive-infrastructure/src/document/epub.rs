@@ -1,4 +1,4 @@
-use super::{DocumentError, EpubIndex, cache, header, is_image_name, stamp};
+use super::{DocumentError, cache, header, is_image_name, stamp};
 use crate::imaging;
 use pixhive_application::loading::DecodedImage;
 use pixhive_domain::image::ImageMetadata;
@@ -16,17 +16,7 @@ fn epub_frames(path: &Path) -> Result<Vec<String>, DocumentError> {
     if frames.is_empty() {
         return Err(DocumentError::NoImages);
     }
-    let mut map = cache().lock().unwrap();
-    if map.len() >= 64 && !map.contains_key(path) {
-        map.clear();
-    }
-    map.insert(
-        path.to_path_buf(),
-        EpubIndex {
-            stamp,
-            frames: frames.clone(),
-        },
-    );
+    super::insert_cached_index(path.to_path_buf(), stamp, frames.clone());
     Ok(frames)
 }
 

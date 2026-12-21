@@ -246,7 +246,7 @@ fn run(rx: mpsc::Receiver<Command>, snapshot: Arc<Mutex<MediaSnapshot>>, wake: W
                         playback.pause();
                         playback.set_error(error);
                     }
-                    publish(&snapshot, playback.snapshot(volume), &wake);
+                    publish_if_changed(&snapshot, playback.snapshot(volume), &wake);
                 }
             }
         }
@@ -256,6 +256,20 @@ fn run(rx: mpsc::Receiver<Command>, snapshot: Arc<Mutex<MediaSnapshot>>, wake: W
 fn publish(snapshot: &Mutex<MediaSnapshot>, next: MediaSnapshot, wake: &Wake) {
     *snapshot.lock().unwrap() = next;
     wake();
+}
+
+fn publish_if_changed(snapshot: &Mutex<MediaSnapshot>, next: MediaSnapshot, wake: &Wake) {
+    let mut guard = snapshot.lock().unwrap();
+    let changed = guard.playing != next.playing
+        || guard.ended != next.ended
+        || guard.frame_id != next.frame_id
+        || guard.error != next.error
+        || (guard.position - next.position).abs() >= 0.016;
+    if changed {
+        *guard = next;
+        drop(guard);
+        wake();
+    }
 }
 
 pub(super) fn video_frame_due(time: f64, position: f64) -> bool {

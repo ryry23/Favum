@@ -90,6 +90,7 @@ impl AudioOut {
         // SAFETY: client was initialized on this playback thread.
         unsafe {
             let _ = self.client.Stop();
+            let _ = self.client.Reset();
         }
     }
 
