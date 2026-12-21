@@ -10,6 +10,8 @@ use pixhive_domain::{
 };
 use std::path::PathBuf;
 
+const MAX_PENDING_COVERS: usize = 8;
+
 impl ViewerService {
     pub fn request_cover(&mut self, folder: PathBuf) {
         if self
@@ -17,7 +19,7 @@ impl ViewerService {
             .is_some_and(|contents| !contents.images.is_empty())
             || self.model.tab.browser.covers.contains_key(&folder)
             || self.model.tab.browser.pending.contains(&folder)
-            || self.model.tab.browser.pending.len() >= 4
+            || self.model.tab.browser.pending.len() >= MAX_PENDING_COVERS
             || !self.model.tree.pending.is_empty()
         {
             return;

@@ -20,7 +20,7 @@ fn decoder_count() -> usize {
     thread::available_parallelism()
         .map(|count| count.get())
         .unwrap_or(2)
-        .clamp(2, 8)
+        .clamp(2, 4)
 }
 struct Queue {
     display: VecDeque<ImageRequest>,
@@ -111,8 +111,53 @@ fn preview_worker(
     sender
 }
 
+const COVER_WORKERS: usize = 2;
+
+struct CoverJob {
+    epoch: pixhive_application::ids::Epoch,
+    root: PathBuf,
+    path: PathBuf,
+}
+
+fn cover_pool(tx: mpsc::Sender<BackgroundEvent>, wake: Wake) -> mpsc::Sender<CoverJob> {
+    let (job_tx, job_rx) = mpsc::channel::<CoverJob>();
+    let rx = Arc::new(Mutex::new(job_rx));
+    for _ in 0..COVER_WORKERS {
+        let rx = rx.clone();
+        let tx = tx.clone();
+        let wake = wake.clone();
+        thread::spawn(move || {
+            loop {
+                let Ok(job) = rx.lock().unwrap().recv() else {
+                    return;
+                };
+                let image = match super::filesystem::first_image_or_child(&job.root, &job.path) {
+                    super::filesystem::CoverScan::Image(image) => Some(image),
+                    super::filesystem::CoverScan::Child(child) => {
+                        super::filesystem::first_direct_image(&job.root, &child)
+                    }
+                    super::filesystem::CoverScan::None => None,
+                };
+                if tx
+                    .send(BackgroundEvent::Cover {
+                        epoch: job.epoch,
+                        path: job.path,
+                        image,
+                    })
+                    .is_err()
+                {
+                    return;
+                }
+                wake();
+            }
+        });
+    }
+    job_tx
+}
+
 pub struct WorkerBackend {
     preview: async_channel::Sender<Option<TabPreviewRequest>>,
+    cover_tx: mpsc::Sender<CoverJob>,
     scope: Arc<Mutex<PathBuf>>,
     queue: Arc<(Mutex<Queue>, Condvar)>,
     generation: Arc<AtomicU64>,
@@ -220,6 +265,7 @@ impl WorkerBackend {
         }
         Self {
             preview: preview_worker(tx.clone(), wake.clone(), order),
+            cover_tx: cover_pool(tx.clone(), wake.clone()),
             scope: Default::default(),
             queue,
             generation,
@@ -281,16 +327,7 @@ impl BackgroundPort for WorkerBackend {
     }
     fn scan_cover(&mut self, epoch: pixhive_application::ids::Epoch, path: PathBuf) {
         let root = self.scope.lock().unwrap().clone();
-        self.spawn(move || {
-            let image = match super::filesystem::first_image_or_child(&root, &path) {
-                super::filesystem::CoverScan::Image(image) => Some(image),
-                super::filesystem::CoverScan::Child(child) => {
-                    super::filesystem::first_direct_image(&root, &child)
-                }
-                super::filesystem::CoverScan::None => None,
-            };
-            BackgroundEvent::Cover { epoch, path, image }
-        });
+        let _ = self.cover_tx.send(CoverJob { epoch, root, path });
     }
     fn scan_tree(&mut self, epoch: pixhive_application::ids::Epoch, path: PathBuf) {
         let root = self.scope.lock().unwrap().clone();

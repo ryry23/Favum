@@ -1,4 +1,9 @@
 use image::{DynamicImage, ImageFormat, metadata::Orientation};
+use std::{
+    fs::File,
+    io::{Read, Seek, SeekFrom},
+    path::Path,
+};
 
 fn read_u16(bytes: &[u8], offset: usize, le: bool) -> Option<u16> {
     let slice: [u8; 2] = bytes.get(offset..offset + 2)?.try_into().ok()?;
@@ -47,9 +52,53 @@ fn find_exif_tiff(jpeg: &[u8]) -> Option<&[u8]> {
     None
 }
 
-/// Extracts `(thumbnail_jpeg_bytes, ifd0_orientation)` from a JPEG's EXIF IFD1.
-fn extract_exif_thumb(jpeg: &[u8]) -> Option<(&[u8], Orientation)> {
-    let tiff = find_exif_tiff(jpeg)?;
+/// Finds the first APP1 `Exif\0\0` payload inside a JPEG file without reading the whole file.
+fn read_exif_tiff_file(path: &Path) -> Option<Vec<u8>> {
+    let mut file = File::open(path).ok()?;
+    let mut soi = [0u8; 2];
+    file.read_exact(&mut soi).ok()?;
+    if soi != [0xFF, 0xD8] {
+        return None;
+    }
+    let mut header = [0u8; 4];
+    loop {
+        if file.read_exact(&mut header).is_err() {
+            return None;
+        }
+        if header[0] != 0xFF {
+            return None;
+        }
+        let marker = header[1];
+        if marker == 0xDA || marker == 0xD9 {
+            return None;
+        }
+        let len = usize::from(u16::from_be_bytes([header[2], header[3]]));
+        if len < 2 {
+            return None;
+        }
+        let payload_len = len - 2;
+        if marker == 0xE1 && payload_len >= 6 {
+            let mut prefix = [0u8; 6];
+            file.read_exact(&mut prefix).ok()?;
+            if &prefix == b"Exif\0\0" {
+                let mut tiff = vec![0u8; payload_len - 6];
+                file.read_exact(&mut tiff).ok()?;
+                return Some(tiff);
+            }
+            let skip = (payload_len - 6) as i64;
+            if file.seek(SeekFrom::Current(skip)).is_err() {
+                return None;
+            }
+            continue;
+        }
+        if file.seek(SeekFrom::Current(payload_len as i64)).is_err() {
+            return None;
+        }
+    }
+}
+
+/// Extracts `(thumbnail_jpeg_bytes, ifd0_orientation)` from an EXIF TIFF payload.
+fn extract_exif_thumb_tiff(tiff: &[u8]) -> Option<(&[u8], Orientation)> {
     let le = match tiff.get(0..2)? {
         b"II" => true,
         b"MM" => false,
@@ -94,12 +143,11 @@ fn extract_exif_thumb(jpeg: &[u8]) -> Option<(&[u8], Orientation)> {
     Some((thumb, orientation))
 }
 
-/// Decodes an embedded EXIF thumbnail when it is large enough for `edge`.
-pub(super) fn decode_exif_thumbnail(jpeg: &[u8], edge: u32) -> Option<DynamicImage> {
-    if edge > 320 {
-        return None;
-    }
-    let (thumb, orientation) = extract_exif_thumb(jpeg)?;
+fn decode_exif_thumb_bytes(
+    thumb: &[u8],
+    orientation: Orientation,
+    edge: u32,
+) -> Option<DynamicImage> {
     let mut img = image::load_from_memory_with_format(thumb, ImageFormat::Jpeg).ok()?;
     let long = img.width().max(img.height());
     if long < edge / 2 {
@@ -107,4 +155,24 @@ pub(super) fn decode_exif_thumbnail(jpeg: &[u8], edge: u32) -> Option<DynamicIma
     }
     img.apply_orientation(orientation);
     Some(img)
+}
+
+/// Decodes an embedded EXIF thumbnail when it is large enough for `edge`.
+pub(super) fn decode_exif_thumbnail(jpeg: &[u8], edge: u32) -> Option<DynamicImage> {
+    if edge > 320 {
+        return None;
+    }
+    let tiff = find_exif_tiff(jpeg)?;
+    let (thumb, orientation) = extract_exif_thumb_tiff(tiff)?;
+    decode_exif_thumb_bytes(thumb, orientation, edge)
+}
+
+/// Reads only the JPEG APP1 EXIF segment and decodes its embedded thumbnail if large enough.
+pub(super) fn decode_exif_thumbnail_file(path: &Path, edge: u32) -> Option<DynamicImage> {
+    if edge > 320 {
+        return None;
+    }
+    let tiff = read_exif_tiff_file(path)?;
+    let (thumb, orientation) = extract_exif_thumb_tiff(&tiff)?;
+    decode_exif_thumb_bytes(thumb, orientation, edge)
 }

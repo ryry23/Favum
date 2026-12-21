@@ -473,7 +473,7 @@ mod tests {
     }
 
     #[test]
-    fn cover_scan_runs_up_to_four_in_flight_without_duplicates() {
+    fn cover_scan_runs_up_to_eight_in_flight_without_duplicates() {
         let (mut s, io, _) = setup();
         s.execute(ViewerCommand::OpenRoot("r".into()));
         s.poll();
@@ -482,14 +482,13 @@ mod tests {
         let scans = io.borrow().scans.len();
         s.request_cover("r/a".into());
         s.request_cover("r/a".into());
-        s.request_cover("r/b".into());
-        s.request_cover("r/c".into());
-        s.request_cover("r/d".into());
-        s.request_cover("r/e".into());
+        for i in 0..8 {
+            s.request_cover(format!("r/f{i}").into());
+        }
         assert_eq!(io.borrow().scans.len(), scans);
-        assert_eq!(io.borrow().cover_scans.len(), 4);
+        assert_eq!(io.borrow().cover_scans.len(), 8);
         assert_eq!(io.borrow().cover_scans[0].1, PathBuf::from("r/a"));
-        assert_eq!(io.borrow().cover_scans[1].1, PathBuf::from("r/b"));
+        assert_eq!(io.borrow().cover_scans[1].1, PathBuf::from("r/f0"));
         let epoch = Epoch::new(io.borrow().cover_scans[0].0);
         io.borrow_mut().events.push(BackgroundEvent::Cover {
             epoch,
@@ -503,19 +502,19 @@ mod tests {
             Some(PathBuf::from("r/a/2.png"))
         );
         s.request_cover("r/a".into());
-        s.request_cover("r/e".into());
-        assert_eq!(io.borrow().cover_scans.len(), 5);
-        assert_eq!(io.borrow().cover_scans[4].1, PathBuf::from("r/e"));
+        s.request_cover("r/f7".into());
+        assert_eq!(io.borrow().cover_scans.len(), 9);
+        assert_eq!(io.borrow().cover_scans[8].1, PathBuf::from("r/f7"));
         let epoch = Epoch::new(io.borrow().cover_scans[1].0);
         io.borrow_mut().events.push(BackgroundEvent::Cover {
             epoch,
-            path: "r/b".into(),
+            path: "r/f0".into(),
             image: None,
         });
         s.poll();
-        assert_eq!(s.cover_image(&PathBuf::from("r/b")), None);
+        assert_eq!(s.cover_image(&PathBuf::from("r/f0")), None);
         let covers = io.borrow().cover_scans.len();
-        s.request_cover("r/b".into());
+        s.request_cover("r/f0".into());
         assert_eq!(io.borrow().cover_scans.len(), covers);
     }
 

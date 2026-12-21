@@ -3,6 +3,8 @@
 use super::*;
 use pixhive_application::{browsing::FolderContents, loading::ImageRequest};
 
+const SCROLL_SETTLE_MS: u64 = 50;
+
 pub(super) struct Browser {
     columns: usize,
     reveal: bool,
@@ -12,6 +14,8 @@ pub(super) struct Browser {
     list_width: f32,
     thumbnail_wheel: f32,
     generation: Option<u64>,
+    scroll_active: bool,
+    scroll_token: u64,
 }
 impl Browser {
     pub(super) fn columns(&self) -> usize {
@@ -59,6 +63,8 @@ impl Default for Browser {
             list_width: 0.,
             thumbnail_wheel: 0.,
             generation: None,
+            scroll_active: false,
+            scroll_token: 0,
         }
     }
 }
@@ -91,6 +97,31 @@ struct GridLayout {
 }
 
 impl Viewer {
+    fn mark_scroll_active(&mut self, cx: &mut Context<Self>) {
+        let token = self.browser.update(cx, |b, _| {
+            b.scroll_active = true;
+            b.scroll_token = b.scroll_token.wrapping_add(1);
+            b.scroll_token
+        });
+        let browser = self.browser.clone();
+        cx.spawn(async move |view, cx| {
+            cx.background_executor()
+                .timer(std::time::Duration::from_millis(SCROLL_SETTLE_MS))
+                .await;
+            let settled = browser.update(cx, |b, _| {
+                if b.scroll_token == token && b.scroll_active {
+                    b.scroll_active = false;
+                    true
+                } else {
+                    false
+                }
+            });
+            if settled {
+                let _ = view.update(cx, |_, cx| cx.notify());
+            }
+        })
+        .detach();
+    }
     #[expect(
         clippy::too_many_lines,
         reason = "サムネイル一覧のレイアウト計算と GPUI 組み立て・スクロール同期を一か所にまとめている"
@@ -113,6 +144,8 @@ impl Viewer {
                 b.generation = Some(generation);
                 (b.offset, b.reveal) = (restore_offset, restore_reveal);
                 b.reveal_tree = true;
+                b.scroll_active = false;
+                b.scroll_token = b.scroll_token.wrapping_add(1);
             }
         });
         let mut split = 0.;
@@ -204,10 +237,11 @@ impl Viewer {
                 }
                 let delta = f32::from(e.delta.pixel_delta(px(44.)).y);
                 v.browser.update(cx, |b, _| b.offset -= delta);
+                v.mark_scroll_active(cx);
                 cx.notify();
             }));
+        let scrolling = self.browser.read(cx).scroll_active;
         let mut image_wanted = Vec::new();
-        let mut cover_wanted = Vec::new();
         if let Some(c) = contents {
             if count == 0 {
                 grid = grid.child(self.empty_list_message(c.error.clone()));
@@ -218,8 +252,8 @@ impl Viewer {
                     i,
                     selected == Some(i),
                     &grid_layout,
+                    scrolling,
                     &mut image_wanted,
-                    &mut cover_wanted,
                     cx,
                 ) {
                     grid = grid.child(tile);
@@ -227,11 +261,13 @@ impl Viewer {
             }
         }
         let (keep, missing) = self.image_cache.update(cx, |cache, _| {
-            cache.prepare(&image_wanted, &cover_wanted, |image| {
+            cache.prepare(&image_wanted, &[], |image| {
                 let _ = window.drop_image(image);
             })
         });
-        self.service.request_images(&keep, &image_wanted, missing);
+        if !scrolling {
+            self.service.request_images(&keep, &image_wanted, missing);
+        }
         if let Some(e) = self.service.view_model().error()
             && self.service.view_model().tab_count() > 0
         {
@@ -291,7 +327,7 @@ impl Viewer {
     }
     #[expect(
         clippy::too_many_arguments,
-        reason = "Passing grid layout and wanted request collectors keeps browse flat"
+        reason = "Passing grid layout, scroll state, and wanted request collector keeps browse flat"
     )]
     #[expect(
         clippy::too_many_lines,
@@ -303,8 +339,8 @@ impl Viewer {
         i: usize,
         is_selected: bool,
         grid: &GridLayout,
+        scrolling: bool,
         image_wanted: &mut Vec<ImageRequest>,
-        cover_wanted: &mut Vec<ImageRequest>,
         cx: &mut Context<Self>,
     ) -> Option<AnyElement> {
         let mut tile = div()
@@ -357,7 +393,7 @@ impl Viewer {
                     grid.request_edge,
                 ))
             });
-            if cover.is_none() {
+            if !scrolling && cover.is_none() {
                 self.service.request_cover(folder);
             }
             let mut preview = div().relative().flex_1().w_full();
@@ -399,7 +435,7 @@ impl Viewer {
             if let Some(request) =
                 cover.filter(|request| !self.image_cache.read(cx).failed(request))
             {
-                cover_wanted.push(request);
+                image_wanted.push(request);
             }
             return Some(body.into_any_element());
         }

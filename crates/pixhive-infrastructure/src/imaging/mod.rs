@@ -114,6 +114,12 @@ fn decode_with_options(
         return decode_bytes(&bytes, frame_w, frame_h);
     }
     if extension_is(path, &["jpg", "jpeg", "jpe", "jfif"]) {
+        if frame_w == frame_h
+            && frame_w <= 320
+            && let Some(img) = exif_thumb::decode_exif_thumbnail_file(path, frame_w)
+        {
+            return Ok(fit(img, frame_w));
+        }
         let bytes = std::fs::read(path).map_err(|e| ImagingError::Message(e.to_string()))?;
         return decode_bytes(&bytes, frame_w, frame_h);
     }
