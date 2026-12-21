@@ -1,12 +1,11 @@
-use crate::{Viewer, icons, theme};
+use crate::{Viewer, icons, theme, ui};
 use gpui::{
-    Context, Div, InteractiveElement, MouseButton, MouseDownEvent, ParentElement, Styled, div, px,
-    rgb,
+    App, Context, Div, InteractiveElement, MouseButton, ParentElement, Styled, Window, div, px, rgb,
 };
 use pixhive_application::viewing::{ViewerCommand, ViewerService};
 use std::path::{Component, Path, PathBuf};
 
-pub(super) const HEIGHT: f32 = 28.;
+pub(super) const HEIGHT: f32 = theme::BAR_HEIGHT;
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub(super) struct Segment {
@@ -113,51 +112,46 @@ pub(super) fn breadcrumb_segments(service: &ViewerService) -> Option<Vec<Segment
     }
 }
 
+pub(super) struct BreadcrumbProps<'a> {
+    pub(super) segments: &'a [Segment],
+    pub(super) width: f32,
+    pub(super) bookmarked: bool,
+    pub(super) disabled: bool,
+}
+
 fn bookmark_toggle(
     target_path: PathBuf,
     bookmarked: bool,
     disabled: bool,
-    cx: &mut Context<Viewer>,
+    on_toggle: impl Fn(PathBuf, &mut Window, &mut App) + 'static,
 ) -> gpui::Stateful<Div> {
-    let mut toggle = div()
-        .id("breadcrumb-bookmark-toggle")
+    let mut toggle = ui::small_icon_button("breadcrumb-bookmark-toggle", 22., theme::ICON_BUTTON_H)
         .flex_none()
-        .w(px(22.))
-        .h(px(20.))
         .mr(px(2.))
-        .rounded(px(theme::RADIUS_SM))
-        .flex()
-        .items_center()
-        .justify_center()
         .child(icons::bookmark_icon(bookmarked, bookmarked));
     if !disabled {
         toggle = toggle
             .cursor_pointer()
             .hover(|s| s.bg(rgb(theme::BG_ACTIVE)))
-            .on_mouse_down(
-                MouseButton::Left,
-                cx.listener(move |v, _: &MouseDownEvent, window, cx| {
-                    if v.menu.is_some()
-                        || v.service.view_model().is_picking()
-                        || window.is_fullscreen()
-                    {
-                        return;
-                    }
-                    cx.stop_propagation();
-                    v.command(ViewerCommand::ToggleBookmark(target_path.clone()), cx);
-                }),
-            );
+            .on_mouse_down(MouseButton::Left, move |_, window, cx| {
+                on_toggle(target_path.clone(), window, cx);
+            });
     }
     toggle
 }
 
-pub(super) fn render_breadcrumb(
-    segments: &[Segment],
-    width: f32,
-    bookmarked: bool,
-    disabled: bool,
-    cx: &mut Context<Viewer>,
+pub(super) fn render_breadcrumb_view(
+    props: BreadcrumbProps<'_>,
+    on_toggle: impl Fn(PathBuf, &mut Window, &mut App) + 'static,
+    on_open: impl Fn(PathBuf, &mut Window, &mut App) + Clone + 'static,
+    on_background: impl Fn(PathBuf, &mut Window, &mut App) + Clone + 'static,
 ) -> Div {
+    let BreadcrumbProps {
+        segments,
+        width,
+        bookmarked,
+        disabled,
+    } = props;
     const TOGGLE_WIDTH: f32 = 24.;
     let (truncated, shown) = visible_segments(segments, (width - TOGGLE_WIDTH).max(0.));
     let current_path = segments.last().map(|s| s.path.clone());
@@ -175,7 +169,12 @@ pub(super) fn render_breadcrumb(
         .overflow_hidden();
 
     if let Some(target_path) = current_path {
-        row = row.child(bookmark_toggle(target_path, bookmarked, disabled, cx));
+        row = row.child(bookmark_toggle(
+            target_path,
+            bookmarked,
+            disabled,
+            on_toggle,
+        ));
     }
 
     if truncated {
@@ -218,44 +217,66 @@ pub(super) fn render_breadcrumb(
                 .text_color(rgb(theme::TEXT_SECONDARY))
                 .whitespace_nowrap();
             if !disabled {
+                let on_open = on_open.clone();
+                let on_background = on_background.clone();
                 item = item
                     .cursor_pointer()
                     .hover(|s| {
                         s.bg(rgb(theme::BG_ACTIVE))
                             .text_color(rgb(theme::TEXT_PRIMARY))
                     })
-                    .on_mouse_down(
-                        MouseButton::Left,
-                        cx.listener(move |v, _: &MouseDownEvent, window, cx| {
-                            if v.menu.is_some()
-                                || v.service.view_model().is_picking()
-                                || window.is_fullscreen()
-                            {
-                                return;
-                            }
-                            cx.stop_propagation();
-                            v.browser.update(cx, |b, _| b.set_reveal_tree(true));
-                            v.command(ViewerCommand::OpenFolder(target_left.clone()), cx);
-                        }),
-                    )
-                    .on_mouse_down(
-                        MouseButton::Middle,
-                        cx.listener(move |v, _: &MouseDownEvent, window, cx| {
-                            if v.menu.is_some()
-                                || v.service.view_model().is_picking()
-                                || window.is_fullscreen()
-                            {
-                                return;
-                            }
-                            cx.stop_propagation();
-                            v.command(ViewerCommand::BackgroundFolder(target_mid.clone()), cx);
-                        }),
-                    );
+                    .on_mouse_down(MouseButton::Left, move |_, window, cx| {
+                        on_open(target_left.clone(), window, cx);
+                    })
+                    .on_mouse_down(MouseButton::Middle, move |_, window, cx| {
+                        on_background(target_mid.clone(), window, cx);
+                    });
             }
             row = row.child(item.child(seg.label.clone()));
         }
     }
     row
+}
+
+pub(super) fn render_breadcrumb(props: BreadcrumbProps<'_>, cx: &mut Context<Viewer>) -> Div {
+    let view = cx.entity().downgrade();
+    let toggle_view = view.clone();
+    let open_view = view.clone();
+    let bg_view = view;
+    let can_act = |v: &Viewer, window: &Window| {
+        v.menu.is_none() && !v.service.view_model().is_picking() && !window.is_fullscreen()
+    };
+    render_breadcrumb_view(
+        props,
+        move |target, window, cx| {
+            let _ = toggle_view.update(cx, |v, cx| {
+                if !can_act(v, window) {
+                    return;
+                }
+                cx.stop_propagation();
+                v.command(ViewerCommand::ToggleBookmark(target), cx);
+            });
+        },
+        move |target, window, cx| {
+            let _ = open_view.update(cx, |v, cx| {
+                if !can_act(v, window) {
+                    return;
+                }
+                cx.stop_propagation();
+                v.browser.update(cx, |b, _| b.set_reveal_tree(true));
+                v.command(ViewerCommand::OpenFolder(target), cx);
+            });
+        },
+        move |target, window, cx| {
+            let _ = bg_view.update(cx, |v, cx| {
+                if !can_act(v, window) {
+                    return;
+                }
+                cx.stop_propagation();
+                v.command(ViewerCommand::BackgroundFolder(target), cx);
+            });
+        },
+    )
 }
 
 #[cfg(test)]

@@ -1,6 +1,6 @@
 # UIの変更耐性向上計画（段階1・2）
 
-状態：検討中（2026-12-21）。新規依存・別クレート化・汎用フレームワーク化は行わず、現行の `pixhive-presentation` と簡易デザインシステム（`theme.rs` / `ui.rs` / `folder_card.rs`）を活かしたまま、段階的に結合を減らす。
+状態：実装済み・GUI目視確認待ち（段階1・段階2完了・2026-12-21）。新規依存・別クレート化・汎用フレームワーク化は行わず、現行の `pixhive-presentation` と簡易デザインシステム（`theme.rs` / `ui.rs` / `folder_card.rs`）を活かしたまま、段階的に結合を減らす。
 
 [実装状況と計画](README.md) · [軽量デザインシステム案](DESIGN_SYSTEM.md) · [全体デザイン見直し案](DESIGN_REFRESH.md) · [アーキテクチャ](../ARCHITECTURE.md)
 

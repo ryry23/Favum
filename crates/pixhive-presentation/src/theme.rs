@@ -53,3 +53,13 @@ pub(super) const RADIUS_SM: f32 = 8.;
 pub(super) const RADIUS_THUMB: f32 = 10.;
 pub(super) const RADIUS_CARD: f32 = 14.;
 pub(super) const RADIUS_UI: f32 = 16.;
+
+pub(super) const BAR_HEIGHT: f32 = 28.;
+pub(super) const ROW_HEIGHT: f32 = 28.;
+pub(super) const NAV_PILL_INSET_X: f32 = 8.;
+pub(super) const ICON_BUTTON_W: f32 = 24.;
+pub(super) const ICON_BUTTON_H: f32 = 20.;
+pub(super) const TOGGLE_W: f32 = 23.;
+
+pub(super) const TEXT_SIZE_SM: f32 = 12.;
+pub(super) const TEXT_SIZE_NAV: f32 = 13.;

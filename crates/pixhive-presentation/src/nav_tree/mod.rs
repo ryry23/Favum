@@ -21,47 +21,24 @@ impl Viewer {
     ) -> AnyElement {
         let vm = self.service.view_model();
         let pending = vm.tree_pending(path);
-        if pending {
-            return div()
-                .w(px(23.))
-                .flex()
-                .justify_center()
-                .child("…")
-                .into_any_element();
-        }
         let known_empty = vm.tree_known(path) && vm.tree_folders(&path.to_path_buf()).is_empty();
-        if known_empty {
-            return div().w(px(23.)).into_any_element();
-        }
         let open = vm.is_expanded(origin, path);
         let toggle = path.to_path_buf();
-        div()
-            .id((
-                "toggle",
-                nav_item::nav_id(
-                    if sticky { "sticky-toggle" } else { "toggle" },
-                    origin,
-                    path,
-                ),
-            ))
-            .w(px(23.))
-            .h_full()
-            .flex()
-            .items_center()
-            .justify_center()
-            .rounded(px(theme::RADIUS_SM))
-            .text_color(rgb(theme::TEXT_SUBTLE))
-            .hover(|s| {
-                s.bg(rgb(theme::BG_ICON_HOVER))
-                    .text_color(rgb(theme::TEXT_PRIMARY))
-            })
-            .cursor_pointer()
-            .child(if open { "▾" } else { "▸" })
-            .on_click(cx.listener(move |v, _, _, cx| {
+        let toggle_view = cx.entity().downgrade();
+        let id = (
+            "toggle",
+            nav_item::nav_id(
+                if sticky { "sticky-toggle" } else { "toggle" },
+                origin,
+                path,
+            ),
+        );
+        ui::nav_toggle_button(id, pending, known_empty, open, move |_, cx| {
+            let _ = toggle_view.update(cx, |v, cx| {
                 cx.stop_propagation();
                 v.command(tree_toggle_command(toggle.clone()), cx);
-            }))
-            .into_any_element()
+            });
+        })
     }
     fn on_tree_folder_click(&mut self, origin: &Path, path: &Path, cx: &mut Context<Self>) {
         if self.service.view_model().is_picking() {
@@ -104,49 +81,37 @@ impl Viewer {
         } else {
             "tree-row"
         };
-        let mut row = div()
-            .id(("tree-row", nav_item::nav_id(row_kind, &origin, &path)))
-            .flex()
-            .relative()
-            .flex_1()
-            .h_full()
-            .pl(px(depth as f32 * 14.))
-            .pr_2()
-            .rounded(px(theme::RADIUS_CARD))
-            .bg(rgb(nav_item::nav_bg(active)))
-            .hover(|s| {
-                if active {
-                    s
-                } else {
-                    s.bg(rgb(theme::BG_ACTIVE))
-                }
-            })
-            .text_size(px(13.))
-            .text_color(rgb(if active {
-                theme::TEXT_PRIMARY
-            } else {
-                theme::TEXT_NAV_CHILD
-            }))
-            .when(active, |d| d.font_weight(FontWeight::SEMIBOLD))
-            .on_mouse_down(
-                MouseButton::Right,
-                cx.listener({
-                    let folder = path.clone();
-                    move |v, event: &MouseDownEvent, _, cx| {
-                        cx.stop_propagation();
-                        if !v.service.view_model().is_picking() {
-                            v.menu = Some(menus::Popup {
-                                main_menu: false,
-                                position: event.position,
-                                target: Some(menus::MenuTarget::TreeFolder(folder.clone())),
-                            });
-                            v.submenu_open = false;
-                            cx.notify();
-                        }
+        let mut row = ui::nav_pill(
+            ("tree-row", nav_item::nav_id(row_kind, &origin, &path)),
+            active,
+        )
+        .pl(px(depth as f32 * 14.))
+        .pr_2()
+        .text_color(rgb(if active {
+            theme::TEXT_PRIMARY
+        } else {
+            theme::TEXT_NAV_CHILD
+        }))
+        .when(active, |d| d.font_weight(FontWeight::SEMIBOLD))
+        .on_mouse_down(
+            MouseButton::Right,
+            cx.listener({
+                let folder = path.clone();
+                move |v, event: &MouseDownEvent, _, cx| {
+                    cx.stop_propagation();
+                    if !v.service.view_model().is_picking() {
+                        v.menu = Some(menus::Popup {
+                            main_menu: false,
+                            position: event.position,
+                            target: Some(menus::MenuTarget::TreeFolder(folder.clone())),
+                        });
+                        v.submenu_open = false;
+                        cx.notify();
                     }
-                }),
-            )
-            .items_center();
+                }
+            }),
+        )
+        .items_center();
         row = row.child(self.tree_row_toggle(&origin, &path, sticky, cx));
         let folder_kind = if sticky { "sticky-folder" } else { "folder" };
         let toggle_origin = origin.clone();
@@ -176,15 +141,7 @@ impl Viewer {
                     v.on_tree_folder_click(&toggle_origin, &select, cx);
                 })),
         );
-        div()
-            .relative()
-            .flex_none()
-            .h(px(NAV_ROW))
-            .w_full()
-            .px(px(8.))
-            .bg(rgb(theme::BG_NAV_OPENED))
-            .flex()
-            .items_center()
+        ui::nav_pill_frame(NAV_ROW)
             .child(
                 div()
                     .absolute()

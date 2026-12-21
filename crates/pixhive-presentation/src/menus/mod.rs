@@ -73,10 +73,20 @@ fn target_menu(
     let menu = panel(x, y);
     match target {
         MenuTarget::Tab { index, path, file } => tab_menu(menu, index, path, file, cx),
-        MenuTarget::Library(folder) => library_menu(service, menu, folder, cx),
+        MenuTarget::Library(folder) => {
+            let is_open = service.view_model().tree_open() == Some(&folder);
+            let bookmarked = service.view_model().is_bookmarked(&folder);
+            library_menu(menu, folder, is_open, bookmarked, cx)
+        }
         MenuTarget::Bookmark(folder) => bookmark_menu(menu, folder, cx),
-        MenuTarget::TreeFolder(folder) => tree_folder_menu(service, menu, folder, cx),
-        MenuTarget::ListFolder { index, path } => list_folder_menu(service, menu, index, path, cx),
+        MenuTarget::TreeFolder(folder) => {
+            let bookmarked = service.view_model().is_bookmarked(&folder);
+            tree_folder_menu(menu, folder, bookmarked, cx)
+        }
+        MenuTarget::ListFolder { index, path } => {
+            let bookmarked = service.view_model().is_bookmarked(&path);
+            list_folder_menu(menu, index, path, bookmarked, cx)
+        }
         MenuTarget::ListFile { index, path } => list_file_menu(menu, index, path, cx),
     }
 }
@@ -108,9 +118,10 @@ fn tab_menu(
 }
 
 fn library_menu(
-    service: &ViewerService,
     mut menu: Div,
     folder: PathBuf,
+    is_open: bool,
+    bookmarked: bool,
     cx: &mut Context<Viewer>,
 ) -> Div {
     let (open_bg, reveal, bookmark, remove) = (
@@ -119,8 +130,8 @@ fn library_menu(
         folder.clone(),
         folder.clone(),
     );
-    let label = bookmark_toggle_label(service, &bookmark);
-    if service.view_model().tree_open() == Some(&folder) {
+    let label = bookmark_toggle_label(bookmarked);
+    if is_open {
         menu = menu.child(
             item("collapse", "折りたたむ")
                 .on_click(cx.listener(|v, _, _, cx| v.command(ViewerCommand::CollapseTree, cx))),
@@ -166,14 +177,9 @@ fn bookmark_menu(menu: Div, folder: PathBuf, cx: &mut Context<Viewer>) -> Div {
     ))
 }
 
-fn tree_folder_menu(
-    service: &ViewerService,
-    menu: Div,
-    folder: PathBuf,
-    cx: &mut Context<Viewer>,
-) -> Div {
+fn tree_folder_menu(menu: Div, folder: PathBuf, bookmarked: bool, cx: &mut Context<Viewer>) -> Div {
     let (open_bg, path) = (folder.clone(), folder.clone());
-    let label = bookmark_toggle_label(service, &path);
+    let label = bookmark_toggle_label(bookmarked);
     menu.child(
         item("tree-new-tab", "新しいタブで開く").on_click(cx.listener(move |v, _, _, cx| {
             v.command(ViewerCommand::BackgroundFolder(open_bg.clone()), cx)
@@ -190,14 +196,14 @@ fn tree_folder_menu(
 }
 
 fn list_folder_menu(
-    service: &ViewerService,
     menu: Div,
     index: usize,
     path: PathBuf,
+    bookmarked: bool,
     cx: &mut Context<Viewer>,
 ) -> Div {
     let (reveal, bookmark) = (path.clone(), path);
-    let label = bookmark_toggle_label(service, &bookmark);
+    let label = bookmark_toggle_label(bookmarked);
     menu.child(
         item("list-open", "開く").on_click(
             cx.listener(move |v, _, _, cx| v.command(ViewerCommand::OpenItem(index), cx)),
@@ -232,8 +238,8 @@ fn list_file_menu(menu: Div, index: usize, path: PathBuf, cx: &mut Context<Viewe
     ))
 }
 
-fn bookmark_toggle_label(service: &ViewerService, path: &std::path::Path) -> &'static str {
-    if service.view_model().is_bookmarked(path) {
+fn bookmark_toggle_label(bookmarked: bool) -> &'static str {
+    if bookmarked {
         "ブックマークから外す"
     } else {
         "ブックマークに追加"
@@ -320,26 +326,34 @@ fn main_menu(
         menu.child(separator())
             .child(item("quit", "終了").on_click(|_, window, _| window.remove_window())),
     );
-    if is_main
-        && submenu_open
-        && let Some(sub) = recent_submenu(service, x, y, w, cx)
-    {
-        overlay = overlay.child(sub);
+    if is_main && submenu_open {
+        let recent: Vec<_> = service.view_model().recent().cloned().collect();
+        if let Some(sub) = recent_submenu(recent, x, y, w, cx) {
+            overlay = overlay.child(sub);
+        }
     }
     if viewing && submenu_open {
-        overlay = overlay.child(display_mode_submenu(service, x, y, w, cx));
+        overlay = overlay.child(display_mode_submenu(
+            DisplayModeMenuProps {
+                current: service.view_model().display_mode(),
+                spread_cover: service.view_model().spread_cover(),
+                x,
+                y,
+                w,
+            },
+            cx,
+        ));
     }
     overlay
 }
 
 fn recent_submenu(
-    service: &ViewerService,
+    recent: Vec<PathBuf>,
     x: f32,
     y: f32,
     w: f32,
     cx: &mut Context<Viewer>,
 ) -> Option<Div> {
-    let recent: Vec<_> = service.view_model().recent().cloned().collect();
     if recent.is_empty() {
         return None;
     }
@@ -360,13 +374,22 @@ fn recent_submenu(
     Some(sub)
 }
 
-fn display_mode_submenu(
-    service: &ViewerService,
+struct DisplayModeMenuProps {
+    current: DisplayMode,
+    spread_cover: bool,
     x: f32,
     y: f32,
     w: f32,
-    cx: &mut Context<Viewer>,
-) -> Div {
+}
+
+fn display_mode_submenu(props: DisplayModeMenuProps, cx: &mut Context<Viewer>) -> Div {
+    let DisplayModeMenuProps {
+        current,
+        spread_cover,
+        x,
+        y,
+        w,
+    } = props;
     let sub_w = 220.;
     let left = if x + 180. + sub_w <= w {
         x + 180.
@@ -379,16 +402,11 @@ fn display_mode_submenu(
         ("to-left", "見開き（右→左）", DisplayMode::ToLeft),
         ("to-right", "見開き（左→右）", DisplayMode::ToRight),
     ] {
-        let mark = if service.view_model().display_mode() == mode {
-            "●"
-        } else {
-            "○"
-        };
+        let mark = if current == mode { "●" } else { "○" };
         sub = sub.child(item(id, format!("{mark}  {label}")).on_click(
             cx.listener(move |v, _, _, cx| v.command(ViewerCommand::SetDisplayMode(mode), cx)),
         ));
     }
-    let spread_cover = service.view_model().spread_cover();
     let check = if spread_cover { "✓" } else { " " };
     sub = sub.child(separator()).child(
         item("spread-cover", format!("{check}  表紙を単独表示")).on_click(cx.listener(

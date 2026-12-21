@@ -103,7 +103,77 @@ impl Viewer {
             });
         }
     }
+}
 
+struct TabTipCardProps {
+    name: String,
+    progress: Option<String>,
+    left: f32,
+    card_width: f32,
+    preview: Option<(f32, f32, Option<Arc<RenderImage>>)>,
+}
+
+fn render_tab_tip_card(props: TabTipCardProps) -> Div {
+    let TabTipCardProps {
+        name,
+        progress,
+        left,
+        card_width,
+        preview,
+    } = props;
+    let preview = preview.map(|(w, h, image)| {
+        div()
+            .relative()
+            .flex_none()
+            .w(px(w))
+            .h(px(h))
+            .overflow_hidden()
+            .rounded(px(theme::RADIUS_THUMB))
+            .bg(rgb(theme::BG_SIDEBAR))
+            .children(image.map(|data| {
+                img(data)
+                    .absolute()
+                    .left_0()
+                    .top_0()
+                    .w(px(w))
+                    .h(px(h))
+                    .object_fit(ObjectFit::Contain)
+            }))
+    });
+    let footer = div()
+        .w_full()
+        .flex()
+        .items_center()
+        .justify_between()
+        .gap_3()
+        .text_xs()
+        .child(
+            div()
+                .min_w_0()
+                .truncate()
+                .text_color(rgb(theme::TEXT_WHITE))
+                .child(name),
+        )
+        .children(progress.map(|text| {
+            div()
+                .flex_none()
+                .text_color(rgb(theme::TEXT_DIM))
+                .child(text)
+        }));
+    ui::popup()
+        .absolute()
+        .top(px(HEIGHT + 4.))
+        .left(px(left))
+        .max_w(px(card_width))
+        .p(px(6.))
+        .flex()
+        .flex_col()
+        .gap(px(6.))
+        .children(preview)
+        .child(footer)
+}
+
+impl Viewer {
     pub(super) fn tab_tip_card(
         &self,
         index: usize,
@@ -138,64 +208,70 @@ impl Viewer {
         let preview = preview_id.map(|_| {
             let w = PREVIEW_WIDTH.min((limit - 16.).max(1.));
             let h = PREVIEW_HEIGHT.min((height - HEIGHT - 72.).max(1.));
-            div()
-                .relative()
-                .flex_none()
-                .w(px(w))
-                .h(px(h))
-                .overflow_hidden()
-                .rounded(px(theme::RADIUS_THUMB))
-                .bg(rgb(theme::BG_SIDEBAR))
-                .children(preview_image.map(|data| {
-                    img(data.clone())
-                        .absolute()
-                        .left_0()
-                        .top_0()
-                        .w(px(w))
-                        .h(px(h))
-                        .object_fit(ObjectFit::Contain)
-                }))
+            (w, h, preview_image.cloned())
         });
-        let footer = div()
-            .w_full()
-            .flex()
-            .items_center()
-            .justify_between()
-            .gap_3()
-            .text_xs()
-            .child(
-                div()
-                    .min_w_0()
-                    .truncate()
-                    .text_color(rgb(theme::TEXT_WHITE))
-                    .child(name),
-            )
-            .children(progress.map(|text| {
-                div()
-                    .flex_none()
-                    .text_color(rgb(theme::TEXT_DIM))
-                    .child(text)
-            }));
         let card_width = if preview.is_some() {
             PREVIEW_WIDTH.min((limit - 16.).max(1.)) + 12.
         } else {
             limit
         };
-        Some(
-            ui::popup()
-                .absolute()
-                .top(px(HEIGHT + 4.))
-                .left(px(left))
-                .max_w(px(card_width))
-                .p(px(6.))
-                .flex()
-                .flex_col()
-                .gap(px(6.))
-                .children(preview)
-                .child(footer),
-        )
+        Some(render_tab_tip_card(TabTipCardProps {
+            name,
+            progress,
+            left,
+            card_width,
+            preview,
+        }))
     }
+}
 
+struct TabContentProps {
+    kind: TabKind,
+    label: String,
+    active: bool,
+    compact: bool,
+    icon_size: f32,
+}
+
+fn render_tab_content(props: TabContentProps) -> Div {
+    div()
+        .flex()
+        .w_full()
+        .items_center()
+        .gap(px(if props.compact { 2. } else { TAB_GAP }))
+        .child(tab_icon(props.kind, props.active, props.icon_size))
+        .child(
+            div()
+                .flex_1()
+                .min_w_0()
+                .text_sm()
+                .whitespace_nowrap()
+                .overflow_hidden()
+                .child(props.label),
+        )
+}
+
+fn tab_fade(fade_bg: u32, show_close: bool, compact: bool) -> Div {
+    let fade_right = if show_close {
+        if compact { 17. } else { 25. }
+    } else {
+        0.
+    };
+    let fade_width = if compact { 12. } else { 22. };
+    div()
+        .absolute()
+        .top_0()
+        .bottom_0()
+        .right(px(fade_right))
+        .w(px(fade_width))
+        .bg(linear_gradient(
+            90.,
+            linear_color_stop(rgba(fade_bg << 8), 0.),
+            linear_color_stop(rgb(fade_bg), 1.),
+        ))
+}
+
+impl Viewer {
     #[expect(
         clippy::too_many_lines,
         reason = "タブボタン1個分の GPUI 組み立てとドラッグ・ホバー・クリック登録をまとめている"
@@ -321,21 +397,13 @@ impl Viewer {
         let count = self.service.view_model().tab_count();
         let locked_home = count == 1 && kind == TabKind::Home;
         let show_close = width >= 44. && (active || hovered) && !locked_home;
-        let content = div()
-            .flex()
-            .w_full()
-            .items_center()
-            .gap(px(if compact { 2. } else { TAB_GAP }))
-            .child(tab_icon(kind, active, icon_size))
-            .child(
-                div()
-                    .flex_1()
-                    .min_w_0()
-                    .text_sm()
-                    .whitespace_nowrap()
-                    .overflow_hidden()
-                    .child(label),
-            );
+        let content = render_tab_content(TabContentProps {
+            kind,
+            label,
+            active,
+            compact,
+            icon_size,
+        });
         tab = tab.child(
             div()
                 .id(("tab-select", index))
@@ -373,27 +441,15 @@ impl Viewer {
         } else {
             theme::BG_BASE
         };
-        let fade_right = if show_close {
-            if compact { 17. } else { 25. }
-        } else {
-            0.
-        };
-        let fade_width = if compact { 12. } else { 22. };
-        tab = tab.child(
-            div()
-                .absolute()
-                .top_0()
-                .bottom_0()
-                .right(px(fade_right))
-                .w(px(fade_width))
-                .bg(linear_gradient(
-                    90.,
-                    linear_color_stop(rgba(fade_bg << 8), 0.),
-                    linear_color_stop(rgb(fade_bg), 1.),
-                )),
-        );
+        tab = tab.child(tab_fade(fade_bg, show_close, compact));
         if show_close {
-            tab = tab.child(tab_close_button(index, active, compact, cx));
+            let close_view = cx.entity().downgrade();
+            tab = tab.child(tab_close_button(index, active, compact, move |_, cx| {
+                let _ = close_view.update(cx, |v, cx| {
+                    cx.stop_propagation();
+                    v.command(ViewerCommand::CloseTab(index), cx);
+                });
+            }));
         }
         tab
     }
@@ -403,7 +459,7 @@ fn tab_close_button(
     index: usize,
     active: bool,
     compact: bool,
-    cx: &mut Context<Viewer>,
+    on_close: impl Fn(&mut Window, &mut App) + 'static,
 ) -> Stateful<Div> {
     div()
         .id(("tab-close", index))
@@ -426,8 +482,7 @@ fn tab_close_button(
         .font_family("Segoe MDL2 Assets")
         .text_size(px(9.))
         .child("\u{e8bb}")
-        .on_click(cx.listener(move |v, _, _, cx| {
-            cx.stop_propagation();
-            v.command(ViewerCommand::CloseTab(index), cx)
-        }))
+        .on_click(move |_, window, cx| {
+            on_close(window, cx);
+        })
 }

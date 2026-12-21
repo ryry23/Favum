@@ -39,10 +39,6 @@ impl Viewer {
         }
     }
 
-    #[expect(
-        clippy::too_many_lines,
-        reason = "サイドバー1行分の GPUI 組み立てとイベント登録が一体化している"
-    )]
     pub(super) fn library_row(
         &self,
         i: usize,
@@ -60,95 +56,69 @@ impl Viewer {
         let pending = self.service.view_model().tree_pending(&path);
         let toggle = path.clone();
         let full_path = dunce::simplified(&path).to_string_lossy().into_owned();
-        let mut row = div()
-            .id((if sticky { "sticky-library" } else { "library" }, i))
-            .relative()
-            .flex_1()
-            .h_full()
-            .flex()
-            .items_center()
-            .px(px(4.))
-            .gap_1()
-            .rounded(px(theme::RADIUS_CARD))
-            .text_size(px(13.))
-            .bg(rgb(nav_item::nav_bg(selected)))
-            .hover(|s| {
-                if selected {
-                    s
-                } else {
-                    s.bg(rgb(theme::BG_ACTIVE))
+        let mut row = ui::nav_pill(
+            (if sticky { "sticky-library" } else { "library" }, i),
+            selected,
+        )
+        .px(px(4.))
+        .gap_1()
+        .tooltip(move |_, cx| {
+            let text = full_path.clone();
+            cx.new(|_| FullPathTip(text)).into()
+        })
+        .on_mouse_down(
+            MouseButton::Right,
+            cx.listener({
+                let folder = path.clone();
+                move |v, event: &MouseDownEvent, _, cx| {
+                    cx.stop_propagation();
+                    if !v.service.view_model().is_picking() {
+                        v.menu = Some(menus::Popup {
+                            main_menu: false,
+                            position: event.position,
+                            target: Some(menus::MenuTarget::Library(folder.clone())),
+                        });
+                        v.submenu_open = false;
+                        cx.notify();
+                    }
                 }
-            })
-            .tooltip(move |_, cx| {
-                let text = full_path.clone();
-                cx.new(|_| FullPathTip(text)).into()
-            })
-            .on_mouse_down(
-                MouseButton::Right,
-                cx.listener({
-                    let folder = path.clone();
-                    move |v, event: &MouseDownEvent, _, cx| {
-                        cx.stop_propagation();
-                        if !v.service.view_model().is_picking() {
-                            v.menu = Some(menus::Popup {
-                                main_menu: false,
-                                position: event.position,
-                                target: Some(menus::MenuTarget::Library(folder.clone())),
-                            });
-                            v.submenu_open = false;
-                            cx.notify();
-                        }
-                    }
-                }),
-            )
-            .on_mouse_down(
-                MouseButton::Middle,
-                cx.listener({
-                    let target = path.clone();
-                    move |v, _, _, cx| {
-                        cx.stop_propagation();
-                        v.command(ViewerCommand::BackgroundLibrary(target.clone()), cx);
-                    }
-                }),
-            );
-        if pending {
-            row = row.child(div().w(px(23.)).flex().justify_center().child("…"));
-        } else if known_empty {
-            row = row.child(div().w(px(23.)));
-        } else {
-            row = row.child(
-                div()
-                    .id((
-                        "nav-toggle",
-                        nav_item::nav_id(
-                            if sticky {
-                                "sticky-nav-toggle"
-                            } else {
-                                "nav-toggle"
-                            },
-                            &path,
-                            &path,
-                        ),
-                    ))
-                    .w(px(23.))
-                    .h_full()
-                    .flex()
-                    .items_center()
-                    .justify_center()
-                    .rounded(px(theme::RADIUS_SM))
-                    .text_color(rgb(theme::TEXT_SUBTLE))
-                    .hover(|s| {
-                        s.bg(rgb(theme::BG_ICON_HOVER))
-                            .text_color(rgb(theme::TEXT_PRIMARY))
-                    })
-                    .cursor_pointer()
-                    .child(if open { "▾" } else { "▸" })
-                    .on_click(cx.listener(move |v, _, _, cx| {
-                        cx.stop_propagation();
-                        v.command(ViewerCommand::ToggleBranch(toggle.clone()), cx);
-                    })),
-            );
-        }
+            }),
+        )
+        .on_mouse_down(
+            MouseButton::Middle,
+            cx.listener({
+                let target = path.clone();
+                move |v, _, _, cx| {
+                    cx.stop_propagation();
+                    v.command(ViewerCommand::BackgroundLibrary(target.clone()), cx);
+                }
+            }),
+        );
+        let toggle_view = cx.entity().downgrade();
+        let toggle_id = (
+            "nav-toggle",
+            nav_item::nav_id(
+                if sticky {
+                    "sticky-nav-toggle"
+                } else {
+                    "nav-toggle"
+                },
+                &path,
+                &path,
+            ),
+        );
+        row = row.child(ui::nav_toggle_button(
+            toggle_id,
+            pending,
+            known_empty,
+            open,
+            move |_, cx| {
+                let _ = toggle_view.update(cx, |v, cx| {
+                    cx.stop_propagation();
+                    v.command(ViewerCommand::ToggleBranch(toggle.clone()), cx);
+                });
+            },
+        ));
         row = row
             .text_color(rgb(if selected {
                 theme::TEXT_PRIMARY
@@ -192,14 +162,7 @@ impl Viewer {
                         }
                     })),
             );
-        div()
-            .flex_none()
-            .h(px(28.))
-            .w_full()
-            .px(px(8.))
-            .bg(rgb(theme::BG_NAV_OPENED))
-            .flex()
-            .items_center()
+        ui::nav_pill_frame(theme::ROW_HEIGHT)
             .child(row)
             .into_any_element()
     }

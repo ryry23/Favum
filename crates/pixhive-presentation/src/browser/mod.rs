@@ -13,6 +13,29 @@ struct TileItem {
     scrolling: bool,
 }
 
+fn tile_shell(index: usize, grid: &GridLayout, is_selected: bool) -> Stateful<Div> {
+    div()
+        .id(("thumbnail", index))
+        .absolute()
+        .left(px(grid.gutter
+            + (index % grid.columns) as f32 * grid.pitch
+            + grid.inset))
+        .top(px(
+            (index / grid.columns) as f32 * grid.pitch + grid.inset - grid.offset
+        ))
+        .size(px(grid.drawn))
+        .border_1()
+        .rounded(px(theme::RADIUS_THUMB))
+        .bg(rgb(theme::BG_NAV_OPENED))
+        .border_color(rgb(if is_selected {
+            theme::SAND
+        } else {
+            theme::BORDER_THUMB_IDLE
+        }))
+        .hover(|d| d.border_color(rgb(theme::BORDER_THUMB_HOVER)))
+        .cursor_pointer()
+}
+
 impl Viewer {
     fn mark_scroll_active(&mut self, cx: &mut Context<Self>) {
         let token = self.browser.update(cx, |b, _| {
@@ -106,10 +129,12 @@ impl Viewer {
                     .right_0()
                     .h(px(breadcrumb::HEIGHT))
                     .child(breadcrumb::render_breadcrumb(
-                        segments,
-                        width,
-                        bookmarked,
-                        self.service.view_model().is_picking(),
+                        breadcrumb::BreadcrumbProps {
+                            segments,
+                            width,
+                            bookmarked,
+                            disabled: self.service.view_model().is_picking(),
+                        },
                         cx,
                     )),
             );
@@ -228,8 +253,7 @@ impl Viewer {
             is_selected,
             scrolling,
         } = item;
-        let mut tile = div()
-            .id(("thumbnail", i))
+        let mut tile = tile_shell(i, grid, is_selected)
             .on_mouse_down(
                 MouseButton::Middle,
                 cx.listener(move |v, _, _, cx| {
@@ -244,24 +268,6 @@ impl Viewer {
                     v.open_list_menu(i, event.position, cx);
                 }),
             )
-            .absolute()
-            .left(px(grid.gutter
-                + (i % grid.columns) as f32 * grid.pitch
-                + grid.inset))
-            .top(px(
-                (i / grid.columns) as f32 * grid.pitch + grid.inset - grid.offset
-            ))
-            .size(px(grid.drawn))
-            .border_1()
-            .rounded(px(theme::RADIUS_THUMB))
-            .bg(rgb(theme::BG_NAV_OPENED))
-            .border_color(rgb(if is_selected {
-                theme::SAND
-            } else {
-                theme::BORDER_THUMB_IDLE
-            }))
-            .hover(|d| d.border_color(rgb(theme::BORDER_THUMB_HOVER)))
-            .cursor_pointer()
             .on_click(cx.listener(move |v, e: &ClickEvent, _, cx| {
                 cx.stop_propagation();
                 // A second click can land on a new tile after a folder change.

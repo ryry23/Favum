@@ -11,6 +11,32 @@ struct CardSize {
     request_edge: u32,
 }
 
+struct HomeCardProps {
+    id: usize,
+    edge: f32,
+    dragging_self: bool,
+    drop_target: bool,
+}
+
+fn home_card_shell(props: HomeCardProps) -> Stateful<Div> {
+    div()
+        .id(("home-card", props.id))
+        .flex_none()
+        .w(px(props.edge))
+        .h(px(props.edge))
+        .rounded(px(folder_card::RADIUS))
+        .bg(rgb(theme::BG_HOME_CARD))
+        .border_1()
+        .border_color(rgb(if props.drop_target {
+            theme::SAND
+        } else {
+            theme::BORDER_HOME_CARD
+        }))
+        .hover(|d| d.border_color(rgb(theme::SAND)))
+        .cursor_pointer()
+        .when(props.dragging_self, |d| d.opacity(0.45))
+}
+
 impl Viewer {
     #[expect(
         clippy::too_many_lines,
@@ -80,65 +106,55 @@ impl Viewer {
         let bg_path = path.clone();
         let menu_path = path;
         let id = index + if is_bookmark { 0 } else { 10_000 };
-        let card = div()
-            .id(("home-card", id))
-            .flex_none()
-            .w(px(edge))
-            .h(px(edge))
-            .rounded(px(folder_card::RADIUS))
-            .bg(rgb(theme::BG_HOME_CARD))
-            .border_1()
-            .border_color(rgb(if drop_target {
-                theme::SAND
-            } else {
-                theme::BORDER_HOME_CARD
-            }))
-            .hover(|d| d.border_color(rgb(theme::SAND)))
-            .cursor_pointer()
-            .when(dragging_self, |d| d.opacity(0.45))
-            .on_mouse_down(
-                MouseButton::Middle,
-                cx.listener(move |v, _, _, cx| {
-                    cx.stop_propagation();
-                    let cmd = if is_bookmark {
-                        ViewerCommand::BackgroundBookmark(bg_path.clone())
-                    } else {
-                        ViewerCommand::BackgroundLibrary(bg_path.clone())
-                    };
-                    v.command(cmd, cx);
-                }),
-            )
-            .on_mouse_down(
-                MouseButton::Right,
-                cx.listener(move |v, event: &MouseDownEvent, _, cx| {
-                    cx.stop_propagation();
-                    if !v.service.view_model().is_picking() {
-                        v.menu = Some(menus::Popup {
-                            main_menu: false,
-                            position: event.position,
-                            target: Some(if is_bookmark {
-                                menus::MenuTarget::Bookmark(menu_path.clone())
-                            } else {
-                                menus::MenuTarget::Library(menu_path.clone())
-                            }),
-                        });
-                        v.submenu_open = false;
-                        cx.notify();
-                    }
-                }),
-            )
-            .on_click(cx.listener(move |v, e: &ClickEvent, _, cx| {
+        let card = home_card_shell(HomeCardProps {
+            id,
+            edge,
+            dragging_self,
+            drop_target,
+        })
+        .on_mouse_down(
+            MouseButton::Middle,
+            cx.listener(move |v, _, _, cx| {
                 cx.stop_propagation();
-                let suppressed = is_bookmark && v.home.update(cx, |h, _| h.take_suppressed_click());
-                if !suppressed && e.click_count() == 1 {
-                    let cmd = if is_bookmark {
-                        ViewerCommand::OpenBookmark(open_path.clone())
-                    } else {
-                        ViewerCommand::OpenLibrary(open_path.clone())
-                    };
-                    v.command(cmd, cx);
+                let cmd = if is_bookmark {
+                    ViewerCommand::BackgroundBookmark(bg_path.clone())
+                } else {
+                    ViewerCommand::BackgroundLibrary(bg_path.clone())
+                };
+                v.command(cmd, cx);
+            }),
+        )
+        .on_mouse_down(
+            MouseButton::Right,
+            cx.listener(move |v, event: &MouseDownEvent, _, cx| {
+                cx.stop_propagation();
+                if !v.service.view_model().is_picking() {
+                    v.menu = Some(menus::Popup {
+                        main_menu: false,
+                        position: event.position,
+                        target: Some(if is_bookmark {
+                            menus::MenuTarget::Bookmark(menu_path.clone())
+                        } else {
+                            menus::MenuTarget::Library(menu_path.clone())
+                        }),
+                    });
+                    v.submenu_open = false;
+                    cx.notify();
                 }
-            }));
+            }),
+        )
+        .on_click(cx.listener(move |v, e: &ClickEvent, _, cx| {
+            cx.stop_propagation();
+            let suppressed = is_bookmark && v.home.update(cx, |h, _| h.take_suppressed_click());
+            if !suppressed && e.click_count() == 1 {
+                let cmd = if is_bookmark {
+                    ViewerCommand::OpenBookmark(open_path.clone())
+                } else {
+                    ViewerCommand::OpenLibrary(open_path.clone())
+                };
+                v.command(cmd, cx);
+            }
+        }));
 
         let mut card = card;
         if is_bookmark {
