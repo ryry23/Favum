@@ -146,6 +146,10 @@ impl Viewer {
                 .update(cx, |cache, _| cache.present(&[], &[]));
         }
     }
+    #[expect(
+        clippy::too_many_lines,
+        reason = "閲覧面の画像配置・見開き合成・オーバーレイ組み立てを一括で行っている"
+    )]
     pub(super) fn attach_images(
         &mut self,
         mut root: Stateful<Div>,

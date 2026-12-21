@@ -9,6 +9,10 @@ use crate::{
 };
 
 #[test]
+#[expect(
+    clippy::too_many_lines,
+    reason = "全エラー経路の文言を一覧で確認するテストである"
+)]
 fn application_error_messages_match_current_output() {
     // 1. Folder open failure (`Visited { result: Err }`)
     {

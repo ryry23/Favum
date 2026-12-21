@@ -89,6 +89,10 @@ struct GridLayout {
 }
 
 impl Viewer {
+    #[expect(
+        clippy::too_many_lines,
+        reason = "サムネイル一覧のレイアウト計算と GPUI 組み立て・スクロール同期を一か所にまとめている"
+    )]
     pub(super) fn browse(
         &mut self,
         w: f32,
@@ -267,6 +271,10 @@ impl Viewer {
     #[expect(
         clippy::too_many_arguments,
         reason = "Passing grid layout and wanted request collectors keeps browse flat"
+    )]
+    #[expect(
+        clippy::too_many_lines,
+        reason = "サムネイル1タイル分の GPUI 組み立てと選択・操作イベント登録をまとめている"
     )]
     fn thumbnail_tile(
         &mut self,

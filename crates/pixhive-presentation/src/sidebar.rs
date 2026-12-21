@@ -299,6 +299,10 @@ impl Viewer {
             cx,
         )
     }
+    #[expect(
+        clippy::too_many_lines,
+        reason = "左ナビ1行分の GPUI 組み立てとイベント登録が一体化している"
+    )]
     fn nav_row(
         &self,
         id: impl Into<ElementId>,

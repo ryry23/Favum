@@ -162,6 +162,10 @@ fn prepare(mode: ActiveMode) -> (ViewerService, Rc<RefCell<FakeIo>>, Rc<RefCell<
 }
 
 #[test]
+#[expect(
+    clippy::too_many_lines,
+    reason = "全 ViewerCommand バリアントの許可表を1つの表駆動テストで網羅している"
+)]
 fn picking_permission_table_covers_every_command_variant() {
     let cases: &[(&str, ActiveMode, ViewerCommand)] = &[
         (

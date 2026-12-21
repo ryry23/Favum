@@ -128,6 +128,10 @@ impl ViewerService {
             );
         }
     }
+    #[expect(
+        clippy::too_many_lines,
+        reason = "ViewerCommand を振り分けるだけの単一 match であり、分けると一覧性が下がる"
+    )]
     pub(super) fn execute_command(&mut self, command: ViewerCommand) {
         match command {
             ViewerCommand::OpenRoot(path) => self.open_registered(path),

@@ -749,6 +749,10 @@ mod tests {
     }
 
     #[test]
+    #[expect(
+        clippy::too_many_lines,
+        reason = "5種類のタブ種別×全操作の表駆動テストを1つの表で見通しよく保っている"
+    )]
     fn tab_kind_operation_table_covers_all_five_kinds() {
         use crate::{ports::BackgroundEvent, viewing::TabKind};
         use ViewerCommand::*;

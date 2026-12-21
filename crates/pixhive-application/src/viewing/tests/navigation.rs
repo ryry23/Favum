@@ -6,6 +6,10 @@ use pixhive_domain::navigation::Step;
 use std::path::PathBuf;
 
 #[test]
+#[expect(
+    clippy::too_many_lines,
+    reason = "単一一覧タブでのフォルダクリック再利用ルールを表駆動で網羅している"
+)]
 fn folder_click_reuse_table_on_single_list_tab() {
     // Table of clicks starting from the exact same initial state:
     // 1 active list tab with `root = "root"`, `folder = "root/child"`, `opened = ["root"]`, `favorites = ["root/fav"]`, scroll offset = 40.

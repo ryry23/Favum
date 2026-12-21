@@ -233,6 +233,10 @@ impl Viewer {
         menu
     }
 
+    #[expect(
+        clippy::too_many_lines,
+        reason = "MenuTarget を振り分けて項目を並べるだけの単一 match である"
+    )]
     fn list_menu(&self, x: f32, y: f32, target: MenuTarget, cx: &mut Context<Self>) -> Div {
         let mut menu = panel(x, y);
         match target {

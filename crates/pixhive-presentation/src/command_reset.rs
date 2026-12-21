@@ -55,6 +55,10 @@ mod tests {
     use std::path::PathBuf;
 
     #[test]
+    #[expect(
+        clippy::too_many_lines,
+        reason = "全 ViewerCommand バリアントのリセット分類を表駆動で網羅している"
+    )]
     fn reset_for_matches_command_classification_table() {
         let p = PathBuf::from("a");
         let cases = [

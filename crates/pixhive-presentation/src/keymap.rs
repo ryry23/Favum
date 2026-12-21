@@ -272,6 +272,10 @@ mod tests {
     };
 
     #[test]
+    #[expect(
+        clippy::too_many_lines,
+        reason = "キー・修飾キー・モード・ガードの網羅的な表駆動テストを1つの表にまとめている"
+    )]
     fn keymap_table_covers_all_keys_modes_modifiers_and_guards() {
         type KeyCase<'a> = (
             &'a str,

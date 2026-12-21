@@ -305,6 +305,10 @@ impl Viewer {
         )
     }
 
+    #[expect(
+        clippy::too_many_lines,
+        reason = "タブボタン1個分の GPUI 組み立てとドラッグ・ホバー・クリック登録をまとめている"
+    )]
     pub(super) fn tab_button(
         &self,
         index: usize,

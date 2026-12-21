@@ -83,6 +83,10 @@ impl ViewerService {
     }
     // Reuse the validated folder visitor. Scan each distinct directory once,
     // with just one outstanding request even for many saved tabs.
+    #[expect(
+        clippy::too_many_lines,
+        reason = "逐次復元ステートマシンの1遷移であり、分割すると状態遷移の追いやすさが下がる"
+    )]
     pub(super) fn restore_next(&mut self, result: Result<Visit, crate::error::ViewerError>) {
         let Some(mut state) = self.model.restoring.take() else {
             return;
