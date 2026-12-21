@@ -24,9 +24,16 @@ function Invoke-PackageStep([int]$Index, [int]$Total, [string]$Name, [scriptbloc
 }
 
 Invoke-PackageStep 1 3 'licenses' {
-    & "$PSScriptRoot/write-third-party-licenses.ps1" | Out-Null
+    & "$PSScriptRoot/write-third-party-licenses.ps1" -Check
     if (-not (Test-Path -LiteralPath $notices) -or (Get-Item -LiteralPath $notices).Length -eq 0) {
         throw "Missing third-party licenses: $notices"
+    }
+    # include_str! stores the complete UTF-8 file. Compare bytes, not timestamps.
+    $bytes = [Text.Encoding]::GetEncoding(28591)
+    $binary = $bytes.GetString([IO.File]::ReadAllBytes($exe))
+    $expected = $bytes.GetString([IO.File]::ReadAllBytes($notices))
+    if (!$binary.Contains($expected)) {
+        throw 'Release executable lacks current licenses. Run ./build.ps1 before packaging.'
     }
 }
 

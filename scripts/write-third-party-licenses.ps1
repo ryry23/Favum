@@ -1,300 +1,149 @@
-# Writes compact THIRD_PARTY_LICENSES.txt from locked Windows normal dependencies.
+# Generate the exact text embedded by include_str! before compiling PixHive.
+param([switch]$Check)
 $ErrorActionPreference = 'Stop'
 $root = Split-Path $PSScriptRoot -Parent
 . "$PSScriptRoot/toolchain.ps1"
-if (-not (Use-PixHiveToolchain)) {
-    if (-not (Get-Command cargo -ErrorAction SilentlyContinue)) {
-        throw 'cargo is required to write third-party licenses'
-    }
+Use-PixHiveToolchain | Out-Null
+# Local builds use GNU and release CI uses MSVC. Keep one reproducible notice for both.
+$targets = 'x86_64-pc-windows-msvc','x86_64-pc-windows-gnu'
+$platforms = foreach ($target in $targets) { '--filter-platform'; $target }
+$treeTargets = foreach ($target in $targets) { '--target'; $target }
+$manifest = Join-Path $root 'Cargo.toml'
+$tree = cargo tree --locked --manifest-path $manifest @treeTargets -e normal --prefix none
+if ($LASTEXITCODE) { throw 'cargo tree failed' }
+$wanted = @{}
+foreach ($line in $tree) {
+    if (!$line.Trim()) { continue }
+    if ($line -notmatch '^(\S+) v(\S+)') { throw "Unexpected cargo tree entry: $line" }
+    $wanted["$($Matches[1]) $($Matches[2])"] = $true
+}
+$metadata = cargo metadata --locked --manifest-path $manifest --format-version 1 @platforms | ConvertFrom-Json
+if ($LASTEXITCODE -or !$metadata) { throw 'cargo metadata failed' }
+
+function Read-Notice($path) {
+    $text = [IO.File]::ReadAllText($path, [Text.UTF8Encoding]::new($false,$true))
+    return ($text -replace '\r\n?', "`n" -replace '(?m)[ \t]+$', '').Trim()
 }
 
-function Get-TreePackages([string]$Target) {
-    $lines = & cargo tree --locked --manifest-path (Join-Path $root 'Cargo.toml') --target $Target -e normal --prefix none
-    if ($LASTEXITCODE -ne 0) { throw "cargo tree failed for $Target" }
-    $packages = [System.Collections.Generic.List[string]]::new()
-    foreach ($line in $lines) {
-        if ($line -match '^([A-Za-z0-9_-]+) v([0-9][^ ]*)') {
-            $packages.Add("$($Matches[1]) $($Matches[2])")
+# Number complete texts by exact content, including all upstream attributions.
+$texts = [Collections.Generic.List[string]]::new()
+function Add-Text([string]$text) {
+    if (!$text.Trim()) { throw "Empty license or notice for $key" }
+    $index = $texts.IndexOf($text)
+    if ($index -lt 0) {
+        $index = $texts.Count
+        $texts.Add($text)
+    }
+    return "#$($index + 1)"
+}
+
+$apache = Read-Notice (Join-Path $root 'LICENSE')
+if ($apache -notmatch 'END OF TERMS AND CONDITIONS') { throw 'Incomplete PixHive LICENSE' }
+$main = Add-Text $apache
+$rows = [Collections.Generic.List[string]]::new()
+# Reviewed exceptions declaring Apache-2.0 without a separate Apache license file.
+$apacheOnly = @(
+    'accesskit 0.24.1', 'accesskit_consumer 0.38.0', 'accesskit_windows 0.34.0',
+    'lofty 0.22.4', 'lofty_attr 0.11.1', 'profiling-procmacros 1.0.18', 'ogg_pager 0.7.2', 'lyon_geom 1.0.20', 'lyon_path 1.0.19',
+    'profiling 1.0.18', 'svg_fmt 0.4.5', 'dunce 1.0.5'
+)
+$patterns = @{
+    'MIT' = 'permission\s+is\s+hereby\s+granted'
+    'BSD-2-Clause' = 'redistribution\s+and\s+use'
+    'BSD-3-Clause' = 'redistribution\s+and\s+use'
+    'Unicode-3.0' = 'UNICODE LICENSE V3'
+    'Zlib' = 'origin\s+of\s+this\s+software'
+    'Apache-2.0' = 'Apache License'
+}
+function Select-Terms([string]$expression) {
+    # Recognize the conjunctions in Cargo.lock explicitly. Never flatten unknown groups.
+    if ($expression -eq '(MIT OR Apache-2.0) AND Unicode-3.0') { return 'MIT','Unicode-3.0' }
+    if ($expression -eq 'BSD-3-Clause AND MIT') { return 'BSD-3-Clause','MIT' }
+    if ($expression -notmatch '^[\w.-]+(?:(?: OR |/)[\w.-]+)*$') { throw "Review $key license: $expression" }
+    $options = $expression -split ' OR |/'
+    if ($key -in $apacheOnly -and 'Apache-2.0' -in $options) { return 'Apache-2.0' }
+    foreach ($id in 'BSD-3-Clause','MIT','Apache-2.0','Unicode-3.0','BSD-2-Clause','Zlib') {
+        if ($id -in $options) { return $id }
+    }
+    throw "Unsupported license for $key ($expression)"
+}
+
+$packages = @{}
+foreach ($p in $metadata.packages) {
+    $key = "$($p.name) $($p.version)"
+    if (!$wanted.ContainsKey($key)) { continue }
+    if ($packages.ContainsKey($key)) { throw "Ambiguous source: $key" }
+    $packages[$key] = $p
+}
+if (!$wanted.Count -or $packages.Count -ne $wanted.Count) { throw 'Incomplete Cargo dependency metadata' }
+$keys = [string[]]$packages.Keys
+[array]::Sort($keys, [StringComparer]::Ordinal)
+foreach ($key in $keys) {
+    $p = $packages[$key]
+    if ($p.id -in $metadata.workspace_members) { continue }
+    $dir = Split-Path $p.manifest_path -Parent
+    $files = @(Get-ChildItem -LiteralPath $dir -File | Where-Object Name -Match '^(LICEN[CS]E|COPYING|NOTICE)([.-]|$)' | Sort-Object Name)
+    $terms = @(Select-Terms $p.license)
+    $refs = @()
+    $credit = ''
+    foreach ($id in $terms) {
+        if ($key -in $apacheOnly -and $id -eq 'Apache-2.0') {
+            $refs += $main
+            $credit = 'Authors: ' + ($p.authors -join ', ')
+            continue
         }
-    }
-    return $packages
-}
-
-function Select-License([string]$Expr) {
-    if (-not $Expr) { return '(unspecified)' }
-    $trimmed = $Expr.Trim()
-    if ($trimmed -match '\bMIT\b' -and $trimmed -match '\b(OR|/)\b') { return 'MIT' }
-    if ($trimmed -match '\bApache-2\.0\b' -and $trimmed -match '\b(OR|/)\b') { return 'Apache-2.0' }
-    if ($trimmed -match '\bBSD-3-Clause\b' -and $trimmed -match '\b(OR|/)\b') { return 'BSD-3-Clause' }
-    if ($trimmed -match '\bZlib\b' -and $trimmed -match '\b(OR|/)\b') { return 'Zlib' }
-    if ($trimmed -match '\bUnlicense\b' -and $trimmed -match '\b(OR|/)\b') { return 'Unlicense' }
-    return $trimmed
-}
-
-function Get-CopyrightLines([System.IO.FileInfo[]]$Files) {
-    $seen = [System.Collections.Generic.HashSet[string]]::new()
-    $lines = [System.Collections.Generic.List[string]]::new()
-    foreach ($file in $Files) {
-        if ($file.Name -match '^NOTICE(\.|$|-)') { continue }
-        foreach ($line in [System.IO.File]::ReadLines($file.FullName)) {
-            $t = $line.Trim()
-            if ($t -match '^(Copyright|\(c\)|\u00A9)\b') {
-                if ($seen.Add($t)) { $lines.Add($t) }
+        $body = $null
+        if ($key -eq 'alloc-stdlib 0.2.4' -and $id -eq 'BSD-3-Clause') {
+            # Both packages are from dropbox/rust-alloc-no-stdlib. Only the root ships LICENSE.
+            $parent = $packages['alloc-no-stdlib 2.0.4']
+            if (!$parent -or $parent.repository -ne $p.repository) { throw 'Review alloc-stdlib license' }
+            $body = Read-Notice (Join-Path (Split-Path $parent.manifest_path) 'LICENSE')
+        } elseif ($key -in 'taffy 0.16.1','seahash 4.1.0' -and $id -eq 'MIT') {
+            # Neither crate ships LICENSE. Use MIT terms without inventing copyright holders.
+            $body = Read-Notice "$PSScriptRoot/licenses/MIT.txt"
+            if ($key -eq 'taffy 0.16.1') {
+                # https://github.com/DioxusLabs/taffy/blob/d0ab9cf7344d702d2d24774d31e5237bde989c14/LICENSE
+                $credit = "Copyright (c) 2018 Visly Inc.`nCopyright (c) 2026 Taffy Authors"
+            } else {
+                $credit = 'Authors: ' + ($p.authors -join ', ')
+            }
+        } else {
+            foreach ($file in $files) {
+                if ($file.Name -match '^NOTICE|THIRD-PARTY') { continue }
+                if ($file.Name -eq 'COPYING' -and $files.Count -gt 1) { continue }
+                $candidate = Read-Notice $file.FullName
+                if ($candidate -match $patterns[$id] -and ($id -ne 'MIT' -or $candidate -notmatch '^UNICODE LICENSE')) {
+                    $body = $candidate
+                    break
+                }
             }
         }
+        if (!$body -or $body -notmatch $patterns[$id] -or $body.Length -lt 500) { throw "Missing $id text for $key" }
+        # Keep MIT headers verbatim with each crate and share only identical grant/remainder.
+        if ($id -eq 'MIT' -and $body -cmatch '(?s)^(.{1,400}?)\n(Permission is hereby granted,.*)$') {
+            $credit = $Matches[1].Trim()
+            $body = $Matches[2]
+        }
+        $refs += Add-Text $body
     }
-    return $lines
-}
-
-$timer = [Diagnostics.Stopwatch]::StartNew()
-function Invoke-LicenseStep([int]$Index, [int]$Total, [string]$Name, [scriptblock]$Action) {
-    $stepTimer = [Diagnostics.Stopwatch]::StartNew()
-    Write-Host "[$Index/$Total] $Name ..."
-    try {
-        $result = & $Action
-    } catch {
-        $elapsed = [math]::Round($stepTimer.Elapsed.TotalSeconds, 2)
-        Write-Host "[$Index/$Total] $Name failed (${elapsed}s)"
-        throw
-    }
-    $elapsed = [math]::Round($stepTimer.Elapsed.TotalSeconds, 2)
-    Write-Host "[$Index/$Total] $Name ok (${elapsed}s)"
-    return $result
-}
-
-$wanted = [System.Collections.Generic.HashSet[string]]::new()
-Invoke-LicenseStep 1 3 'cargo-tree' {
-    foreach ($item in @(Get-TreePackages 'x86_64-pc-windows-msvc')) { [void]$wanted.Add($item) }
-    @($wanted) | Where-Object { $_ -like 'pixhive*' } | ForEach-Object { [void]$wanted.Remove($_) }
-}
-
-$metadata = Invoke-LicenseStep 2 3 'cargo-metadata' {
-    $json = & cargo metadata --locked --format-version 1 --manifest-path (Join-Path $root 'Cargo.toml') | ConvertFrom-Json
-    if ($LASTEXITCODE -ne 0) { throw 'cargo metadata failed' }
-    $json
-}
-
-$stepTimer = [Diagnostics.Stopwatch]::StartNew()
-Write-Host '[3/3] write-licenses ...'
-
-$out = [System.Collections.Generic.List[string]]::new()
-$out.Add('PixHive Third-Party Licenses')
-$out.Add('')
-$out.Add('PixHive itself is licensed under Apache-2.0.')
-$out.Add('This notice lists crates linked into the Windows release build (normal dependencies).')
-$out.Add('Dual-licensed crates are used under the selected option listed below.')
-$out.Add('Standard license texts appear once at the end of this file.')
-$out.Add('')
-$out.Add('=' * 72)
-$out.Add('Crates')
-$out.Add('=' * 72)
-
-$usedLicenses = [System.Collections.Generic.HashSet[string]]::new()
-$notices = [System.Collections.Generic.List[string]]::new()
-$count = 0
-
-foreach ($package in ($metadata.packages | Sort-Object name, version)) {
-    $key = "$($package.name) $($package.version)"
-    if (-not $wanted.Contains($key)) { continue }
-    $count++
-    $dir = Split-Path $package.manifest_path -Parent
-    $expr = if ($package.license) { $package.license } elseif ($package.license_file) { $package.license_file } else { '(unspecified)' }
-    $selected = Select-License $expr
-    [void]$usedLicenses.Add($selected)
-
-    $files = @()
-    if ($package.license_file) {
-        $explicit = Join-Path $dir $package.license_file
-        if (Test-Path -LiteralPath $explicit) { $files += Get-Item -LiteralPath $explicit }
-    }
-    $files += @(Get-ChildItem -LiteralPath $dir -File -ErrorAction SilentlyContinue | Where-Object {
-        $_.Name -match '^(LICENSE|LICENCE|COPYING|NOTICE|UNLICENSE)(\.|$|-)'
-    })
-    $files = @($files | Sort-Object FullName -Unique)
-
-    $copyrights = Get-CopyrightLines $files
-    $out.Add("$($package.name) $($package.version) [$selected]")
-    if ($copyrights.Count -gt 0) {
-        foreach ($c in $copyrights) { $out.Add("  $c") }
-    } elseif ($package.authors -and $package.authors.Count -gt 0) {
-        $out.Add('  Authors: ' + ($package.authors -join '; '))
-    }
-
     foreach ($file in $files) {
-        if ($file.Name -match '^NOTICE(\.|$|-)') {
-            $text = [System.IO.File]::ReadAllText($file.FullName).Trim()
-            if ($text) {
-                $notices.Add("--- $key ($($file.Name)) ---")
-                $notices.Add($text)
-                $notices.Add('')
-            }
+        if ($file.Name -match '^NOTICE|THIRD-PARTY' -or ($file.Name -eq 'COPYING' -and $files.Count -gt 1)) {
+            $refs += Add-Text (Read-Notice $file.FullName)
         }
     }
+    $rows.Add("$key [$($terms -join ' AND ')] $($refs -join ', ')")
+    if ($credit) { $rows.Add('  ' + ($credit -replace "`n(?=.)", "`n  ")) }
 }
-
-if ($notices.Count -gt 0) {
-    $out.Add('')
-    $out.Add('=' * 72)
-    $out.Add('Notices')
-    $out.Add('=' * 72)
-    foreach ($n in $notices) { $out.Add($n) }
+$out = @('PixHive Third-Party Licenses', '', "PixHive | Copyright 2026 ryry23 | Apache-2.0 $main",
+    "Windows x64 normal dependencies (MSVC and GNU combined). Numbers refer to license texts and notices below.",
+    'For alternative licenses the selected option is shown.', '') + $rows.ToArray()
+for ($i = 0; $i -lt $texts.Count; $i++) {
+    $out += '', "--- #$($i + 1) ---", $texts[$i]
 }
-
-$out.Add('')
-$out.Add('=' * 72)
-$out.Add('Standard License Texts')
-$out.Add('=' * 72)
-$out.Add('')
-
-if ($usedLicenses.Contains('MIT')) {
-    $out.Add('--- MIT ---')
-    $out.Add(@'
-Permission is hereby granted, free of charge, to any person obtaining a copy
-of this software and associated documentation files (the "Software"), to deal
-in the Software without restriction, including without limitation the rights
-to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
-copies of the Software, and to permit persons to whom the Software is
-furnished to do so, subject to the following conditions:
-
-The above copyright notice and this permission notice shall be included in all
-copies or substantial portions of the Software.
-
-THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
-IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
-FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
-AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
-LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
-OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
-SOFTWARE.
-'@)
-    $out.Add('')
-}
-
-if ($usedLicenses.Contains('BSD-3-Clause')) {
-    $out.Add('--- BSD-3-Clause ---')
-    $out.Add(@'
-Redistribution and use in source and binary forms, with or without
-modification, are permitted provided that the following conditions are met:
-
-1. Redistributions of source code must retain the above copyright notice, this
-   list of conditions and the following disclaimer.
-
-2. Redistributions in binary form must reproduce the above copyright notice,
-   this list of conditions and the following disclaimer in the documentation
-   and/or other materials provided with the distribution.
-
-3. Neither the name of the copyright holder nor the names of its
-   contributors may be used to endorse or promote products derived from
-   this software without specific prior written permission.
-
-THIS SOFTWARE IS PROVIDED BY THE COPYRIGHT HOLDERS AND CONTRIBUTORS "AS IS"
-AND ANY EXPRESS OR IMPLIED WARRANTIES, INCLUDING, BUT NOT LIMITED TO, THE
-LICENSED SOFTWARE IS PROVIDED "AS IS" AND ANY EXPRESS OR IMPLIED WARRANTIES,
-INCLUDING, BUT NOT LIMITED TO, THE IMPLIED WARRANTIES OF MERCHANTABILITY AND
-FITNESS FOR A PARTICULAR PURPOSE ARE DISCLAIMED. IN NO EVENT SHALL THE
-COPYRIGHT HOLDER OR CONTRIBUTORS BE LIABLE FOR ANY DIRECT, INDIRECT,
-INCIDENTAL, SPECIAL, EXEMPLARY, OR CONSEQUENTIAL DAMAGES (INCLUDING, BUT NOT
-LIMITED TO, PROCUREMENT OF SUBSTITUTE GOODS OR SERVICES; LOSS OF USE, DATA, OR
-PROFITS; OR BUSINESS INTERRUPTION) HOWEVER CAUSED AND ON ANY THEORY OF
-LIABILITY, WHETHER IN CONTRACT, STRICT LIABILITY, OR TORT (INCLUDING
-NEGLIGENCE OR OTHERWISE) ARISING IN ANY WAY OUT OF THE USE OF THIS SOFTWARE,
-EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
-'@)
-    $out.Add('')
-}
-
-if ($usedLicenses.Contains('Zlib')) {
-    $out.Add('--- Zlib ---')
-    $out.Add(@'
-This software is provided 'as-is', without any express or implied
-warranty. In no event will the authors be held liable for any damages
-arising from the use of this software.
-
-Permission is granted to anyone to use this software for any purpose,
-including commercial applications, and to alter it and redistribute it
-freely, subject to the following restrictions:
-
-1. The origin of this software must not be misrepresented; you must not
-   claim that you wrote the original software. If you use this software
-   in a product, an acknowledgment in the product documentation would be
-   appreciated but is not required.
-2. Altered source versions must be plainly marked as such, and must not be
-   misrepresented as being the original software.
-3. This notice may not be removed or altered from any source distribution.
-'@)
-    $out.Add('')
-}
-
-if ($usedLicenses.Contains('Unicode-3.0')) {
-    $out.Add('--- Unicode-3.0 ---')
-    $out.Add(@'
-UNICODE LICENSE V3
-
-COPYRIGHT AND PERMISSION NOTICE
-
-Copyright (c) 1991-2026 Unicode, Inc. All rights reserved.
-Distributed under the Terms of Use in https://www.unicode.org/copyright.html.
-
-Permission is hereby granted, free of charge, to any person obtaining a copy
-of the Unicode data files and any associated documentation (the "Data Files")
-or Unicode software and any associated documentation (the "Software") to deal
-in the Software without restriction, including without limitation the rights
-to use, copy, modify, merge, publish, distribute, and/or sell copies of the
-Data Files or Software, provided that the following conditions are met:
-
-1. Redistributions of source code must retain the above copyright notice,
-   this list of conditions and the following disclaimer.
-2. Redistributions in binary form must reproduce the above copyright notice,
-   this list of conditions and the following disclaimer in the documentation
-   and/or other materials provided with the distribution.
-
-THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
-IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY AND
-FITNESS FOR A PARTICULAR PURPOSE ARE DISCLAIMED. IN NO EVENT SHALL THE
-COPYRIGHT HOLDER OR CONTRIBUTORS BE LIABLE FOR ANY DIRECT, INDIRECT,
-INCIDENTAL, SPECIAL, EXEMPLARY, OR CONSEQUENTIAL DAMAGES (INCLUDING, BUT NOT
-LIMITED TO, PROCUREMENT OF SUBSTITUTE GOODS OR SERVICES; LOSS OF USE, DATA, OR
-PROFITS; OR BUSINESS INTERRUPTION) HOWEVER CAUSED AND ON ANY THEORY OF
-LIABILITY, WHETHER IN CONTRACT, STRICT LIABILITY, OR TORT (INCLUDING
-NEGLIGENCE OR OTHERWISE) ARISING IN ANY WAY OUT OF THE USE OF THIS SOFTWARE,
-EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
-'@)
-    $out.Add('')
-}
-
-if ($usedLicenses.Contains('Unlicense')) {
-    $out.Add('--- Unlicense ---')
-    $out.Add(@'
-This is free and unencumbered software released into the public domain.
-
-Anyone is free to copy, modify, merge, publish, distribute, sublicense, and/or
-sell copies of the Software, and to permit persons to whom the Software is
-furnished to do so, subject to the following conditions:
-
-THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
-IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY AND
-FITNESS FOR A PARTICULAR PURPOSE ARE DISCLAIMED. IN NO EVENT SHALL THE
-AUTHORS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER LIABILITY, WHETHER IN AN
-ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM, OUT OF OR IN CONNECTION
-WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.
-'@)
-    $out.Add('')
-}
-
-if ($usedLicenses.Contains('Apache-2.0')) {
-    $out.Add('--- Apache-2.0 ---')
-    $apachePath = Join-Path $root 'LICENSE'
-    if (Test-Path -LiteralPath $apachePath) {
-        $out.Add([System.IO.File]::ReadAllText($apachePath).TrimEnd())
-    } else {
-        $out.Add('Apache License, Version 2.0 (see https://www.apache.org/licenses/LICENSE-2.0).')
-    }
-    $out.Add('')
-}
-
+$content = ($out -join "`n") + "`n"
 $path = Join-Path $root 'THIRD_PARTY_LICENSES.txt'
-[System.IO.File]::WriteAllLines($path, $out)
-$size = (Get-Item -LiteralPath $path).Length
-Write-Host "[3/3] write-licenses ok ($([math]::Round($stepTimer.Elapsed.TotalSeconds, 2))s)"
-Write-Host "PASS: licenses ($count crates, $size bytes); elapsed=$([math]::Round($timer.Elapsed.TotalSeconds, 1))s"
-Write-Output $path
+if (!(Test-Path $path) -or [IO.File]::ReadAllText($path).Replace("`r`n","`n") -cne $content) {
+    if ($Check) { throw 'Stale THIRD_PARTY_LICENSES.txt. Run scripts/write-third-party-licenses.ps1' }
+    [IO.File]::WriteAllText($path, $content, [Text.UTF8Encoding]::new($false))
+}
+Write-Host "PASS: $($texts.Count) distinct license texts and notices"

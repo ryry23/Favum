@@ -8,6 +8,7 @@ if ($Test) {
 } elseif ($Check) {
     cargo check --locked --manifest-path $manifest
 } else {
+    & "$PSScriptRoot/scripts/write-third-party-licenses.ps1"
     cargo build --release --locked --manifest-path $manifest
 }
 exit $LASTEXITCODE

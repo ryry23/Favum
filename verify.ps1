@@ -74,6 +74,11 @@ try {
     if ($Scope -ne 'Docs') {
         . "$PSScriptRoot/scripts/toolchain.ps1"
         Use-PixHiveToolchain | Out-Null
+        if ($willBuild) {
+            & "$PSScriptRoot/scripts/write-third-party-licenses.ps1"
+        } else {
+            & "$PSScriptRoot/scripts/write-third-party-licenses.ps1" -Check
+        }
         Invoke-Check 'format' 'cargo' @('fmt', '--', '--check')
         $profileArgs = if ($Fast) { @() } elseif ($ReleaseFast) { @('--profile', 'release-fast') } else { @('--release') }
         $testArgs = @('test') + $profileArgs + @('--locked', '--workspace', '--lib')
