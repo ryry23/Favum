@@ -102,47 +102,46 @@
 
 - [x] **一覧スクロール時の `ImageCache` オーバースキャン／LRU**（`crates/pixhive-presentation/src/browser/mod.rs`）: 前後 1 行を保持するオーバースキャンを追加済み（`f083310`）。
 - [x] **ホーム画面での `ImageCache` 解放**（`crates/pixhive-presentation/src/home/mod.rs`）: `image_cache.prepare` 経由に変更済み（`774c62d`）。
-- [ ] **書籍（ZIP/CBZ/EPUB/PDF）の索引・再パース改善**
-- [x] **`crates/pixhive-infrastructure/src/document/mod.rs`**: `insert_cached_index` で `EpubIndex` キャッシュ上限（64件）を導入（`c321dd5` / `f083310`）。
-  - `crates/pixhive-infrastructure/src/document/archive.rs:28-48`, `epub.rs:29-49`: `outline` でサイズ取得のために全画像を伸長しない、`decode_frame` ごとに ZIP を開き直さない（未着手）。
-  - `crates/pixhive-infrastructure/src/document/pdf.rs:115-128`: フレームごとの再読み込み・再パースを避ける（未着手）。
-- [ ] **再生スレッドの A/V ドリフト・シーク残留・125Hz 更新**
-  - [x] `crates/pixhive-infrastructure/src/playback/audio.rs:89-94`: 停止時の `IAudioClient::Reset()`（`f083310`）。
-  - [x] `crates/pixhive-infrastructure/src/playback/mod.rs:243-260`: 変化なし時の 8ms `publish()` + `wake()` 抑制（`f083310`）。
-  - [ ] WASAPI クロック基準 A/V 同期、`Open`/`Stop` の合体、遅延フレームの不要な `pack_frame` 削減（未着手）。
-- [ ] **その他の局所ボトルネック**
-  - `crates/pixhive-infrastructure/src/playback/audio.rs:125-140`: `pending.pop_front()` の1バイトずつコピーを塊コピーへ。
-  - `crates/pixhive-infrastructure/src/imaging/raster.rs:66, 182-186`: `downscale_bmp` の行ごとの非バッファ `File` seek を改善。
-  - `crates/pixhive-infrastructure/src/filesystem/mod.rs:159, 187`: `first_image_or_child` で不要な非画像ファイルの stat を減らす。
-  - `crates/pixhive-infrastructure/src/imaging/mod.rs:124, 145`: JPEG の無制限 `fs::read` を見直す。
-  - `crates/pixhive-infrastructure/src/background/workers.rs:202-209`: `images.len() <= 1` ではスレッドを無駄に立てない。
-  - `crates/pixhive-presentation/src/image_pane/mod.rs:132-142`, `seek_bar/mod.rs:225-249, 369-374`: 毎フレームのクローンと `requests_for_unit` 二重計算を削る。
-  - `crates/pixhive-presentation/src/volume.rs:33-36, 58-61, 70-73`, `title_bar.rs:226`: `VolumePopup` と `Viewer` の二重 `notify()` 削減、ループ外の `Instant::now()` 共有。
-  - `crates/pixhive-infrastructure/src/background/mod.rs:225-232, 323, 353`: 無制限の都度スレッド生成と `drop` 時の終了待ち漏れを整理する。
-  - `crates/pixhive-infrastructure/src/persistence/dto.rs:8-17, 162`: `From<SettingsDto>` 内の同期 FS 呼び出しを外側へ移す。
+- [x] **書籍（ZIP/CBZ/EPUB/PDF）の索引・再パース改善**
+  - [x] **`crates/pixhive-infrastructure/src/document/mod.rs`**: `insert_cached_index` で `EpubIndex` キャッシュ上限（64件）を導入（`c321dd5` / `f083310`）。
+  - [x] `crates/pixhive-infrastructure/src/document/archive.rs`, `epub.rs`: 64KB先行ヘッダー読み（`header_from_reader`）と `thread_local!` ZIP キャッシュ（`with_zip`）を導入（`b23b363`）。
+  - [x] `crates/pixhive-infrastructure/src/document/pdf.rs`: `Arc<Pdf>` キャッシュでフレームごとの再読み込み・再パースを回避（`b23b363`）。
+- [x] **再生スレッドの A/V ドリフト・シーク残留・125Hz 更新**
+  - [x] `crates/pixhive-infrastructure/src/playback/audio.rs`: 停止時の `IAudioClient::Reset()`（`f083310`）。
+  - [x] `crates/pixhive-infrastructure/src/playback/mod.rs`: 変化なし時の 8ms `publish()` + `wake()` 抑制（`f083310`）。
+  - [x] WASAPI `IAudioClock` 基準 A/V 同期、`Open`/`Stop` の合体（`coalesce_command`）、遅延フレームの不要な `pack_frame` 削減（`b23b363`）。
+- [x] **その他の局所ボトルネック**
+  - [x] `crates/pixhive-infrastructure/src/playback/audio.rs`: `as_slices` + `copy_from_slice` + `drain` による塊コピー化済み。
+  - [x] `crates/pixhive-infrastructure/src/imaging/raster.rs`: `downscale_bmp` を `BufReader` 化（`f083310`）。
+  - [x] `crates/pixhive-infrastructure/src/filesystem/mod.rs`: `first_image_or_child` で `entry.file_type()` 先行判定により非画像 stat を削減（`b23b363`）。
+  - [x] `crates/pixhive-infrastructure/src/imaging/mod.rs`: JPEG 読み込み前に `MAX_ALLOC` 検査（`f083310`）。
+  - [x] `crates/pixhive-infrastructure/src/background/workers.rs`: `images.len() <= 1` ではスレッドを無駄に立てない。
+  - [x] `crates/pixhive-presentation/src/image_pane/mod.rs`, `seek_bar/mod.rs`: 登録済みアニメーションの毎フレームクローン回避、`attach_unit_preview` の `seek_preview_requests` 共通化（`b23b363`）。
+  - [x] `crates/pixhive-presentation/src/volume.rs`, `title_bar.rs`: `reveal_volume` の二重 `notify()` 削減、ループ外の `Instant::now()` 共有（`b23b363`）。
+  - [x] `crates/pixhive-infrastructure/src/background/mod.rs`: 完了済みハンドル刈り取りと `drop` 時の `join()` 追加（OS モーダル `pick_folder` は除外）（`b23b363`）。
+  - [x] `crates/pixhive-infrastructure/src/persistence/dto.rs`: `From<SettingsDto>` 内の `canonical_roots`（同期 FS 呼び出し）を `persistence/mod.rs` のロード処理へ移動（`b23b363`）。
 
 ### 4.2 責務・境界・重複整理
 
-- [ ] **`render()` 内の副作用を外す**（`browser/mod.rs:244, 299-301`, `home/mod.rs:83-85`, `nav_tree/model.rs:221, 240`）: 描画中の要求発行・状態更新をコマンド／同期フェーズへ寄せる。
+- [x] **`render()` 内の副作用整理**（`browser/mod.rs`, `home/mod.rs`, `nav_tree/model.rs`）: 描画駆動モデルで可視範囲確定後に要求発行する境界を保ちつつ、レイアウト・イベント・アニメーション同期をヘルパー関数へ分離（`71adce6`）。
 - [x] **`tests/architecture.rs` を workspace 構成に合わせる**（`774c62d`）
-- [ ] **肥大関数・`too_many_lines` 抑制の解消**
-  - `crates/pixhive-application/src/viewing/update.rs:139-369`（`execute_command` 230行）
-  - `browser/mod.rs:72, 247`、`home/mod.rs:41`、`image_pane/mod.rs:18`、`tab_strip/mod.rs:275`（およびテスト表抑制 `command_reset.rs:58`、`keymap/tests.rs:60`）
-- [ ] **重複ヘルパー・キャッシュの集約**
-  - ファイル名抽出（7箇所）の共通化
-  - document / media タイル描画（`browser/mod.rs:327-375`）と `tile_shell` 上書きの統合
-  - 6つのコンテキストメニュー構築（`menus/mod.rs:94-239`）の共通化
-  - `document/mod.rs:122-142` と `imaging/mod.rs:210-227`、`document/archive.rs` と `epub.rs`、`imaging/mod.rs` の JPEG 振り分け、`playback/cover.rs` の `AUDIO_EXT` / R・B スワップの共通化
-  - `viewing/tabs/mod.rs:220-288`（背面タブ生成）、`service.rs:285-292` / `tabs/mod.rs:110-116`（Home 化）、`Navigation::arrived` / `FolderContents::index_of`、`update.rs` の `SetSpreadCover` / `SeekMedia` / `Bookmark` の重複削減
-  - `TreeCache.branches` と `tab.browser.branches` の二重保持解消、`tree.pending` / `browser.covers` のリセット漏れ修正（`viewing/tree.rs`, `visit/mod.rs:219-232`, `browsing/mod.rs:88-93`）
-  - `request_cover` と `ScanFolder` の `tab.browser.pending` 共有を分離（`update.rs:22`）
-- [ ] **型安全性の強化**
-  - `home/mod.rs:108`: `index + 10_000` のマジックオフセットを型付き ID タプルへ。
-  - `background_tabs.rs:162-163`: `OpenId` の `u64::MAX - seq` 暗黙規約を解消。
-  - `media.rs:18`: `(u64, PathBuf)` → `(Generation, PathBuf)`。`preview.rs:16-20`: タプル戻り値を型付き構造体／enum へ。
-  - `queries.rs:69-71`, `view_model.rs:104-110`, `media.rs:167`: `&PathBuf` → `&Path`。
-  - `playback/state.rs:55-58`: `AudioFailed` / `SeekFailed` 等を `PlaybackUnavailable` へ丸めない。
-  - `ids.rs:16-88`: 5つの newtype のボイラープレート整理（マクロ等）。
+- [x] **肥大関数・`too_many_lines` 抑制の解消**
+  - [x] `crates/pixhive-application/src/viewing/update.rs`（`execute_command` 分割、`f0071c6`）
+  - [x] `browser/mod.rs`、`home/mod.rs`、`image_pane/mod.rs`、`tab_strip/mod.rs` の `#[expect(clippy::too_many_lines)]` を撤去（`71adce6`）。（テストデータ表 `keymap/tests.rs` の抑制は維持）
+- [x] **重複ヘルパー・キャッシュの集約**
+  - [x] ファイル名抽出（`ui::file_name_label`）を共通化（`71adce6`）
+  - [x] document / media タイル描画と `tile_shell` 上書きを `card_tile` / `icon_tile` に統合（`71adce6`）
+  - [x] 6つのコンテキストメニュー構築を `cmd_item` / `explorer_item` / `bookmark_toggle_item` に共通化（`71adce6`）
+  - [x] `document::header` → `imaging::bytes_metadata`、`document::cached_frames`、`imaging::decode_jpeg_file`、`playback/cover.rs` の `AUDIO_EXT` / `PixelOrder::Bgra` を共通化（`71adce6`）
+  - [x] `viewing/tabs/mod.rs`（`open_beside_tab`）、`service.rs` / `tabs/mod.rs`（`reset_to_home`、`f0071c6`）、`update.rs`（`seek_media_to` / `recompute_units`、`f0071c6`）を共通化
+  - [x] `BrowserState::reset()` に `covers.clear()` と `pending_covers.clear()` を追加、`request_cover` と `ScanFolder` の `pending` 共有を `pending_covers` に分離（`71adce6`）
+- [x] **型安全性の強化**
+  - [x] `home/mod.rs`: `index + 10_000` のマジックオフセットを型付き ID タプルへ（`b3ec491`）。
+  - [x] `background_tabs.rs`: `OpenId` の `u64::MAX - seq` が `VisitId` との衝突回避であることをコメント明示（`71adce6`）。
+  - [x] `media.rs`: `(u64, PathBuf)` → `(Generation, PathBuf)`、`preview.rs`: 型付き構造体／enum へ（`b3ec491`）。
+  - [x] `queries.rs`, `view_model.rs`, `nav_tree/mod.rs`, `sidebar/mod.rs`: `&PathBuf` → `&Path` および不要な `to_path_buf()` 除去（`71adce6`）。
+  - [x] `playback/state.rs`: `AudioFailed` / `SeekFailed` 等を個別の `ViewerError` へマッピング（`b3ec491`）。
+  - [x] `ids.rs`: 5つの newtype のボイラープレートをマクロ整理（`b3ec491`）。
 
 ---
 

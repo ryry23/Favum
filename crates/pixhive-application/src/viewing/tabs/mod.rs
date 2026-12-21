@@ -220,17 +220,7 @@ impl ViewerService {
         } else if let Some(index) = c.document_index(i) {
             let path = c.documents[index].clone();
             if background {
-                let Some(folder) = self.folder().cloned() else {
-                    return;
-                };
-                let mut tab = TabState {
-                    root: self.root().cloned(),
-                    ..Default::default()
-                };
-                tab.nav.history.commit(folder.clone(), None);
-                tab.browser.contents.insert(folder, c);
-                tab.show_document(path, false);
-                self.insert_beside(tab, false);
+                self.open_beside_tab(c, |tab| tab.show_document(path, false));
             } else {
                 self.suspend();
                 self.model.tab.show_document(path, true);
@@ -240,17 +230,7 @@ impl ViewerService {
         } else if let Some(index) = c.media_index(i) {
             let path = c.media[index].clone();
             if background {
-                let Some(folder) = self.folder().cloned() else {
-                    return;
-                };
-                let mut tab = TabState {
-                    root: self.root().cloned(),
-                    ..Default::default()
-                };
-                tab.nav.history.commit(folder.clone(), None);
-                tab.browser.contents.insert(folder, c);
-                tab.show_media(path, false);
-                self.insert_beside(tab, false);
+                self.open_beside_tab(c, |tab| tab.show_media(path, false));
             } else {
                 self.suspend();
                 self.model.tab.show_media(path, true);
@@ -268,6 +248,19 @@ impl ViewerService {
                 self.save();
             }
         }
+    }
+    fn open_beside_tab(&mut self, contents: Arc<FolderContents>, init: impl FnOnce(&mut TabState)) {
+        let Some(folder) = self.folder().cloned() else {
+            return;
+        };
+        let mut tab = TabState {
+            root: self.root().cloned(),
+            ..Default::default()
+        };
+        tab.nav.history.commit(folder.clone(), None);
+        tab.browser.contents.insert(folder, contents);
+        init(&mut tab);
+        self.insert_beside(tab, false);
     }
     fn open_image_tab(&mut self, contents: Arc<FolderContents>, index: usize, background: bool) {
         let Some(folder) = self.folder().cloned() else {

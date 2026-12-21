@@ -132,16 +132,7 @@ fn decode_with_options(
             let edge = fit_long_side(img.width(), img.height(), frame_w, frame_h);
             return Ok(fit(img, edge));
         }
-        let len = std::fs::metadata(path)
-            .map_err(|e| ImagingError::Message(e.to_string()))?
-            .len();
-        if len > MAX_ALLOC {
-            return Err(ImagingError::Message(
-                "size of image file exceeds maximum allowed size".into(),
-            ));
-        }
-        let bytes = std::fs::read(path).map_err(|e| ImagingError::Message(e.to_string()))?;
-        return decode_bytes(&bytes, frame_w, frame_h);
+        return decode_jpeg_file(path, frame_w, frame_h);
     }
     let header = read_header(path);
     let (size, orientation, format) = match header {
@@ -158,24 +149,24 @@ fn decode_with_options(
         {
             return Ok(scaled);
         }
-        if format != Some(ImageFormat::Jpeg) {
-            return full(ImageReader::open(path)?, edge);
+        if format == Some(ImageFormat::Jpeg) {
+            return decode_jpeg_file(path, frame_w, frame_h).map_err(|e| e.to_string().into());
         }
-        let bytes = std::fs::read(path)?;
-        match scaled_jpeg(&bytes, edge) {
-            ScaledJpeg::Ready(img) => Ok(fit(img, edge)),
-            ScaledJpeg::Full => full(
-                ImageReader::with_format(Cursor::new(bytes), ImageFormat::Jpeg),
-                edge,
-            ),
-            // The original raster does not fit, and this request cannot scale it down.
-            ScaledJpeg::Limited => Err(std::io::Error::other(
-                "size of decoded image exceeds maximum allowed size",
-            )
-            .into()),
-        }
+        full(ImageReader::open(path)?, edge)
     })();
     result.map_err(|e| ImagingError::Message(e.to_string()))
+}
+fn decode_jpeg_file(path: &Path, frame_w: u32, frame_h: u32) -> Result<DecodedImage, ImagingError> {
+    let len = std::fs::metadata(path)
+        .map_err(|e| ImagingError::Message(e.to_string()))?
+        .len();
+    if len > MAX_ALLOC {
+        return Err(ImagingError::Message(
+            "size of image file exceeds maximum allowed size".into(),
+        ));
+    }
+    let bytes = std::fs::read(path).map_err(|e| ImagingError::Message(e.to_string()))?;
+    decode_bytes(&bytes, frame_w, frame_h)
 }
 fn normalize_gif_delay_ms(numer: u32, denom: u32) -> u32 {
     let ms = numer.checked_div(denom).unwrap_or(0);
