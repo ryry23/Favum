@@ -108,7 +108,6 @@ pub enum BackgroundEvent {
 pub trait EffectRunner {
     fn run(&mut self, effects: Vec<crate::effect::Effect>);
     fn poll(&mut self) -> Vec<BackgroundEvent>;
-    fn set_display_resize(&mut self, _opts: crate::loading::DisplayResize) {}
 }
 pub trait BackgroundPort {
     fn request_tab_preview(&mut self, request: Option<TabPreviewRequest>);

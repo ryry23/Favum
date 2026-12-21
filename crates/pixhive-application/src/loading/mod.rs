@@ -38,21 +38,6 @@ pub struct ImageRequest {
     /// Set while decoding one frame of an EPUB or PDF. Ordinary files leave this empty.
     pub frame: Option<u32>,
 }
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
-pub enum ResizeFilter {
-    #[default]
-    Standard,
-    Soft,
-    Sharp,
-}
-
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
-pub struct DisplayResize {
-    pub filter: ResizeFilter,
-    pub linear_rgb: bool,
-    pub sharpen: bool,
-}
-
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum PixelOrder {
     Rgba,

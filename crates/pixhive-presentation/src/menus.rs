@@ -72,13 +72,11 @@ fn submenu(label: &'static str, cx: &mut Context<Viewer>) -> Stateful<Div> {
         .on_hover(cx.listener(|v, over: &bool, _, cx| {
             if *over && !v.submenu_open {
                 v.submenu_open = true;
-                v.resize_submenu_open = false;
                 cx.notify();
             }
         }))
         .on_click(cx.listener(|v, _, _, cx| {
             v.submenu_open = true;
-            v.resize_submenu_open = false;
             cx.notify();
         }))
 }
@@ -400,22 +398,7 @@ impl Viewer {
         let mut menu = panel(x, y);
         if viewing {
             if self.service.view_model().media_path().is_none() {
-                menu = menu.child(submenu("表示モード", cx)).child(
-                    item("resize-submenu", "縮小フィルタ")
-                        .child("▶")
-                        .on_hover(cx.listener(|v, over: &bool, _, cx| {
-                            if *over && !v.resize_submenu_open {
-                                v.resize_submenu_open = true;
-                                v.submenu_open = false;
-                                cx.notify();
-                            }
-                        }))
-                        .on_click(cx.listener(|v, _, _, cx| {
-                            v.resize_submenu_open = true;
-                            v.submenu_open = false;
-                            cx.notify();
-                        })),
-                );
+                menu = menu.child(submenu("表示モード", cx));
             }
             if let Some(path) = self.service.view_model().viewing_path().cloned() {
                 menu = menu.child(item("reveal", "エクスプローラで表示").on_click(cx.listener(
@@ -429,7 +412,6 @@ impl Viewer {
                         .on_click(cx.listener(|v, _, window, cx| {
                             v.menu = None;
                             v.submenu_open = false;
-                            v.resize_submenu_open = false;
                             v.toggle_fullscreen(window, cx);
                         })),
                 );
@@ -446,7 +428,6 @@ impl Viewer {
                         |v, _, window, cx| {
                             v.menu = None;
                             v.submenu_open = false;
-                            v.resize_submenu_open = false;
                             v.escape(window, cx)
                         },
                     )));
@@ -477,9 +458,6 @@ impl Viewer {
         }
         if viewing && self.submenu_open {
             overlay = overlay.child(self.display_mode_submenu(x, y, w, cx));
-        }
-        if viewing && self.resize_submenu_open {
-            overlay = overlay.child(self.resize_filter_submenu(x, y, w, cx));
         }
         overlay
     }
@@ -538,71 +516,5 @@ impl Viewer {
             )),
         );
         sub
-    }
-
-    fn resize_filter_submenu(&self, x: f32, y: f32, w: f32, cx: &mut Context<Self>) -> Div {
-        use pixhive_application::loading::ResizeFilter;
-        let sub_w = 260.;
-        let left = if x + 180. + sub_w <= w {
-            x + 180.
-        } else {
-            (x - sub_w).max(0.)
-        };
-        let mut sub = panel_width(left, y + 28., sub_w);
-        let current = self.display_resize;
-        for (id, label, filter) in [
-            ("resize-standard", "標準", ResizeFilter::Standard),
-            ("resize-soft", "ソフト", ResizeFilter::Soft),
-            ("resize-sharp", "シャープ", ResizeFilter::Sharp),
-        ] {
-            let mark = if current.filter == filter {
-                "●"
-            } else {
-                "○"
-            };
-            sub = sub.child(item(id, format!("{mark}  {label}")).on_click(cx.listener(
-                move |v, _, _, cx| {
-                    v.display_resize.filter = filter;
-                    v.apply_display_resize(cx);
-                },
-            )));
-        }
-        let linear_check = if current.linear_rgb { "✓" } else { " " };
-        let sharpen_check = if current.sharpen { "✓" } else { " " };
-        sub = sub
-            .child(separator())
-            .child(
-                item(
-                    "resize-linear",
-                    format!("{linear_check}  ガンマ補正あり（Linear RGB）"),
-                )
-                .on_click(cx.listener(|v, _, _, cx| {
-                    v.display_resize.linear_rgb = !v.display_resize.linear_rgb;
-                    v.apply_display_resize(cx);
-                })),
-            )
-            .child(
-                item(
-                    "resize-sharpen",
-                    format!("{sharpen_check}  軽いシャープネス"),
-                )
-                .on_click(cx.listener(|v, _, _, cx| {
-                    v.display_resize.sharpen = !v.display_resize.sharpen;
-                    v.apply_display_resize(cx);
-                })),
-            );
-        sub
-    }
-}
-
-impl Viewer {
-    fn apply_display_resize(&mut self, cx: &mut Context<Self>) {
-        self.service.set_display_resize(self.display_resize);
-        self.image_cache
-            .update(cx, |c, _| *c = ImageCache::default());
-        self.menu = None;
-        self.submenu_open = false;
-        self.resize_submenu_open = false;
-        cx.notify();
     }
 }
