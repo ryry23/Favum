@@ -3,7 +3,7 @@ use gpui::{
     Context, Div, InteractiveElement, MouseButton, MouseDownEvent, ParentElement, Styled, div, px,
     rgb,
 };
-use pixhive_application::viewing::ViewerCommand;
+use pixhive_application::viewing::{ViewerCommand, ViewerService};
 use std::path::{Component, Path, PathBuf};
 
 pub(super) const HEIGHT: f32 = 28.;
@@ -98,122 +98,119 @@ pub(super) fn visible_segments(segments: &[Segment], available_width: f32) -> (b
     (start > 0, &segments[start..])
 }
 
-impl Viewer {
-    pub(super) fn breadcrumb_segments(&self) -> Option<Vec<Segment>> {
-        let vm = self.service.view_model();
-        if vm.state().viewing || vm.is_home() || vm.favorites_list() || vm.opened_list() {
-            return None;
-        }
-        let root = vm.root()?;
-        let current = vm.folder()?;
-        let segments = build_segments(root, current);
-        if segments.is_empty() {
-            None
-        } else {
-            Some(segments)
-        }
+pub(super) fn breadcrumb_segments(service: &ViewerService) -> Option<Vec<Segment>> {
+    let vm = service.view_model();
+    if vm.state().viewing || vm.is_home() || vm.favorites_list() || vm.opened_list() {
+        return None;
+    }
+    let root = vm.root()?;
+    let current = vm.folder()?;
+    let segments = build_segments(root, current);
+    if segments.is_empty() {
+        None
+    } else {
+        Some(segments)
+    }
+}
+
+pub(super) fn render_breadcrumb(
+    segments: &[Segment],
+    width: f32,
+    disabled: bool,
+    cx: &mut Context<Viewer>,
+) -> Div {
+    let (truncated, shown) = visible_segments(segments, width);
+    let mut row = div()
+        .h(px(HEIGHT))
+        .w_full()
+        .bg(rgb(theme::BG_HOME_CARD))
+        .border_b_1()
+        .border_color(rgb(theme::BORDER_HOME_CARD))
+        .px(px(12.))
+        .flex()
+        .items_center()
+        .gap(px(2.))
+        .text_xs()
+        .overflow_hidden();
+
+    if truncated {
+        row = row
+            .child(div().text_color(rgb(theme::TEXT_MUTED)).child("…"))
+            .child(
+                div()
+                    .px(px(3.))
+                    .text_color(rgb(theme::TEXT_MUTED))
+                    .child("›"),
+            );
     }
 
-    pub(super) fn render_breadcrumb(
-        &self,
-        segments: &[Segment],
-        width: f32,
-        cx: &mut Context<Self>,
-    ) -> Div {
-        let (truncated, shown) = visible_segments(segments, width);
-        let disabled = self.service.view_model().is_picking();
-        let mut row = div()
-            .h(px(HEIGHT))
-            .w_full()
-            .bg(rgb(theme::BG_HOME_CARD))
-            .border_b_1()
-            .border_color(rgb(theme::BORDER_HOME_CARD))
-            .px(px(12.))
-            .flex()
-            .items_center()
-            .gap(px(2.))
-            .text_xs()
-            .overflow_hidden();
-
-        if truncated {
-            row = row
-                .child(div().text_color(rgb(theme::TEXT_MUTED)).child("…"))
-                .child(
-                    div()
-                        .px(px(3.))
-                        .text_color(rgb(theme::TEXT_MUTED))
-                        .child("›"),
-                );
+    for (idx, seg) in shown.iter().enumerate() {
+        if idx > 0 {
+            row = row.child(
+                div()
+                    .px(px(3.))
+                    .text_color(rgb(theme::TEXT_MUTED))
+                    .child("›"),
+            );
         }
-
-        for (idx, seg) in shown.iter().enumerate() {
-            if idx > 0 {
-                row = row.child(
-                    div()
-                        .px(px(3.))
-                        .text_color(rgb(theme::TEXT_MUTED))
-                        .child("›"),
-                );
-            }
-            if seg.current {
-                row = row.child(
-                    div()
-                        .px(px(4.))
-                        .py(px(2.))
-                        .text_color(rgb(theme::TEXT_PRIMARY))
-                        .whitespace_nowrap()
-                        .child(seg.label.clone()),
-                );
-            } else {
-                let target_left = seg.path.clone();
-                let target_mid = seg.path.clone();
-                let mut item = div()
-                    .id(("breadcrumb", idx))
+        if seg.current {
+            row = row.child(
+                div()
                     .px(px(4.))
                     .py(px(2.))
-                    .rounded(px(3.))
-                    .text_color(rgb(theme::TEXT_SECONDARY))
-                    .whitespace_nowrap();
-                if !disabled {
-                    item = item
-                        .cursor_pointer()
-                        .hover(|s| {
-                            s.bg(rgb(theme::BG_NAV_HOVER))
-                                .text_color(rgb(theme::TEXT_PRIMARY))
-                        })
-                        .on_mouse_down(
-                            MouseButton::Left,
-                            cx.listener(move |v, _: &MouseDownEvent, window, cx| {
-                                if v.menu.is_some()
-                                    || v.service.view_model().is_picking()
-                                    || window.is_fullscreen()
-                                {
-                                    return;
-                                }
-                                cx.stop_propagation();
-                                v.browser.update(cx, |b, _| b.set_reveal_tree(true));
-                                v.command(ViewerCommand::OpenFolder(target_left.clone()), cx);
-                            }),
-                        )
-                        .on_mouse_down(
-                            MouseButton::Middle,
-                            cx.listener(move |v, _: &MouseDownEvent, window, cx| {
-                                if v.menu.is_some()
-                                    || v.service.view_model().is_picking()
-                                    || window.is_fullscreen()
-                                {
-                                    return;
-                                }
-                                cx.stop_propagation();
-                                v.command(ViewerCommand::BackgroundFolder(target_mid.clone()), cx);
-                            }),
-                        );
-                }
-                row = row.child(item.child(seg.label.clone()));
+                    .text_color(rgb(theme::TEXT_PRIMARY))
+                    .whitespace_nowrap()
+                    .child(seg.label.clone()),
+            );
+        } else {
+            let target_left = seg.path.clone();
+            let target_mid = seg.path.clone();
+            let mut item = div()
+                .id(("breadcrumb", idx))
+                .px(px(4.))
+                .py(px(2.))
+                .rounded(px(3.))
+                .text_color(rgb(theme::TEXT_SECONDARY))
+                .whitespace_nowrap();
+            if !disabled {
+                item = item
+                    .cursor_pointer()
+                    .hover(|s| {
+                        s.bg(rgb(theme::BG_NAV_HOVER))
+                            .text_color(rgb(theme::TEXT_PRIMARY))
+                    })
+                    .on_mouse_down(
+                        MouseButton::Left,
+                        cx.listener(move |v, _: &MouseDownEvent, window, cx| {
+                            if v.menu.is_some()
+                                || v.service.view_model().is_picking()
+                                || window.is_fullscreen()
+                            {
+                                return;
+                            }
+                            cx.stop_propagation();
+                            v.browser.update(cx, |b, _| b.set_reveal_tree(true));
+                            v.command(ViewerCommand::OpenFolder(target_left.clone()), cx);
+                        }),
+                    )
+                    .on_mouse_down(
+                        MouseButton::Middle,
+                        cx.listener(move |v, _: &MouseDownEvent, window, cx| {
+                            if v.menu.is_some()
+                                || v.service.view_model().is_picking()
+                                || window.is_fullscreen()
+                            {
+                                return;
+                            }
+                            cx.stop_propagation();
+                            v.command(ViewerCommand::BackgroundFolder(target_mid.clone()), cx);
+                        }),
+                    );
             }
+            row = row.child(item.child(seg.label.clone()));
         }
-        row
     }
+    row
 }
 
 #[cfg(test)]

@@ -111,7 +111,11 @@ lib.rs (Viewer)       （子 Entity 接続・コマンド振り分け・poll・�
 
 - **`lib.rs` のルート入力ハンドラ分離（完了: 2026-12-21）**
   - `bind_root_events` / `handle_mouse_move` / `handle_mouse_up` / `handle_key_down` / `handle_left_down` / `handle_scroll` → 新規 `input.rs` へ分離（`lib.rs` は 649 → 362 行）。
-- 各パネルの描画メソッドで `&mut Viewer` を不要にできるものを「必要な読み取り値 + `cx`（またはコールバック）」へ切り替え、`impl Viewer` が置かれるファイル数を削減する（未着手）。
+- 各パネルの描画メソッドで `&mut Viewer` を不要にできるものを「必要な読み取り値 + `cx`（またはコールバック）」へ切り替え、`impl Viewer` が置かれるファイル数を削減する（進行中: 13 → 10 ファイル）。
+  - `breadcrumb.rs`（完了: 2026-12-21）: `breadcrumb_segments` / `render_breadcrumb` を自由関数へ。
+  - `title_bar.rs`（完了: 2026-12-21）: `nav_button` / `title_bar` を自由関数へ。
+  - `menus/mod.rs`（完了: 2026-12-21）: `popup` 以下を `&ViewerService` + `submenu_open` を受け取る自由関数へ（`MainMenuContext` 導入で `too_many_arguments` 抑止も解消）。
+  - 残り: `tab_strip.rs`, `volume.rs`, `home/mod.rs`, `browser/mod.rs`, `sidebar/mod.rs`, `nav_tree/mod.rs`, `image_pane/mod.rs`, `seek_bar/mod.rs`（＋ `lib.rs`, `input.rs`）。
 
 ---
 

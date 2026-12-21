@@ -81,7 +81,7 @@ impl Viewer {
                     .child(self.render_home(width, height, window, cx)),
             );
         }
-        let breadcrumb = self.breadcrumb_segments();
+        let breadcrumb = breadcrumb::breadcrumb_segments(&self.service);
         let top = title_bar::HEIGHT
             + if breadcrumb.is_some() {
                 breadcrumb::HEIGHT
@@ -96,7 +96,12 @@ impl Viewer {
                     .top(px(title_bar::HEIGHT))
                     .right_0()
                     .h(px(breadcrumb::HEIGHT))
-                    .child(self.render_breadcrumb(segments, width, cx)),
+                    .child(breadcrumb::render_breadcrumb(
+                        segments,
+                        width,
+                        self.service.view_model().is_picking(),
+                        cx,
+                    )),
             );
         }
         let height = (h - top).max(0.);

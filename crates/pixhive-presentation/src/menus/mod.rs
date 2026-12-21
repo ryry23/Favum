@@ -7,360 +7,397 @@ use pixhive_application::viewing::NavGroup;
 use std::path::PathBuf;
 pub(crate) use target::{MenuTarget, Popup};
 
-impl Viewer {
-    pub(super) fn popup(
-        &self,
-        popup: &Popup,
-        w: f32,
-        h: f32,
-        fullscreen: bool,
-        cx: &mut Context<Self>,
-    ) -> Div {
-        let pos = popup.position;
-        let viewing =
-            !popup.main_menu && popup.target.is_none() && self.service.view_model().state().viewing;
-        let reserve = match &popup.target {
-            Some(target) => target.reserve_height(),
-            None if popup.main_menu => 112.,
-            None if viewing => 188.,
-            None => 80.,
-        };
-        let x = f32::from(pos.x).min((w - if viewing { 360. } else { 182. }).max(0.));
-        let y = f32::from(pos.y).min((h - reserve).max(0.));
-        let overlay = div()
-            .absolute()
-            .inset_0()
-            .text_sm()
-            .on_mouse_down(
-                MouseButton::Middle,
-                cx.listener(|v, _, window, cx| {
-                    if v.service.view_model().state().viewing
-                        && !v.service.view_model().is_picking()
-                    {
-                        cx.stop_propagation();
-                        v.escape(window, cx);
-                    }
-                }),
-            )
-            .on_mouse_down(
-                MouseButton::Left,
-                cx.listener(|v, _, _, cx| {
-                    v.menu = None;
-                    v.submenu_open = false;
+pub(super) fn popup(
+    service: &ViewerService,
+    submenu_open: bool,
+    popup: &Popup,
+    w: f32,
+    h: f32,
+    fullscreen: bool,
+    cx: &mut Context<Viewer>,
+) -> Div {
+    let pos = popup.position;
+    let viewing =
+        !popup.main_menu && popup.target.is_none() && service.view_model().state().viewing;
+    let reserve = match &popup.target {
+        Some(target) => target.reserve_height(),
+        None if popup.main_menu => 112.,
+        None if viewing => 188.,
+        None => 80.,
+    };
+    let x = f32::from(pos.x).min((w - if viewing { 360. } else { 182. }).max(0.));
+    let y = f32::from(pos.y).min((h - reserve).max(0.));
+    let overlay = div()
+        .absolute()
+        .inset_0()
+        .text_sm()
+        .on_mouse_down(
+            MouseButton::Middle,
+            cx.listener(|v, _, window, cx| {
+                if v.service.view_model().state().viewing && !v.service.view_model().is_picking() {
                     cx.stop_propagation();
-                    cx.notify();
-                }),
-            );
-        if let Some(target) = popup.target.clone() {
-            let menu = self.target_menu(x, y, target, cx);
-            return overlay.child(menu);
-        }
-        self.main_menu(overlay, x, y, w, popup.main_menu, viewing, fullscreen, cx)
+                    v.escape(window, cx);
+                }
+            }),
+        )
+        .on_mouse_down(
+            MouseButton::Left,
+            cx.listener(|v, _, _, cx| {
+                v.menu = None;
+                v.submenu_open = false;
+                cx.stop_propagation();
+                cx.notify();
+            }),
+        );
+    if let Some(target) = popup.target.clone() {
+        return overlay.child(target_menu(service, x, y, target, cx));
     }
+    let menu_ctx = MainMenuContext {
+        x,
+        y,
+        w,
+        is_main: popup.main_menu,
+        viewing,
+        fullscreen,
+        submenu_open,
+    };
+    main_menu(service, overlay, menu_ctx, cx)
+}
 
-    fn target_menu(&self, x: f32, y: f32, target: MenuTarget, cx: &mut Context<Self>) -> Div {
-        let menu = panel(x, y);
-        match target {
-            MenuTarget::Tab { index, path, file } => self.tab_menu(menu, index, path, file, cx),
-            MenuTarget::Registered(folder) => self.registered_menu(menu, folder, cx),
-            MenuTarget::Favorite(folder) => self.favorite_menu(menu, folder, cx),
-            MenuTarget::TreeFolder(folder) => self.tree_folder_menu(menu, folder, cx),
-            MenuTarget::ListFolder { index, path } => self.list_folder_menu(menu, index, path, cx),
-            MenuTarget::ListFile { index, path } => self.list_file_menu(menu, index, path, cx),
-        }
+fn target_menu(
+    service: &ViewerService,
+    x: f32,
+    y: f32,
+    target: MenuTarget,
+    cx: &mut Context<Viewer>,
+) -> Div {
+    let menu = panel(x, y);
+    match target {
+        MenuTarget::Tab { index, path, file } => tab_menu(menu, index, path, file, cx),
+        MenuTarget::Registered(folder) => registered_menu(service, menu, folder, cx),
+        MenuTarget::Favorite(folder) => favorite_menu(service, menu, folder, cx),
+        MenuTarget::TreeFolder(folder) => tree_folder_menu(service, menu, folder, cx),
+        MenuTarget::ListFolder { index, path } => list_folder_menu(service, menu, index, path, cx),
+        MenuTarget::ListFile { index, path } => list_file_menu(menu, index, path, cx),
     }
+}
 
-    fn tab_menu(
-        &self,
-        mut menu: Div,
-        index: usize,
-        path: Option<PathBuf>,
-        file: bool,
-        cx: &mut Context<Self>,
-    ) -> Div {
-        menu = menu.child(item("tab-close-menu", "閉じる").on_click(
+fn tab_menu(
+    mut menu: Div,
+    index: usize,
+    path: Option<PathBuf>,
+    file: bool,
+    cx: &mut Context<Viewer>,
+) -> Div {
+    menu =
+        menu.child(item("tab-close-menu", "閉じる").on_click(
             cx.listener(move |v, _, _, cx| v.command(ViewerCommand::CloseTab(index), cx)),
         ));
-        if let Some(path) = path {
-            let label = if file {
-                "エクスプローラで表示"
-            } else {
-                "エクスプローラで開く"
-            };
-            menu = menu.child(item("tab-explorer", label).on_click(cx.listener(
+    if let Some(path) = path {
+        let label = if file {
+            "エクスプローラで表示"
+        } else {
+            "エクスプローラで開く"
+        };
+        menu = menu.child(
+            item("tab-explorer", label).on_click(cx.listener(move |v, _, _, cx| {
+                v.command(ViewerCommand::OpenInExplorer(path.clone()), cx)
+            })),
+        );
+    }
+    menu
+}
+
+fn registered_menu(
+    service: &ViewerService,
+    mut menu: Div,
+    folder: PathBuf,
+    cx: &mut Context<Viewer>,
+) -> Div {
+    let (open_bg, reveal, remove) = (folder.clone(), folder.clone(), folder.clone());
+    if service.view_model().tree_open() == Some(&folder) {
+        menu = menu.child(item("collapse", "折りたたむ").on_click(
+            cx.listener(|v, _, _, cx| v.command(ViewerCommand::CollapseTree(NavGroup::Opened), cx)),
+        ));
+    }
+    menu.child(
+        item("registered-new-tab", "新しいタブで開く").on_click(cx.listener(move |v, _, _, cx| {
+            v.command(ViewerCommand::BackgroundOpened(open_bg.clone()), cx)
+        })),
+    )
+    .child(
+        item("registered-explorer", "エクスプローラで開く").on_click(cx.listener(
+            move |v, _, _, cx| v.command(ViewerCommand::OpenInExplorer(reveal.clone()), cx),
+        )),
+    )
+    .child(separator())
+    .child(item("unlist", "一覧から外す").on_click(
+        cx.listener(move |v, _, _, cx| v.command(ViewerCommand::RemoveOpened(remove.clone()), cx)),
+    ))
+}
+
+fn favorite_menu(
+    service: &ViewerService,
+    mut menu: Div,
+    folder: PathBuf,
+    cx: &mut Context<Viewer>,
+) -> Div {
+    let (open_bg, reveal, remove) = (folder.clone(), folder.clone(), folder.clone());
+    if service
+        .view_model()
+        .is_expanded(NavGroup::Favorites, &folder, &folder)
+    {
+        menu = menu.child(
+            item("collapse-favorite", "折りたたむ").on_click(cx.listener(|v, _, _, cx| {
+                v.command(ViewerCommand::CollapseTree(NavGroup::Favorites), cx)
+            })),
+        );
+    }
+    menu.child(
+        item("favorite-new-tab", "新しいタブで開く").on_click(cx.listener(move |v, _, _, cx| {
+            v.command(ViewerCommand::BackgroundFavorite(open_bg.clone()), cx)
+        })),
+    )
+    .child(item("favorite-explorer", "エクスプローラで開く").on_click(
+        cx.listener(move |v, _, _, cx| {
+            v.command(ViewerCommand::OpenInExplorer(reveal.clone()), cx)
+        }),
+    ))
+    .child(item("unfavorite", "お気に入りから外す").on_click(
+        cx.listener(move |v, _, _, cx| {
+            v.command(ViewerCommand::RemoveFavorite(remove.clone()), cx)
+        }),
+    ))
+}
+
+fn tree_folder_menu(
+    service: &ViewerService,
+    menu: Div,
+    folder: PathBuf,
+    cx: &mut Context<Viewer>,
+) -> Div {
+    let (open_bg, path) = (folder.clone(), folder.clone());
+    let label = favorite_toggle_label(service, &path);
+    menu.child(
+        item("tree-new-tab", "新しいタブで開く").on_click(cx.listener(move |v, _, _, cx| {
+            v.command(ViewerCommand::BackgroundFolder(open_bg.clone()), cx)
+        })),
+    )
+    .child(item("favorite-toggle", label).on_click(
+        cx.listener(move |v, _, _, cx| v.command(ViewerCommand::ToggleFavorite(path.clone()), cx)),
+    ))
+    .child(item("explorer", "エクスプローラで開く").on_click(
+        cx.listener(move |v, _, _, cx| {
+            v.command(ViewerCommand::OpenInExplorer(folder.clone()), cx)
+        }),
+    ))
+}
+
+fn list_folder_menu(
+    service: &ViewerService,
+    menu: Div,
+    index: usize,
+    path: PathBuf,
+    cx: &mut Context<Viewer>,
+) -> Div {
+    let (reveal, favorite) = (path.clone(), path);
+    let label = favorite_toggle_label(service, &favorite);
+    menu.child(
+        item("list-open", "開く").on_click(
+            cx.listener(move |v, _, _, cx| v.command(ViewerCommand::OpenItem(index), cx)),
+        ),
+    )
+    .child(item("list-new-tab", "新しいタブで開く").on_click(
+        cx.listener(move |v, _, _, cx| v.command(ViewerCommand::BackgroundItem(index), cx)),
+    ))
+    .child(item("list-explorer", "エクスプローラで開く").on_click(
+        cx.listener(move |v, _, _, cx| {
+            v.command(ViewerCommand::OpenInExplorer(reveal.clone()), cx)
+        }),
+    ))
+    .child(
+        item("list-favorite", label).on_click(cx.listener(move |v, _, _, cx| {
+            v.command(ViewerCommand::ToggleFavorite(favorite.clone()), cx)
+        })),
+    )
+}
+
+fn list_file_menu(menu: Div, index: usize, path: PathBuf, cx: &mut Context<Viewer>) -> Div {
+    menu.child(
+        item("list-open", "開く").on_click(
+            cx.listener(move |v, _, _, cx| v.command(ViewerCommand::OpenItem(index), cx)),
+        ),
+    )
+    .child(item("list-new-tab", "新しいタブで開く").on_click(
+        cx.listener(move |v, _, _, cx| v.command(ViewerCommand::BackgroundItem(index), cx)),
+    ))
+    .child(item("list-explorer", "エクスプローラで表示").on_click(
+        cx.listener(move |v, _, _, cx| v.command(ViewerCommand::OpenInExplorer(path.clone()), cx)),
+    ))
+}
+
+fn favorite_toggle_label(service: &ViewerService, path: &std::path::Path) -> &'static str {
+    if service.view_model().favorites().any(|p| p == path) {
+        "お気に入りから外す"
+    } else {
+        "お気に入りに追加"
+    }
+}
+
+struct MainMenuContext {
+    x: f32,
+    y: f32,
+    w: f32,
+    is_main: bool,
+    viewing: bool,
+    fullscreen: bool,
+    submenu_open: bool,
+}
+
+fn main_menu(
+    service: &ViewerService,
+    mut overlay: Div,
+    ctx: MainMenuContext,
+    cx: &mut Context<Viewer>,
+) -> Div {
+    let MainMenuContext {
+        x,
+        y,
+        w,
+        is_main,
+        viewing,
+        fullscreen,
+        submenu_open,
+    } = ctx;
+    let mut menu = panel(x, y);
+    if viewing {
+        if service.view_model().media_path().is_none() {
+            menu = menu.child(submenu("表示モード", cx));
+        }
+        if let Some(path) = service.view_model().viewing_path().cloned() {
+            menu = menu.child(item("reveal", "エクスプローラで表示").on_click(cx.listener(
                 move |v, _, _, cx| v.command(ViewerCommand::OpenInExplorer(path.clone()), cx),
             )));
         }
-        menu
-    }
-
-    fn registered_menu(&self, mut menu: Div, folder: PathBuf, cx: &mut Context<Self>) -> Div {
-        let (open_bg, reveal, remove) = (folder.clone(), folder.clone(), folder.clone());
-        if self.service.view_model().tree_open() == Some(&folder) {
-            menu = menu.child(item("collapse", "折りたたむ").on_click(cx.listener(
-                |v, _, _, cx| v.command(ViewerCommand::CollapseTree(NavGroup::Opened), cx),
-            )));
-        }
-        menu.child(
-            item("registered-new-tab", "新しいタブで開く").on_click(cx.listener(
-                move |v, _, _, cx| v.command(ViewerCommand::BackgroundOpened(open_bg.clone()), cx),
-            )),
-        )
-        .child(
-            item("registered-explorer", "エクスプローラで開く").on_click(cx.listener(
-                move |v, _, _, cx| v.command(ViewerCommand::OpenInExplorer(reveal.clone()), cx),
-            )),
-        )
-        .child(separator())
-        .child(
-            item("unlist", "一覧から外す").on_click(cx.listener(move |v, _, _, cx| {
-                v.command(ViewerCommand::RemoveOpened(remove.clone()), cx)
-            })),
-        )
-    }
-
-    fn favorite_menu(&self, mut menu: Div, folder: PathBuf, cx: &mut Context<Self>) -> Div {
-        let (open_bg, reveal, remove) = (folder.clone(), folder.clone(), folder.clone());
-        if self
-            .service
-            .view_model()
-            .is_expanded(NavGroup::Favorites, &folder, &folder)
-        {
+        if !fullscreen {
             menu = menu.child(
-                item("collapse-favorite", "折りたたむ").on_click(cx.listener(|v, _, _, cx| {
-                    v.command(ViewerCommand::CollapseTree(NavGroup::Favorites), cx)
-                })),
+                item("fullscreen", "全画面")
+                    .child("F")
+                    .on_click(cx.listener(|v, _, window, cx| {
+                        v.menu = None;
+                        v.submenu_open = false;
+                        v.toggle_fullscreen(window, cx);
+                    })),
             );
         }
-        menu.child(
-            item("favorite-new-tab", "新しいタブで開く").on_click(cx.listener(
-                move |v, _, _, cx| {
-                    v.command(ViewerCommand::BackgroundFavorite(open_bg.clone()), cx)
-                },
-            )),
-        )
-        .child(
-            item("favorite-explorer", "エクスプローラで開く").on_click(cx.listener(
-                move |v, _, _, cx| v.command(ViewerCommand::OpenInExplorer(reveal.clone()), cx),
-            )),
-        )
-        .child(
-            item("unfavorite", "お気に入りから外す").on_click(cx.listener(move |v, _, _, cx| {
-                v.command(ViewerCommand::RemoveFavorite(remove.clone()), cx)
-            })),
-        )
-    }
-
-    fn tree_folder_menu(&self, menu: Div, folder: PathBuf, cx: &mut Context<Self>) -> Div {
-        let (open_bg, path) = (folder.clone(), folder.clone());
-        let label = self.favorite_toggle_label(&path);
-        menu.child(
-            item("tree-new-tab", "新しいタブで開く").on_click(cx.listener(move |v, _, _, cx| {
-                v.command(ViewerCommand::BackgroundFolder(open_bg.clone()), cx)
-            })),
-        )
-        .child(
-            item("favorite-toggle", label).on_click(cx.listener(move |v, _, _, cx| {
-                v.command(ViewerCommand::ToggleFavorite(path.clone()), cx)
-            })),
-        )
-        .child(
-            item("explorer", "エクスプローラで開く").on_click(cx.listener(move |v, _, _, cx| {
-                v.command(ViewerCommand::OpenInExplorer(folder.clone()), cx)
-            })),
-        )
-    }
-
-    fn list_folder_menu(
-        &self,
-        menu: Div,
-        index: usize,
-        path: PathBuf,
-        cx: &mut Context<Self>,
-    ) -> Div {
-        let (reveal, favorite) = (path.clone(), path);
-        let label = self.favorite_toggle_label(&favorite);
-        menu.child(item("list-open", "開く").on_click(
-            cx.listener(move |v, _, _, cx| v.command(ViewerCommand::OpenItem(index), cx)),
-        ))
-        .child(item("list-new-tab", "新しいタブで開く").on_click(
-            cx.listener(move |v, _, _, cx| v.command(ViewerCommand::BackgroundItem(index), cx)),
-        ))
-        .child(
-            item("list-explorer", "エクスプローラで開く").on_click(cx.listener(
-                move |v, _, _, cx| v.command(ViewerCommand::OpenInExplorer(reveal.clone()), cx),
-            )),
-        )
-        .child(
-            item("list-favorite", label).on_click(cx.listener(move |v, _, _, cx| {
-                v.command(ViewerCommand::ToggleFavorite(favorite.clone()), cx)
-            })),
-        )
-    }
-
-    fn list_file_menu(
-        &self,
-        menu: Div,
-        index: usize,
-        path: PathBuf,
-        cx: &mut Context<Self>,
-    ) -> Div {
-        menu.child(item("list-open", "開く").on_click(
-            cx.listener(move |v, _, _, cx| v.command(ViewerCommand::OpenItem(index), cx)),
-        ))
-        .child(item("list-new-tab", "新しいタブで開く").on_click(
-            cx.listener(move |v, _, _, cx| v.command(ViewerCommand::BackgroundItem(index), cx)),
-        ))
-        .child(
-            item("list-explorer", "エクスプローラで表示").on_click(cx.listener(
-                move |v, _, _, cx| v.command(ViewerCommand::OpenInExplorer(path.clone()), cx),
-            )),
-        )
-    }
-
-    fn favorite_toggle_label(&self, path: &std::path::Path) -> &'static str {
-        if self.service.view_model().favorites().any(|p| p == path) {
-            "お気に入りから外す"
-        } else {
-            "お気に入りに追加"
-        }
-    }
-
-    #[expect(
-        clippy::too_many_arguments,
-        reason = "main_menu の描画に必要な座標と状態を受け取る"
-    )]
-    fn main_menu(
-        &self,
-        mut overlay: Div,
-        x: f32,
-        y: f32,
-        w: f32,
-        is_main: bool,
-        viewing: bool,
-        fullscreen: bool,
-        cx: &mut Context<Self>,
-    ) -> Div {
-        let mut menu = panel(x, y);
-        if viewing {
-            if self.service.view_model().media_path().is_none() {
-                menu = menu.child(submenu("表示モード", cx));
-            }
-            if let Some(path) = self.service.view_model().viewing_path().cloned() {
-                menu = menu.child(item("reveal", "エクスプローラで表示").on_click(cx.listener(
-                    move |v, _, _, cx| v.command(ViewerCommand::OpenInExplorer(path.clone()), cx),
+        if fullscreen || service.view_model().can_navigate(Step::Back) {
+            let label = if fullscreen {
+                "全画面を解除"
+            } else {
+                "一覧に戻る"
+            };
+            menu = menu
+                .child(separator())
+                .child(item("close", label).child("Esc").on_click(cx.listener(
+                    |v, _, window, cx| {
+                        v.menu = None;
+                        v.submenu_open = false;
+                        v.escape(window, cx)
+                    },
                 )));
-            }
-            if !fullscreen {
-                menu = menu.child(
-                    item("fullscreen", "全画面")
-                        .child("F")
-                        .on_click(cx.listener(|v, _, window, cx| {
-                            v.menu = None;
-                            v.submenu_open = false;
-                            v.toggle_fullscreen(window, cx);
-                        })),
-                );
-            }
-            if fullscreen || self.service.view_model().can_navigate(Step::Back) {
-                let label = if fullscreen {
-                    "全画面を解除"
-                } else {
-                    "一覧に戻る"
-                };
-                menu = menu
-                    .child(separator())
-                    .child(item("close", label).child("Esc").on_click(cx.listener(
-                        |v, _, window, cx| {
-                            v.menu = None;
-                            v.submenu_open = false;
-                            v.escape(window, cx)
-                        },
-                    )));
-            }
-        } else {
-            let has_recent = self.service.view_model().recent().next().is_some();
-            if has_recent {
-                menu = panel_width(x, y, RECENT_MENU);
-            }
-            menu = menu.child(
-                item("open", "フォルダを開く…")
-                    .child("Ctrl+O")
-                    .on_click(cx.listener(|v, _, _, cx| v.command(ViewerCommand::PickFolder, cx))),
-            );
-            if has_recent {
-                menu = menu.child(submenu("最近のフォルダ", cx));
-            }
         }
-        overlay = overlay.child(
-            menu.child(separator())
-                .child(item("quit", "終了").on_click(|_, window, _| window.remove_window())),
+    } else {
+        let has_recent = service.view_model().recent().next().is_some();
+        if has_recent {
+            menu = panel_width(x, y, RECENT_MENU);
+        }
+        menu = menu.child(
+            item("open", "フォルダを開く…")
+                .child("Ctrl+O")
+                .on_click(cx.listener(|v, _, _, cx| v.command(ViewerCommand::PickFolder, cx))),
         );
-        if is_main
-            && self.submenu_open
-            && let Some(sub) = self.recent_submenu(x, y, w, cx)
-        {
-            overlay = overlay.child(sub);
+        if has_recent {
+            menu = menu.child(submenu("最近のフォルダ", cx));
         }
-        if viewing && self.submenu_open {
-            overlay = overlay.child(self.display_mode_submenu(x, y, w, cx));
-        }
-        overlay
     }
+    overlay = overlay.child(
+        menu.child(separator())
+            .child(item("quit", "終了").on_click(|_, window, _| window.remove_window())),
+    );
+    if is_main
+        && submenu_open
+        && let Some(sub) = recent_submenu(service, x, y, w, cx)
+    {
+        overlay = overlay.child(sub);
+    }
+    if viewing && submenu_open {
+        overlay = overlay.child(display_mode_submenu(service, x, y, w, cx));
+    }
+    overlay
+}
 
-    fn recent_submenu(&self, x: f32, y: f32, w: f32, cx: &mut Context<Self>) -> Option<Div> {
-        let recent: Vec<_> = self.service.view_model().recent().cloned().collect();
-        if recent.is_empty() {
-            return None;
-        }
-        let right = (w - (x + RECENT_MENU)).max(0.);
-        let (left, sub_w) = if right >= 180. {
-            (x + RECENT_MENU, right.min(640.))
-        } else {
-            let sub_w = x.clamp(180., 640.);
-            ((x - sub_w).max(0.), sub_w)
-        };
-        let mut sub = panel_width(left, y + 36., sub_w);
-        for (index, path) in recent.into_iter().enumerate() {
-            let open = path.clone();
-            sub = sub.child(recent_row(("recent", index), wrapped_path(&path)).on_click(
-                cx.listener(move |v, _, _, cx| {
-                    v.command(ViewerCommand::OpenRecent(open.clone()), cx)
-                }),
-            ));
-        }
-        Some(sub)
+fn recent_submenu(
+    service: &ViewerService,
+    x: f32,
+    y: f32,
+    w: f32,
+    cx: &mut Context<Viewer>,
+) -> Option<Div> {
+    let recent: Vec<_> = service.view_model().recent().cloned().collect();
+    if recent.is_empty() {
+        return None;
     }
+    let right = (w - (x + RECENT_MENU)).max(0.);
+    let (left, sub_w) = if right >= 180. {
+        (x + RECENT_MENU, right.min(640.))
+    } else {
+        let sub_w = x.clamp(180., 640.);
+        ((x - sub_w).max(0.), sub_w)
+    };
+    let mut sub = panel_width(left, y + 36., sub_w);
+    for (index, path) in recent.into_iter().enumerate() {
+        let open = path.clone();
+        sub = sub.child(recent_row(("recent", index), wrapped_path(&path)).on_click(
+            cx.listener(move |v, _, _, cx| v.command(ViewerCommand::OpenRecent(open.clone()), cx)),
+        ));
+    }
+    Some(sub)
+}
 
-    fn display_mode_submenu(&self, x: f32, y: f32, w: f32, cx: &mut Context<Self>) -> Div {
-        let sub_w = 220.;
-        let left = if x + 180. + sub_w <= w {
-            x + 180.
+fn display_mode_submenu(
+    service: &ViewerService,
+    x: f32,
+    y: f32,
+    w: f32,
+    cx: &mut Context<Viewer>,
+) -> Div {
+    let sub_w = 220.;
+    let left = if x + 180. + sub_w <= w {
+        x + 180.
+    } else {
+        (x - sub_w).max(0.)
+    };
+    let mut sub = panel_width(left, y, sub_w);
+    for (id, label, mode) in [
+        ("single", "1枚表示", DisplayMode::Single),
+        ("to-left", "見開き（右→左）", DisplayMode::ToLeft),
+        ("to-right", "見開き（左→右）", DisplayMode::ToRight),
+    ] {
+        let mark = if service.view_model().display_mode() == mode {
+            "●"
         } else {
-            (x - sub_w).max(0.)
+            "○"
         };
-        let mut sub = panel_width(left, y, sub_w);
-        for (id, label, mode) in [
-            ("single", "1枚表示", DisplayMode::Single),
-            ("to-left", "見開き（右→左）", DisplayMode::ToLeft),
-            ("to-right", "見開き（左→右）", DisplayMode::ToRight),
-        ] {
-            let mark = if self.service.view_model().display_mode() == mode {
-                "●"
-            } else {
-                "○"
-            };
-            sub = sub.child(item(id, format!("{mark}  {label}")).on_click(
-                cx.listener(move |v, _, _, cx| v.command(ViewerCommand::SetDisplayMode(mode), cx)),
-            ));
-        }
-        let spread_cover = self.service.view_model().spread_cover();
-        let check = if spread_cover { "✓" } else { " " };
-        sub = sub.child(separator()).child(
-            item("spread-cover", format!("{check}  表紙を単独表示")).on_click(cx.listener(
-                move |v, _, _, cx| v.command(ViewerCommand::SetSpreadCover(!spread_cover), cx),
-            )),
-        );
-        sub
+        sub = sub.child(item(id, format!("{mark}  {label}")).on_click(
+            cx.listener(move |v, _, _, cx| v.command(ViewerCommand::SetDisplayMode(mode), cx)),
+        ));
     }
+    let spread_cover = service.view_model().spread_cover();
+    let check = if spread_cover { "✓" } else { " " };
+    sub = sub.child(separator()).child(
+        item("spread-cover", format!("{check}  表紙を単独表示")).on_click(cx.listener(
+            move |v, _, _, cx| v.command(ViewerCommand::SetSpreadCover(!spread_cover), cx),
+        )),
+    );
+    sub
 }

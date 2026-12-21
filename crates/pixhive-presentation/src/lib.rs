@@ -343,10 +343,18 @@ impl Viewer {
             root = root.child(list);
         }
         if !fullscreen {
-            root = root.child(self.title_bar(window, cx));
+            root = root.child(title_bar::title_bar(self, window, cx));
         }
         if let Some(pos) = &self.menu {
-            root = root.child(self.popup(pos, width, height, fullscreen, cx));
+            root = root.child(menus::popup(
+                &self.service,
+                self.submenu_open,
+                pos,
+                width,
+                height,
+                fullscreen,
+                cx,
+            ));
         }
         root
     }
