@@ -37,11 +37,31 @@ struct SaveSlot {
     hurry: bool,
 }
 
-pub struct FileSettingsStore {
+struct StoreInner {
     directory: PathBuf,
     slot: Arc<(Mutex<SaveSlot>, Condvar)>,
-    writer: Option<thread::JoinHandle<()>>,
+    writer: Mutex<Option<thread::JoinHandle<()>>>,
 }
+
+impl Drop for StoreInner {
+    fn drop(&mut self) {
+        let (lock, wake) = &*self.slot;
+        let mut slot = lock.lock().unwrap();
+        if thread::panicking() {
+            slot.pending = None;
+        }
+        slot.hurry = true;
+        slot.stop = true;
+        wake.notify_one();
+        drop(slot);
+        if let Some(writer) = self.writer.lock().unwrap().take() {
+            let _ = writer.join();
+        }
+    }
+}
+
+#[derive(Clone)]
+pub struct FileSettingsStore(Arc<StoreInner>);
 
 impl FileSettingsStore {
     pub fn new(directory: PathBuf) -> Self {
@@ -60,16 +80,16 @@ impl FileSettingsStore {
         let shared = slot.clone();
         let writing = directory.clone();
         let writer = thread::spawn(move || write_settings(writing, shared));
-        Self {
+        Self(Arc::new(StoreInner {
             directory,
             slot,
-            writer: Some(writer),
-        }
+            writer: Mutex::new(Some(writer)),
+        }))
     }
 
     #[cfg(test)]
     fn flush(&self) {
-        let (lock, wake) = &*self.slot;
+        let (lock, wake) = &*self.0.slot;
         let mut slot = lock.lock().unwrap();
         let target = slot.queued;
         slot.hurry = true;
@@ -78,23 +98,6 @@ impl FileSettingsStore {
             slot = wake.wait(slot).unwrap();
         }
         slot.hurry = false;
-    }
-}
-
-impl Drop for FileSettingsStore {
-    fn drop(&mut self) {
-        let (lock, wake) = &*self.slot;
-        let mut slot = lock.lock().unwrap();
-        if thread::panicking() {
-            slot.pending = None;
-        }
-        slot.hurry = true;
-        slot.stop = true;
-        wake.notify_one();
-        drop(slot);
-        if let Some(writer) = self.writer.take() {
-            let _ = writer.join();
-        }
     }
 }
 
@@ -158,7 +161,7 @@ fn write_file(directory: &Path, settings: &AppSettings) -> Result<(), String> {
 impl SettingsStore for FileSettingsStore {
     fn load(&mut self) -> Result<AppSettings, pixhive_application::error::ViewerError> {
         use pixhive_application::error::ViewerError;
-        let path = self.directory.join("app-settings.ron");
+        let path = self.0.directory.join("app-settings.ron");
         if path.exists() {
             return ron::from_str::<SettingsDto>(
                 &std::fs::read_to_string(path)
@@ -167,7 +170,7 @@ impl SettingsStore for FileSettingsStore {
             .map(Into::into)
             .map_err(|e| ViewerError::SettingsLoad(e.to_string()));
         }
-        let legacy = self.directory.join("settings.ron");
+        let legacy = self.0.directory.join("settings.ron");
         if !legacy.exists() {
             return Ok(AppSettings::default());
         }
@@ -194,7 +197,7 @@ impl SettingsStore for FileSettingsStore {
                 "異常終了中の設定更新を中止しました".into(),
             ));
         }
-        let (lock, wake) = &*self.slot;
+        let (lock, wake) = &*self.0.slot;
         let mut slot = lock.lock().unwrap();
         slot.pending = Some(settings.clone());
         slot.queued += 1;
@@ -362,7 +365,7 @@ mod tests {
         store.save(&first).unwrap();
         store.save(&second).unwrap();
         store.flush();
-        let writes = store.slot.0.lock().unwrap().writes;
+        let writes = store.0.slot.0.lock().unwrap().writes;
         drop(store);
         let mut again = FileSettingsStore::new(dir.clone());
         let loaded = again.load().unwrap();

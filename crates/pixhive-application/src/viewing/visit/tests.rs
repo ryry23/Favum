@@ -444,3 +444,98 @@ fn ended_media_removes_saved_position_and_nan_seek_is_ignored() {
             .any(|(p, _)| p == Path::new("r/a.mp4"))
     );
 }
+
+#[test]
+fn open_bookmark_failure_preserves_tab_root_and_home_state() {
+    let (mut s, io, _) = setup();
+    s.execute(ViewerCommand::OpenRoot("root".into()));
+    s.poll();
+    s.execute(ViewerCommand::AddBookmark("root/missing".into()));
+    s.execute(ViewerCommand::OpenHome);
+    assert!(s.is_home());
+    assert_eq!(s.root(), None);
+
+    s.execute(ViewerCommand::OpenBookmark("root/missing".into()));
+    if let BackgroundEvent::Visited { result, .. } = &mut io.borrow_mut().events[0] {
+        *result = Err(crate::error::ViewerError::FolderUnavailable);
+    }
+    s.poll();
+    assert!(s.is_home());
+    assert_eq!(s.root(), None);
+}
+
+#[test]
+fn temp_root_background_tab_completes_after_switching_active_tab() {
+    let (mut s, io, _) = setup();
+    s.execute(ViewerCommand::OpenRecent("temp_root".into()));
+    s.poll();
+    assert_eq!(s.root(), Some(&PathBuf::from("temp_root")));
+
+    s.execute(ViewerCommand::BackgroundLibrary("other".into()));
+    s.poll();
+    let count_before = s.tab_count();
+    let other_index = s.active_index() + 1;
+
+    s.execute(ViewerCommand::BackgroundFolder("temp_root/sub".into()));
+    // Switch active tab to "other" before background visit completes.
+    s.execute(ViewerCommand::SelectTab(other_index));
+    s.poll();
+    assert_eq!(s.tab_count(), count_before + 1);
+    assert!(
+        (0..s.tab_count()).any(|i| s.tab_folder(i) == Some(&PathBuf::from("temp_root/sub"))),
+        "background temp_root/sub tab should be added even after switching active tab"
+    );
+    let _ = io;
+}
+
+#[test]
+fn open_in_explorer_uses_resolved_root_scope_on_home() {
+    let (mut s, io, _) = setup();
+    s.execute(ViewerCommand::OpenRoot("alpha".into()));
+    s.poll();
+    s.execute(ViewerCommand::OpenHome);
+    assert_eq!(s.root(), None);
+
+    io.borrow_mut().take_calls();
+    s.execute(ViewerCommand::OpenInExplorer("alpha/sub".into()));
+    let calls = io.borrow_mut().take_calls();
+    assert_eq!(
+        calls,
+        vec![
+            super::super::harness::Call::SetScope(PathBuf::from("alpha")),
+            super::super::harness::Call::OpenInExplorer(PathBuf::from("alpha/sub")),
+        ]
+    );
+}
+
+#[test]
+fn refresh_folder_resets_spread_metadata_while_viewing_image() {
+    let (mut s, io, _) = setup();
+    s.execute(ViewerCommand::OpenRoot("r".into()));
+    s.poll();
+    folder(&io, s.generation(), "r", 2);
+    s.poll();
+    s.execute(ViewerCommand::OpenItem(0));
+    s.execute(ViewerCommand::SetDisplayMode(
+        pixhive_domain::viewing::DisplayMode::ToLeft,
+    ));
+    let generation = s.generation();
+    io.borrow_mut().events.push(BackgroundEvent::Metadata {
+        generation: crate::ids::Generation::new(generation),
+        images: vec![
+            ImageMetadata {
+                width: 400,
+                height: 600,
+            };
+            2
+        ],
+    });
+    s.poll();
+    assert!(s.state().units.is_some());
+
+    s.execute(ViewerCommand::RefreshFolder);
+    folder(&io, s.generation(), "r", 2);
+    s.poll();
+    assert!(s.state().units.is_none());
+    assert!(s.state().metadata.is_empty());
+}

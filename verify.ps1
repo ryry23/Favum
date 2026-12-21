@@ -82,7 +82,7 @@ try {
             $testArgs = @('test') + $profileArgs + @('--locked', '-p', 'pixhive-infrastructure', '-p', 'pixhive-application')
         }
         Invoke-Check 'unit' 'cargo' $testArgs -Tests
-        Invoke-Check 'architecture' 'cargo' @('test', '--locked', '--test', 'architecture') -Tests
+        Invoke-Check 'architecture' 'cargo' (@('test') + $profileArgs + @('--locked', '--test', 'architecture')) -Tests
         Invoke-Check 'clippy' 'cargo' (@('clippy') + $profileArgs + @('--locked', '--workspace', '--all-targets', '--no-deps', '--', '-D', 'warnings'))
         if (-not $SkipBuild -and -not $Fast) {
             Invoke-Check 'release' 'cargo' (@('build') + $profileArgs + @('--locked', '--manifest-path', "$PSScriptRoot/Cargo.toml"))

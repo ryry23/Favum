@@ -57,10 +57,10 @@ fn main() {
         let backend = WorkerBackend::new(Arc::new(move || {
             let _ = sender.try_send(());
         }));
-        let store = FileSettingsStore::new(data.clone());
+        let store = FileSettingsStore::new(data);
         let runner = pixhive_infrastructure::runtime::Runtime::new(
             Box::new(backend),
-            Box::new(FileSettingsStore::new(data)),
+            Box::new(store.clone()),
         );
         let service = ViewerService::new(Box::new(runner), Box::new(store));
         let options = WindowOptions {
