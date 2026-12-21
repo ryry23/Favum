@@ -146,6 +146,22 @@ impl TabState {
             _ => self.image(),
         }
     }
+    pub(super) fn label(&self) -> String {
+        let path = match self.kind() {
+            TabKind::Home => return "ホーム".into(),
+            TabKind::FavoritesList => return "お気に入り".into(),
+            TabKind::OpenedList => return "フォルダ".into(),
+            TabKind::Image | TabKind::Document | TabKind::Media => self.tip_path(),
+            _ => self.folder(),
+        };
+        path.map(|p| {
+            p.file_name()
+                .unwrap_or(p.as_os_str())
+                .to_string_lossy()
+                .into_owned()
+        })
+        .unwrap_or_else(|| "一覧".into())
+    }
     pub(super) fn preview_target(&self) -> Option<TabPreviewTarget> {
         let frame = match &self.content {
             TabContent::Image(_) if self.image().is_some() => None,
