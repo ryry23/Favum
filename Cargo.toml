@@ -58,10 +58,25 @@ gpui.workspace = true
 gpui_platform.workspace = true
 async-channel.workspace = true
 
+[profile.dev]
+debug = "line-tables-only"
+
+[profile.dev.package.image]
+opt-level = 3
+
+[profile.dev.package.jpeg-decoder]
+opt-level = 3
+
+[profile.dev.package.fast_image_resize]
+opt-level = 3
+
+[profile.dev.package.png]
+opt-level = 3
+
 [profile.release]
 opt-level = 2
 strip = true
-lto = "thin"
+lto = "fat"
 codegen-units = 1
 
 [profile.release-fast]

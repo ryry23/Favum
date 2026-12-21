@@ -16,6 +16,16 @@
 ./build.ps1
 ```
 
+ビルドプロファイルは3区分で運用する。
+
+| 区分 | プロファイル | 主な設定 | 用途 |
+| --- | --- | --- | --- |
+| 開発用 | `dev` | `debug = "line-tables-only"`、画像4クレート `opt-level = 3` | 日常開発・`./verify.ps1 -Fast`（サイズ・リンク時間を抑制しつつ行番号バックトレースとデコード速度を確保） |
+| ローカル確認用 | `release-fast` | `release` 継承、`lto = false`、`codegen-units = 16` | 最適化動作のローカル確認・`./verify.ps1 -ReleaseFast`・`./scripts/bench.ps1` |
+| リリース配布用 | `release` | `opt-level = 2`、`strip = true`、`lto = "fat"`、`codegen-units = 1`、画像4クレート `opt-level = 3` | 配布用ビルド・リリース前検証（`./verify.ps1 -Scope All`、`./build.ps1`） |
+
+`panic = "abort"` は使わず、画像処理クレート（`image`、`jpeg-decoder`、`fast_image_resize`、`png`）は全区分で `opt-level = 3` を維持する。
+
 既定ではHEADとの差分（ステージ済み・未ステージ・未追跡ファイル）を見る。コミット済み変更は `-BaseRef HEAD~1` などで比較する。リネームは移動元・移動先の両方で判定する。差分なし・未知のファイルは全件確認する。
 
 | 変更範囲 | Autoで実行するRustテスト | 実画面確認 |
