@@ -67,6 +67,54 @@ fn refresh_keeps_history_offset_and_existing_selection() {
 }
 
 #[test]
+fn refresh_while_viewing_rejects_stale_metadata_from_before_refresh() {
+    use pixhive_domain::{image::Image, viewing::DisplayMode};
+    let (mut s, io, _) = setup();
+    s.execute(ViewerCommand::OpenRoot("r".into()));
+    s.poll();
+    folder(&io, s.generation(), "r", 2);
+    s.poll();
+    s.execute(ViewerCommand::SetDisplayMode(DisplayMode::ToLeft));
+    s.execute(ViewerCommand::OpenItem(0));
+    let old_gen = crate::ids::Generation::new(s.generation());
+    s.execute(ViewerCommand::RefreshFolder);
+    let epoch = Epoch::new(io.borrow().scans.last().unwrap().0);
+    io.borrow_mut().events.push(BackgroundEvent::Folder {
+        epoch,
+        path: "r".into(),
+        contents: FolderContents {
+            images: vec![
+                Image {
+                    path: "r/new.png".into(),
+                },
+                Image {
+                    path: "r/0.png".into(),
+                },
+                Image {
+                    path: "r/1.png".into(),
+                },
+            ],
+            ..Default::default()
+        },
+    });
+    s.poll();
+    let new_gen = crate::ids::Generation::new(s.generation());
+    assert_ne!(new_gen, old_gen);
+    io.borrow_mut().events.push(BackgroundEvent::Metadata {
+        generation: old_gen,
+        images: vec![ImageMetadata::default(); 2],
+    });
+    s.poll();
+    assert!(s.state().metadata.is_empty());
+    io.borrow_mut().events.push(BackgroundEvent::Metadata {
+        generation: new_gen,
+        images: vec![ImageMetadata::default(); 3],
+    });
+    s.poll();
+    assert_eq!(s.state().metadata.len(), 3);
+}
+
+#[test]
 fn cover_scan_runs_up_to_eight_in_flight_without_duplicates() {
     let (mut s, io, _) = setup();
     s.execute(ViewerCommand::OpenRoot("r".into()));

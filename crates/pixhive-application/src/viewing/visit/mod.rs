@@ -339,6 +339,19 @@ impl ViewerService {
                     viewer.metadata_pending = false;
                 }
                 self.model.tab.browser.selection = contents.image_item(index);
+                if matches!(
+                    self.model.tab.content,
+                    super::tab_content::TabContent::Image(_)
+                ) {
+                    // Reject any in-flight ReadMetadata computed for the pre-refresh image list.
+                    self.model.loading.invalidate();
+                    self.model.posted = None;
+                    let generation = self.model.loading.generation();
+                    let scope = self.model.tab.root.clone().unwrap_or_default();
+                    self.model
+                        .effects
+                        .push(crate::effect::Effect::Activate { generation, scope });
+                }
             } else if contents.media.iter().any(|item| item == &path) {
                 self.model.tab.browser.selection = contents.index_of(&path);
             } else if let Some(index) = contents.index_of(&path) {
