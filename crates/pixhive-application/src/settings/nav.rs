@@ -10,7 +10,7 @@ pub enum NavGroup {
     Opened,
 }
 
-/// Shared expand state for the left nav. Exclusive roots stay separate from branch history.
+/// Shared expand state for the left nav. Closing any parent also collapses its descendants.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct NavExpand {
     pub favorites_open: bool,
@@ -46,9 +46,18 @@ impl NavExpand {
         }
     }
     pub fn toggle_group(&mut self, group: NavGroup) {
-        match group {
-            NavGroup::Favorites => self.favorites_open = !self.favorites_open,
-            NavGroup::Opened => self.opened_open = !self.opened_open,
+        let open = match group {
+            NavGroup::Favorites => {
+                self.favorites_open = !self.favorites_open;
+                self.favorites_open
+            }
+            NavGroup::Opened => {
+                self.opened_open = !self.opened_open;
+                self.opened_open
+            }
+        };
+        if !open {
+            self.collapse_all_in(group);
         }
     }
     pub fn is_expanded(&self, group: NavGroup, origin: &Path, path: &Path) -> bool {
@@ -67,31 +76,58 @@ impl NavExpand {
         if !contains(origin, path) {
             return;
         }
-        let open = self
-            .branches_mut(group)
-            .entry(origin.to_path_buf())
-            .or_default();
-        if !open.remove(path) {
+        let branches = self.branches_mut(group);
+        let open = branches.entry(origin.to_path_buf()).or_default();
+        if open.remove(path) {
+            open.retain(|descendant| !contains(path, descendant));
+            if open.is_empty() {
+                branches.remove(origin);
+            }
+        } else {
             open.insert(path.to_path_buf());
         }
     }
     pub fn expand_root(&mut self, group: NavGroup, origin: PathBuf) {
-        match group {
+        let prev = match group {
             NavGroup::Favorites => {
                 self.favorites_open = true;
-                self.favorite_root = Some(origin);
+                self.favorite_root.replace(origin.clone())
             }
             NavGroup::Opened => {
                 self.opened_open = true;
-                self.opened_root = Some(origin);
+                self.opened_root.replace(origin.clone())
             }
+        };
+        if let Some(prev) = prev
+            && prev != origin
+        {
+            self.branches_mut(group).remove(&prev);
         }
     }
     pub fn collapse_root(&mut self, group: NavGroup) {
-        match group {
-            NavGroup::Favorites => self.favorite_root = None,
-            NavGroup::Opened => self.opened_root = None,
+        let prev = match group {
+            NavGroup::Favorites => self.favorite_root.take(),
+            NavGroup::Opened => self.opened_root.take(),
+        };
+        if let Some(prev) = prev {
+            self.branches_mut(group).remove(&prev);
         }
+    }
+    pub fn collapse_all_in(&mut self, group: NavGroup) {
+        match group {
+            NavGroup::Favorites => {
+                self.favorite_root = None;
+                self.favorite_branches.clear();
+            }
+            NavGroup::Opened => {
+                self.opened_root = None;
+                self.opened_branches.clear();
+            }
+        }
+    }
+    pub fn collapse_all(&mut self) {
+        self.collapse_all_in(NavGroup::Favorites);
+        self.collapse_all_in(NavGroup::Opened);
     }
     /// Open the origin and every ancestor of `path`. Sibling branches stay as they were.
     pub fn reveal(&mut self, group: NavGroup, origin: &Path, path: &Path) {
@@ -191,8 +227,12 @@ impl NavExpand {
         };
         if slot.as_ref() == Some(&origin) {
             *slot = None;
+            self.branches_mut(group).remove(&origin);
         } else {
-            *slot = Some(origin);
+            let prev = slot.replace(origin.clone());
+            if let Some(prev) = prev {
+                self.branches_mut(group).remove(&prev);
+            }
         }
     }
     fn branches(&self, group: NavGroup) -> &HashMap<PathBuf, HashSet<PathBuf>> {
@@ -251,7 +291,7 @@ mod tests {
             Some(&PathBuf::from("downloads"))
         );
         assert!(!nav.is_expanded(NavGroup::Opened, Path::new("photos"), Path::new("photos")));
-        assert!(nav.is_expanded(
+        assert!(!nav.is_expanded(
             NavGroup::Opened,
             Path::new("photos"),
             Path::new("photos/2026")
@@ -272,11 +312,98 @@ mod tests {
         );
         assert!(nav.expanded_root(NavGroup::Opened).is_none());
         nav.toggle(NavGroup::Opened, Path::new("photos"), Path::new("photos"));
-        assert!(nav.is_expanded(
+        assert!(!nav.is_expanded(
             NavGroup::Opened,
             Path::new("photos"),
             Path::new("photos/2026")
         ));
+    }
+
+    #[test]
+    fn closing_parent_collapses_all_descendants() {
+        let mut nav = NavExpand::default();
+        nav.toggle(NavGroup::Opened, Path::new("photos"), Path::new("photos"));
+        nav.toggle(
+            NavGroup::Opened,
+            Path::new("photos"),
+            Path::new("photos/2026"),
+        );
+        nav.toggle(
+            NavGroup::Opened,
+            Path::new("photos"),
+            Path::new("photos/2026/kyoto"),
+        );
+        nav.toggle(
+            NavGroup::Opened,
+            Path::new("photos"),
+            Path::new("photos/2026/kyoto/autumn"),
+        );
+        nav.toggle(
+            NavGroup::Opened,
+            Path::new("photos"),
+            Path::new("photos/2025"),
+        );
+        // Closing a branch collapses its descendants but leaves siblings.
+        nav.toggle(
+            NavGroup::Opened,
+            Path::new("photos"),
+            Path::new("photos/2026"),
+        );
+        assert!(!nav.is_expanded(
+            NavGroup::Opened,
+            Path::new("photos"),
+            Path::new("photos/2026")
+        ));
+        assert!(!nav.is_expanded(
+            NavGroup::Opened,
+            Path::new("photos"),
+            Path::new("photos/2026/kyoto")
+        ));
+        assert!(!nav.is_expanded(
+            NavGroup::Opened,
+            Path::new("photos"),
+            Path::new("photos/2026/kyoto/autumn")
+        ));
+        assert!(nav.is_expanded(
+            NavGroup::Opened,
+            Path::new("photos"),
+            Path::new("photos/2025")
+        ));
+
+        // Closing the root collapses remaining branches.
+        nav.collapse_root(NavGroup::Opened);
+        assert!(nav.expanded_root(NavGroup::Opened).is_none());
+        assert!(
+            nav.branches_of(NavGroup::Opened, Path::new("photos"))
+                .is_empty()
+        );
+
+        // Closing a group collapses its root and all branches, leaving the other group alone.
+        nav.toggle(NavGroup::Opened, Path::new("photos"), Path::new("photos"));
+        nav.toggle(
+            NavGroup::Opened,
+            Path::new("photos"),
+            Path::new("photos/2025"),
+        );
+        nav.toggle(NavGroup::Favorites, Path::new("fav"), Path::new("fav"));
+        nav.toggle(NavGroup::Favorites, Path::new("fav"), Path::new("fav/sub"));
+        nav.toggle_group(NavGroup::Opened);
+        assert!(!nav.group_open(NavGroup::Opened));
+        assert!(nav.expanded_root(NavGroup::Opened).is_none());
+        assert!(
+            nav.branches_of(NavGroup::Opened, Path::new("photos"))
+                .is_empty()
+        );
+        assert!(nav.is_expanded(NavGroup::Favorites, Path::new("fav"), Path::new("fav")));
+        assert!(nav.is_expanded(NavGroup::Favorites, Path::new("fav"), Path::new("fav/sub")));
+
+        // collapse_all clears both groups' roots and branches.
+        nav.collapse_all();
+        assert!(nav.expanded_root(NavGroup::Favorites).is_none());
+        assert!(
+            nav.branches_of(NavGroup::Favorites, Path::new("fav"))
+                .is_empty()
+        );
     }
 
     #[test]

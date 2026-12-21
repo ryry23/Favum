@@ -189,8 +189,7 @@ impl ViewerService {
                 self.save();
             }
             ViewerCommand::CollapseAllBranches => {
-                self.model.nav.collapse_root(super::NavGroup::Favorites);
-                self.model.nav.collapse_root(super::NavGroup::Opened);
+                self.model.nav.collapse_all();
                 self.save();
             }
             ViewerCommand::RevealCurrentFolder => {

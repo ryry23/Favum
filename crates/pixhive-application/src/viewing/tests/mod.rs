@@ -268,7 +268,7 @@ fn nav_expand_is_exclusive_persistent_and_separate_from_selection() {
         group: NavGroup::Opened,
         path: "photos".into(),
     });
-    assert!(restored.is_expanded(
+    assert!(!restored.is_expanded(
         NavGroup::Opened,
         std::path::Path::new("photos"),
         std::path::Path::new("photos/2026")
