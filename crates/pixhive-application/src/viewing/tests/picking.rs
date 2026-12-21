@@ -63,7 +63,7 @@ fn snapshot(s: &ViewerService) -> Snapshot {
     }
 }
 
-/// Exhaustive classification derived directly from `ViewerService::execute` guards in `service.rs`.
+/// Exhaustive classification matching `Modal::PickingFolder::allows` (all commands rejected while picking).
 /// No `_ =>` wildcard: adding a new `ViewerCommand` forces updating this table.
 fn allowed_while_picking(cmd: &ViewerCommand) -> bool {
     match cmd {
@@ -78,9 +78,8 @@ fn allowed_while_picking(cmd: &ViewerCommand) -> bool {
         | ViewerCommand::ToggleMute
         | ViewerCommand::SeekMedia(_)
         | ViewerCommand::SetVolume(_)
-        | ViewerCommand::SetDisplayMode(_) => true,
-
-        ViewerCommand::OpenFavorite(_)
+        | ViewerCommand::SetDisplayMode(_)
+        | ViewerCommand::OpenFavorite(_)
         | ViewerCommand::OpenOpened(_)
         | ViewerCommand::OpenRecent(_)
         | ViewerCommand::BackgroundFavorite(_)

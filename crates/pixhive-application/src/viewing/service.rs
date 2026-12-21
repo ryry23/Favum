@@ -120,8 +120,16 @@ impl ViewerService {
         }
     }
 
+    pub fn allows(&self, command: &ViewerCommand) -> bool {
+        if self.model.picking {
+            super::modal::Modal::PickingFolder.allows(command)
+        } else {
+            true
+        }
+    }
+
     pub fn execute(&mut self, command: ViewerCommand) {
-        if self.model.picking && !super::modal::Modal::PickingFolder.allows(&command) {
+        if !self.allows(&command) {
             return;
         }
         self.execute_command(command);

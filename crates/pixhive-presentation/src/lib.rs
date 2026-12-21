@@ -172,7 +172,7 @@ impl Viewer {
         )
     }
     fn command(&mut self, command: ViewerCommand, cx: &mut Context<Self>) {
-        if self.service.view_model().is_picking() {
+        if !self.service.allows(&command) {
             return;
         }
         self.title_bar.update(cx, |t, _| {
