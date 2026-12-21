@@ -1,3 +1,4 @@
+// 一覧画面のフォルダツリー（行生成・表示範囲・追従・描画）が同じ NavRow と定数を共有するため1ファイルにまとめている。
 use super::*;
 use pixhive_application::viewing::NavGroup;
 use std::path::{Path, PathBuf};

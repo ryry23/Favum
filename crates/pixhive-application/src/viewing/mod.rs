@@ -1,5 +1,4 @@
 mod background_tabs;
-mod library;
 mod media;
 mod modal;
 mod model;

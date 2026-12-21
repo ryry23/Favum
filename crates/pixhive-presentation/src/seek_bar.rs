@@ -1,3 +1,4 @@
+// 画像・動画のシークバーとフッター操作（ホバー・ドラッグ・プレビュー・音量）が SeekBar の状態を共有するため1ファイルにまとめている。
 use super::layout::{FooterRect, TrackRect};
 use super::*;
 use pixhive_application::loading::ImageRequest;

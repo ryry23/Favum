@@ -21,6 +21,7 @@ pub struct MediaSnapshot {
     pub width: u32,
     pub height: u32,
     pub bgra: Option<Arc<Vec<u8>>>,
+    /// 描画・キャッシュ更新の検知だけに使う単調増加の連番（相関 ID ではないため `u64` のままにする）。
     pub frame_id: u64,
     pub error: Option<ViewerError>,
     pub ready: bool,

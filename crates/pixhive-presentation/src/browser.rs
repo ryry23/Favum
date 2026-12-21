@@ -1,3 +1,5 @@
+// サムネイル一覧（グリッド計算・スクロール・選択・描画）が Browser の状態を共有するため1ファイルにまとめている。
+// フォルダツリーは nav_tree.rs へ分離済み。
 use super::*;
 use pixhive_application::{browsing::FolderContents, loading::ImageRequest};
 

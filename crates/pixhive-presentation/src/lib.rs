@@ -1,3 +1,5 @@
+// ルート Entity（Viewer）のイベント購読・poll・描画の組み立てを一か所で見通すため1ファイルにまとめている。
+// 各パネル・計算・色定数はサブモジュールへ分離済み。
 mod sidebar;
 mod tab_strip;
 mod theme;

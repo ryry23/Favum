@@ -1,3 +1,4 @@
+// 画像・動画表示ペイン（アニメーション更新・配置・クリック操作・描画）が ImagePane の状態を共有するため1ファイルにまとめている。
 use super::*;
 use pixhive_application::loading::{AnimationFrame, ImageRequest};
 use std::time::Duration;

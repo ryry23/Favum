@@ -1,3 +1,5 @@
+// コンテキストメニューとメインメニューの項目定義・位置決め・表示を1か所で管理している。
+// ターゲットごとに関数は分離済みで、単一の責務のためファイルは分割しない。
 use super::*;
 use pixhive_application::viewing::NavGroup;
 use std::path::PathBuf;

@@ -1,3 +1,5 @@
+// 左ナビ（お気に入り・開いたフォルダ）の描画とリサイズ・ホバー状態を1つの Entity にまとめている。
+// GPUI のメソッドチェーンで縦に長いが、単一の責務のため分割しない。
 use super::*;
 use pixhive_application::viewing::NavGroup;
 use std::path::{Path, PathBuf};

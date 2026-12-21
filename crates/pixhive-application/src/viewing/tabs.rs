@@ -1,3 +1,5 @@
+// 閲覧タブの切り替え・開閉・並べ替え・引き継ぎの段取り（ViewerService 側）を1ファイルにまとめている。
+// 添字計算と背面待ち行列は background_tabs.rs の Tabs へ分離済み。
 use super::ViewerService;
 use crate::{
     browsing::FolderContents,
