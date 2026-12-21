@@ -144,8 +144,8 @@ impl Viewer {
                 .w(px(w))
                 .h(px(h))
                 .overflow_hidden()
-                .rounded(px(4.))
-                .bg(rgb(theme::BG_TAB_IDLE))
+                .rounded(px(theme::RADIUS_CARD))
+                .bg(rgb(theme::BG_SIDEBAR))
                 .children(preview_image.map(|data| {
                     img(data.clone())
                         .absolute()
@@ -182,16 +182,12 @@ impl Viewer {
             limit
         };
         Some(
-            div()
+            ui::popup()
                 .absolute()
                 .top(px(HEIGHT + 4.))
                 .left(px(left))
                 .max_w(px(card_width))
                 .p(px(6.))
-                .bg(rgb(theme::BG_TAB_PREVIEW))
-                .border_1()
-                .border_color(rgb(theme::BORDER_TAB_PREVIEW))
-                .rounded(px(6.))
                 .flex()
                 .flex_col()
                 .gap(px(6.))

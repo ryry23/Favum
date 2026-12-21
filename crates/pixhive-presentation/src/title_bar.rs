@@ -70,19 +70,19 @@ fn window_controls(window: &Window) -> [Stateful<Div>; 3] {
             "window-minimize",
             WindowControlArea::Min,
             "\u{e921}",
-            0x404248,
+            theme::BG_TITLE_BUTTON_HOVER,
         ),
         (
             "window-maximize",
             WindowControlArea::Max,
             max_icon,
-            0x404248,
+            theme::BG_TITLE_BUTTON_HOVER,
         ),
         (
             "window-close",
             WindowControlArea::Close,
             "\u{e8bb}",
-            0xc42b1c,
+            theme::BG_CLOSE_HOVER,
         ),
     ]
     .map(|(id, area, icon, color)| {
@@ -133,7 +133,11 @@ fn nav_button(
         .flex()
         .items_center()
         .justify_center()
-        .text_color(rgb(if enabled { 0xe5e7eb } else { 0x62656b }))
+        .text_color(rgb(if enabled {
+            theme::TEXT_TITLE_BUTTON
+        } else {
+            theme::TEXT_TITLE_BUTTON_DISABLED
+        }))
         .child(icon);
     let mut tip = None;
     if enabled {
@@ -162,14 +166,12 @@ fn nav_button(
             }));
         if title_bar.read(cx).hover_nav == Some(i) && !menu_open {
             tip = Some(
-                div()
+                ui::tooltip()
                     .absolute()
                     .top(px(HEIGHT + 3.))
                     .left(px(i as f32 * 38.))
-                    .text_sm()
                     .px_2()
                     .py_1()
-                    .bg(rgb(theme::BG_TITLE_BUTTON_ACTIVE))
                     .child(label),
             );
         }

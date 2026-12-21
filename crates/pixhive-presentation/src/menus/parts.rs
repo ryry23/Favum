@@ -19,7 +19,7 @@ pub(super) fn submenu(label: &'static str, cx: &mut Context<Viewer>) -> Stateful
 }
 
 pub(super) fn separator() -> Div {
-    div().h(px(1.)).bg(rgb(theme::BG_MENU_SEPARATOR))
+    ui::h_divider()
 }
 
 pub(super) fn wrapped_path(path: &std::path::Path) -> String {
@@ -68,18 +68,13 @@ pub(super) fn panel(x: f32, y: f32) -> Div {
 }
 
 pub(super) fn panel_width(x: f32, y: f32, width: f32) -> Div {
-    div()
+    ui::popup()
         .absolute()
         .left(px(x))
         .top(px(y))
         .w(px(width))
         .p_1()
-        .bg(rgb(theme::BG_MENU))
-        .bg(rgb(theme::BG_MENU_SUB))
-        .rounded_md()
         .text_size(px(13.))
-        .border_1()
-        .border_color(rgb(theme::BORDER_MENU))
         .occlude()
         .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
         .on_mouse_down(MouseButton::Right, |_, _, cx| cx.stop_propagation())

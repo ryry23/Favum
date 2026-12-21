@@ -125,7 +125,7 @@ fn bookmark_toggle(
         .w(px(22.))
         .h(px(20.))
         .mr(px(2.))
-        .rounded(px(4.))
+        .rounded(px(theme::RADIUS_CARD))
         .flex()
         .items_center()
         .justify_center()
@@ -133,7 +133,7 @@ fn bookmark_toggle(
     if !disabled {
         toggle = toggle
             .cursor_pointer()
-            .hover(|s| s.bg(rgb(theme::BG_NAV_HOVER)))
+            .hover(|s| s.bg(rgb(theme::BG_ACTIVE)))
             .on_mouse_down(
                 MouseButton::Left,
                 cx.listener(move |v, _: &MouseDownEvent, window, cx| {
@@ -221,7 +221,7 @@ pub(super) fn render_breadcrumb(
                 item = item
                     .cursor_pointer()
                     .hover(|s| {
-                        s.bg(rgb(theme::BG_NAV_HOVER))
+                        s.bg(rgb(theme::BG_ACTIVE))
                             .text_color(rgb(theme::TEXT_PRIMARY))
                     })
                     .on_mouse_down(

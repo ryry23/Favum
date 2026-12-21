@@ -23,6 +23,7 @@ mod nav_tree;
 mod perf;
 mod seek_bar;
 mod text;
+mod ui;
 mod volume;
 
 use gpui::{prelude::*, *};

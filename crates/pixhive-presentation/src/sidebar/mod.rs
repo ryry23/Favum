@@ -77,7 +77,7 @@ impl Viewer {
                 if selected {
                     s
                 } else {
-                    s.bg(rgb(theme::BG_NAV_HOVER))
+                    s.bg(rgb(theme::BG_ACTIVE))
                 }
             })
             .tooltip(move |_, cx| {
@@ -147,7 +147,7 @@ impl Viewer {
                     .flex()
                     .items_center()
                     .justify_center()
-                    .rounded(px(4.))
+                    .rounded(px(theme::RADIUS_CARD))
                     .text_color(rgb(theme::TEXT_SUBTLE))
                     .hover(|s| {
                         s.bg(rgb(theme::BG_ICON_HOVER))

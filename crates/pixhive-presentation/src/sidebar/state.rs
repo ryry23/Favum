@@ -42,15 +42,6 @@ pub(super) struct FullPathTip(pub(super) String);
 
 impl Render for FullPathTip {
     fn render(&mut self, _: &mut Window, _: &mut Context<Self>) -> impl IntoElement {
-        div()
-            .px_2()
-            .py_1()
-            .rounded(px(4.))
-            .bg(rgb(theme::BG_TOOLTIP))
-            .border_1()
-            .border_color(rgb(theme::BORDER_TOOLTIP))
-            .text_size(px(12.))
-            .text_color(rgb(theme::TEXT_PRIMARY))
-            .child(self.0.clone())
+        crate::ui::tooltip().px_2().py_1().child(self.0.clone())
     }
 }

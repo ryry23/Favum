@@ -216,7 +216,11 @@ impl Viewer {
                 .justify_center()
                 .font_family("Segoe MDL2 Assets")
                 .text_size(px(15f32.min(w)))
-                .text_color(rgb(if enabled { 0xede7e1 } else { 0x585858 }));
+                .text_color(rgb(if enabled {
+                    theme::TEXT_VOLUME_BUTTON
+                } else {
+                    theme::TEXT_VOLUME_BUTTON_DISABLED
+                }));
             if enabled {
                 button = button.cursor_pointer();
             }
@@ -252,22 +256,18 @@ impl Viewer {
             let fill = h * media.volume;
             let x = m.speaker;
             root = root.child(
-                div()
+                ui::popup()
                     .absolute()
                     .left(px(x - 14.))
                     .top(px(m.popup_top()))
                     .w(px(28.))
                     .h(px(f.top - m.popup_top()))
-                    .rounded(px(6.))
-                    .bg(rgb(theme::BG_POPUP))
-                    .border_1()
-                    .border_color(rgb(theme::BORDER_POPUP))
                     .cursor_pointer(),
             );
             for (w, height, ty, color) in [
-                (4., h, top, 0x3d3d3d),
-                (4., fill, top + h - fill, 0xc9b8a8),
-                (9., 9., top + h - fill - 4.5, 0xe5dcd2),
+                (4., h, top, theme::BG_SLIDER_TRACK),
+                (4., fill, top + h - fill, theme::SAND),
+                (9., 9., top + h - fill - 4.5, theme::BG_VOLUME_FILL),
             ] {
                 root = root.child(
                     div()
@@ -316,20 +316,15 @@ impl Viewer {
                 .bg(rgba(theme::BG_VOLUME_TRACK)),
         )
         .child(
-            div()
+            ui::tooltip()
                 .absolute()
                 .left(px(left))
                 .top(px(bottom - 24.))
                 .w(px(width))
                 .h(px(24.))
-                .rounded(px(5.))
-                .bg(rgb(theme::BG_POPUP))
-                .border_1()
-                .border_color(rgb(theme::BORDER_POPUP_STRONG))
                 .flex()
                 .items_center()
                 .justify_center()
-                .text_size(px(12.))
                 .child(text),
         )
     }

@@ -255,7 +255,11 @@ impl Viewer {
             .border_1()
             .rounded_sm()
             .bg(rgb(theme::BG_NAV_OPENED))
-            .border_color(rgb(if is_selected { 0xc9b8a8 } else { 0x242424 }))
+            .border_color(rgb(if is_selected {
+                theme::SAND
+            } else {
+                theme::BORDER_THUMB_IDLE
+            }))
             .hover(|d| d.border_color(rgb(theme::BORDER_THUMB_HOVER)))
             .cursor_pointer()
             .on_click(cx.listener(move |v, e: &ClickEvent, _, cx| {
