@@ -87,8 +87,9 @@ impl Viewer {
         height: f32,
         cx: &mut Context<Self>,
     ) {
+        let left_pressed = e.pressed_button == Some(MouseButton::Left);
         if self.title_bar.read(cx).is_dragging() {
-            if e.pressed_button == Some(MouseButton::Left) {
+            if left_pressed {
                 self.track_tab(e.position, window, false, cx);
             } else {
                 self.title_bar.update(cx, |t, _| {
@@ -98,22 +99,25 @@ impl Viewer {
             }
         }
         if self.sidebar.read(cx).is_resizing() {
-            let still_resizing = e.pressed_button == Some(MouseButton::Left);
             let x = f32::from(e.position.x);
             if self
                 .sidebar
-                .update(cx, |s, _| s.drag_width(x, still_resizing))
+                .update(cx, |s, _| s.drag_width(x, left_pressed))
             {
                 cx.notify();
             }
         }
-        if self.home.update(cx, |h, _| {
-            h.handle_mouse_move(f32::from(e.position.x), f32::from(e.position.y))
-        }) {
+        if left_pressed {
+            if self.home.update(cx, |h, _| {
+                h.handle_mouse_move(f32::from(e.position.x), f32::from(e.position.y))
+            }) {
+                cx.notify();
+            }
+        } else if self.home.update(cx, |h, _| h.cancel_drag()) {
             cx.notify();
         }
-        if !self.media_pointer(e.position, footer, shown, cx) {
-            self.track_seek_pointer(e.position, footer, height, cx);
+        if !self.media_pointer(e.position, left_pressed, footer, shown, cx) {
+            self.track_seek_pointer(e.position, left_pressed, footer, height, cx);
         }
     }
 

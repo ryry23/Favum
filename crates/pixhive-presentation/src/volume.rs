@@ -101,6 +101,7 @@ impl Viewer {
     pub(super) fn media_pointer(
         &mut self,
         p: Point<Pixels>,
+        left_pressed: bool,
         f: FooterRect,
         shown: bool,
         cx: &mut Context<Self>,
@@ -114,8 +115,14 @@ impl Viewer {
         let m = self.controls(f);
         let (x, y) = (f32::from(p.x), f32::from(p.y));
         if self.volume.read(cx).drag {
-            self.command(ViewerCommand::SetVolume(m.volume_at(y)), cx);
-            return true;
+            if left_pressed {
+                self.command(ViewerCommand::SetVolume(m.volume_at(y)), cx);
+                return true;
+            }
+            self.volume.update(cx, |v, _| {
+                v.finish_drag(m.in_popup(x, y));
+            });
+            cx.notify();
         }
         let seek_drag = self.seek.read(cx).is_dragging();
         let hover = if shown && !seek_drag && f.contains(x, y) {

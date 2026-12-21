@@ -83,6 +83,7 @@ impl Viewer {
     pub(super) fn track_seek_pointer(
         &mut self,
         position: Point<Pixels>,
+        left_pressed: bool,
         footer: FooterRect,
         height: f32,
         cx: &mut Context<Self>,
@@ -107,12 +108,17 @@ impl Viewer {
             None
         };
         let notify = self.seek.update(cx, |s, _| {
+            let drag_canceled = s.drag && !left_pressed;
+            if drag_canceled {
+                s.drag = false;
+                s.preview = None;
+            }
             let revealed = footer.floating
                 && footer.revealed(x, y, height, s.revealed || s.drag || volume_visible);
             let hover = (!viewing_media || media_seek)
                 && (!footer.floating || revealed)
                 && layout::in_seek_hit(x, y, footer, track);
-            let changed = hover != s.hover || revealed != s.revealed;
+            let changed = drag_canceled || hover != s.hover || revealed != s.revealed;
             s.x = x;
             s.y = y;
             s.hover = hover;

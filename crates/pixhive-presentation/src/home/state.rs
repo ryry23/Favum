@@ -97,6 +97,10 @@ impl HomeState {
         false
     }
 
+    pub fn cancel_drag(&mut self) -> bool {
+        self.drag.take().is_some()
+    }
+
     pub fn handle_mouse_up(&mut self) -> Option<(usize, usize)> {
         let drag = self.drag.take()?;
         if drag.moving {
@@ -150,5 +154,15 @@ mod tests {
         assert!(h.handle_mouse_move(360., 120.));
         assert_eq!(h.handle_mouse_up(), Some((0, 1)));
         assert!(h.take_suppressed_click());
+    }
+
+    #[::core::prelude::v1::test]
+    fn bookmark_drag_cancel_clears_active_drag() {
+        let mut h = HomeState::default();
+        assert!(!h.cancel_drag());
+        h.begin_bookmark_drag(0, 10., 10.);
+        assert!(h.cancel_drag());
+        assert!(!h.cancel_drag());
+        assert_eq!(h.handle_mouse_up(), None);
     }
 }
