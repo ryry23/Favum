@@ -21,6 +21,7 @@ actions!(
         NavigateUp,
         RefreshFolder,
         PickFolder,
+        ToggleBookmark,
         OpenSelectedItem,
         MoveLeft,
         MoveRight,
@@ -46,6 +47,7 @@ pub fn key_bindings() -> Vec<KeyBinding> {
         KeyBinding::new("ctrl--", StepThumbnailsDown, Some("List")),
         KeyBinding::new("ctrl-0", ResetThumbnailEdge, Some("List")),
         KeyBinding::new("ctrl-o", PickFolder, Some("Viewer")),
+        KeyBinding::new("ctrl-d", ToggleBookmark, Some("List")),
         KeyBinding::new("alt-left", NavigateBack, Some("Viewer")),
         KeyBinding::new("alt-right", NavigateForward, Some("Viewer")),
         KeyBinding::new("alt-up", NavigateUp, Some("Viewer")),
@@ -80,13 +82,15 @@ impl KeyMods {
     }
 }
 
-#[derive(Clone, Copy, Debug)]
+#[derive(Clone, Debug)]
 pub(super) struct KeyContext {
     pub viewing: bool,
     pub viewing_media: bool,
     pub fullscreen: bool,
     pub menu_open: bool,
     pub picking: bool,
+    pub is_home: bool,
+    pub current_folder: Option<std::path::PathBuf>,
     pub display_mode: DisplayMode,
     pub tab_count: usize,
     pub active_index: usize,
@@ -191,6 +195,9 @@ pub(super) fn resolve_key(
     }
     let command = match key {
         "o" if mods.control => Some(ViewerCommand::PickFolder),
+        "d" if mods.control_only() && !ctx.is_home && !ctx.viewing && !ctx.fullscreen => {
+            ctx.current_folder.map(ViewerCommand::ToggleBookmark)
+        }
         "enter" if !ctx.viewing => Some(ViewerCommand::OpenItem(ctx.list_selection.unwrap_or(0))),
         "left" if ctx.viewing && ctx.viewing_media => Some(ViewerCommand::SeekMediaBy(-10.0)),
         "right" if ctx.viewing && ctx.viewing_media => Some(ViewerCommand::SeekMediaBy(10.0)),

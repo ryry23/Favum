@@ -12,8 +12,7 @@ use pixhive_application::viewing::TabKind;
 fn tab_icon(kind: TabKind, active: bool, icon_size: f32) -> Div {
     let glyph = match kind {
         TabKind::Home => "\u{e80f}",
-        TabKind::FavoritesList => "\u{e735}",
-        TabKind::OpenedList | TabKind::Folder => {
+        TabKind::Folder => {
             return icons::folder_icon(false, active).w(px(icon_size));
         }
         TabKind::Image => "\u{eb9f}",
@@ -116,10 +115,7 @@ impl Viewer {
     ) -> Option<Div> {
         let preview_id = preview_data.id;
         let preview_image = preview_data.image.as_ref();
-        if matches!(
-            self.service.view_model().tab_kind(index),
-            TabKind::Home | TabKind::FavoritesList | TabKind::OpenedList
-        ) {
+        if matches!(self.service.view_model().tab_kind(index), TabKind::Home) {
             return None;
         }
         let (left, limit) = tip_bounds(width, left_origin);
@@ -303,10 +299,7 @@ impl Viewer {
                         let path = v.service.view_model().tab_tip_path(index).cloned();
                         let file = !matches!(
                             v.service.view_model().tab_kind(index),
-                            TabKind::Home
-                                | TabKind::Folder
-                                | TabKind::FavoritesList
-                                | TabKind::OpenedList
+                            TabKind::Home | TabKind::Folder
                         );
                         v.title_bar.update(cx, |t, _| {
                             t.hover_tab = None;

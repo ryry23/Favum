@@ -2,7 +2,7 @@ use super::super::{
     ViewerCommand, ViewerService,
     harness::{Call, FakeIo, Saved, folder, setup},
 };
-use crate::{ports::BackgroundEvent, settings::NavGroup};
+use crate::ports::BackgroundEvent;
 use pixhive_domain::{
     navigation::Step,
     viewing::{Direction, DisplayMode},
@@ -25,12 +25,10 @@ struct Snapshot {
     list_selection: Option<usize>,
     tab_count: usize,
     active: usize,
-    favorites: Vec<PathBuf>,
-    opened: Vec<PathBuf>,
+    bookmarks: Vec<PathBuf>,
+    roots: Vec<PathBuf>,
     recent: Vec<PathBuf>,
     tree_open: Option<PathBuf>,
-    favorites_group_open: bool,
-    opened_group_open: bool,
     display_mode: DisplayMode,
     thumbnail_edge: u32,
     media_playing: bool,
@@ -48,12 +46,10 @@ fn snapshot(s: &ViewerService) -> Snapshot {
         list_selection: s.list_selection(),
         tab_count: s.tab_count(),
         active: s.active_index(),
-        favorites: s.favorites().cloned().collect(),
-        opened: s.opened().cloned().collect(),
+        bookmarks: s.bookmarks().cloned().collect(),
+        roots: s.roots().cloned().collect(),
         recent: s.recent().cloned().collect(),
         tree_open: s.tree_open().cloned(),
-        favorites_group_open: s.group_open(NavGroup::Favorites),
-        opened_group_open: s.group_open(NavGroup::Opened),
         display_mode: s.display_mode(),
         thumbnail_edge: s.thumbnail_edge(),
         media_playing: s.media().playing,
@@ -68,7 +64,7 @@ fn snapshot(s: &ViewerService) -> Snapshot {
 fn allowed_while_picking(cmd: &ViewerCommand) -> bool {
     match cmd {
         ViewerCommand::OpenRoot(_)
-        | ViewerCommand::CollapseTree(_)
+        | ViewerCommand::CollapseTree
         | ViewerCommand::CollapseAllBranches
         | ViewerCommand::RevealCurrentFolder
         | ViewerCommand::ShowList
@@ -84,22 +80,21 @@ fn allowed_while_picking(cmd: &ViewerCommand) -> bool {
         | ViewerCommand::StepVolume(_)
         | ViewerCommand::SetDisplayMode(_)
         | ViewerCommand::SetSpreadCover(_)
-        | ViewerCommand::OpenFavorite(_)
-        | ViewerCommand::OpenOpened(_)
+        | ViewerCommand::OpenBookmark(_)
+        | ViewerCommand::OpenLibrary(_)
         | ViewerCommand::OpenRecent(_)
-        | ViewerCommand::BackgroundFavorite(_)
-        | ViewerCommand::BackgroundOpened(_)
+        | ViewerCommand::BackgroundBookmark(_)
+        | ViewerCommand::BackgroundLibrary(_)
         | ViewerCommand::Navigate(_)
-        | ViewerCommand::ToggleFavorite(_)
-        | ViewerCommand::AddFavorite(_)
-        | ViewerCommand::RemoveFavorite(_)
-        | ViewerCommand::RemoveOpened(_)
-        | ViewerCommand::ToggleGroup(_)
-        | ViewerCommand::OpenFavoritesIndex
-        | ViewerCommand::OpenOpenedIndex
+        | ViewerCommand::ToggleBookmark(_)
+        | ViewerCommand::AddBookmark(_)
+        | ViewerCommand::RemoveBookmark(_)
+        | ViewerCommand::MoveBookmark(..)
+        | ViewerCommand::RemoveLibrary(_)
+        | ViewerCommand::OpenHome
         | ViewerCommand::BackgroundFolder(_)
         | ViewerCommand::BackgroundItem(_)
-        | ViewerCommand::ToggleBranch { .. }
+        | ViewerCommand::ToggleBranch(_)
         | ViewerCommand::OpenFolder(_)
         | ViewerCommand::OpenInExplorer(_)
         | ViewerCommand::PickFolder
@@ -129,13 +124,10 @@ fn prepare(mode: ActiveMode) -> (ViewerService, Rc<RefCell<FakeIo>>, Rc<RefCell<
         ]);
     }
     s.poll();
-    s.execute(ViewerCommand::AddFavorite("root/fav".into()));
+    s.execute(ViewerCommand::AddBookmark("root/fav".into()));
     s.execute(ViewerCommand::BackgroundFolder("root".into()));
     s.poll();
-    s.execute(ViewerCommand::ToggleBranch {
-        group: NavGroup::Opened,
-        path: "root".into(),
-    });
+    s.execute(ViewerCommand::ToggleBranch("root".into()));
 
     match mode {
         ActiveMode::List => {
@@ -178,14 +170,14 @@ fn picking_permission_table_covers_every_command_variant() {
             ViewerCommand::OpenRoot("other".into()),
         ),
         (
-            "OpenFavorite",
+            "OpenBookmark",
             ActiveMode::List,
-            ViewerCommand::OpenFavorite("root/fav".into()),
+            ViewerCommand::OpenBookmark("root/fav".into()),
         ),
         (
-            "OpenOpened",
+            "OpenLibrary",
             ActiveMode::List,
-            ViewerCommand::OpenOpened("root".into()),
+            ViewerCommand::OpenLibrary("root".into()),
         ),
         (
             "OpenRecent",
@@ -193,14 +185,14 @@ fn picking_permission_table_covers_every_command_variant() {
             ViewerCommand::OpenRecent("root".into()),
         ),
         (
-            "BackgroundFavorite",
+            "BackgroundBookmark",
             ActiveMode::List,
-            ViewerCommand::BackgroundFavorite("root/fav".into()),
+            ViewerCommand::BackgroundBookmark("root/fav".into()),
         ),
         (
-            "BackgroundOpened",
+            "BackgroundLibrary",
             ActiveMode::List,
-            ViewerCommand::BackgroundOpened("root".into()),
+            ViewerCommand::BackgroundLibrary("root".into()),
         ),
         (
             "Navigate(Back)",
@@ -213,45 +205,36 @@ fn picking_permission_table_covers_every_command_variant() {
             ViewerCommand::Navigate(Step::Up),
         ),
         (
-            "ToggleFavorite",
+            "ToggleBookmark",
             ActiveMode::List,
-            ViewerCommand::ToggleFavorite("root/sub".into()),
+            ViewerCommand::ToggleBookmark("root/sub".into()),
         ),
         (
-            "AddFavorite",
+            "AddBookmark",
             ActiveMode::List,
-            ViewerCommand::AddFavorite("root/sub".into()),
+            ViewerCommand::AddBookmark("root/sub".into()),
         ),
         (
-            "RemoveFavorite",
+            "RemoveBookmark",
             ActiveMode::List,
-            ViewerCommand::RemoveFavorite("root/fav".into()),
+            ViewerCommand::RemoveBookmark("root/fav".into()),
         ),
         (
-            "RemoveOpened",
+            "MoveBookmark",
             ActiveMode::List,
-            ViewerCommand::RemoveOpened("root".into()),
+            ViewerCommand::MoveBookmark(0, 0),
+        ),
+        (
+            "RemoveLibrary",
+            ActiveMode::List,
+            ViewerCommand::RemoveLibrary("root".into()),
         ),
         (
             "CollapseTree",
             ActiveMode::List,
-            ViewerCommand::CollapseTree(NavGroup::Opened),
+            ViewerCommand::CollapseTree,
         ),
-        (
-            "ToggleGroup",
-            ActiveMode::List,
-            ViewerCommand::ToggleGroup(NavGroup::Opened),
-        ),
-        (
-            "OpenFavoritesIndex",
-            ActiveMode::List,
-            ViewerCommand::OpenFavoritesIndex,
-        ),
-        (
-            "OpenOpenedIndex",
-            ActiveMode::List,
-            ViewerCommand::OpenOpenedIndex,
-        ),
+        ("OpenHome", ActiveMode::List, ViewerCommand::OpenHome),
         (
             "BackgroundFolder",
             ActiveMode::List,
@@ -265,10 +248,7 @@ fn picking_permission_table_covers_every_command_variant() {
         (
             "ToggleBranch",
             ActiveMode::List,
-            ViewerCommand::ToggleBranch {
-                group: NavGroup::Opened,
-                path: "root/sub".into(),
-            },
+            ViewerCommand::ToggleBranch("root/sub".into()),
         ),
         (
             "OpenFolder",
@@ -349,55 +329,7 @@ fn picking_permission_table_covers_every_command_variant() {
         let before_state = snapshot(&s);
         let before_writes = saved.borrow().writes;
 
-        let cmd_copy = match cmd {
-            ViewerCommand::OpenRoot(p) => ViewerCommand::OpenRoot(p.clone()),
-            ViewerCommand::OpenFavorite(p) => ViewerCommand::OpenFavorite(p.clone()),
-            ViewerCommand::OpenOpened(p) => ViewerCommand::OpenOpened(p.clone()),
-            ViewerCommand::OpenRecent(p) => ViewerCommand::OpenRecent(p.clone()),
-            ViewerCommand::BackgroundFavorite(p) => ViewerCommand::BackgroundFavorite(p.clone()),
-            ViewerCommand::BackgroundOpened(p) => ViewerCommand::BackgroundOpened(p.clone()),
-            ViewerCommand::Navigate(step) => ViewerCommand::Navigate(*step),
-            ViewerCommand::ToggleFavorite(p) => ViewerCommand::ToggleFavorite(p.clone()),
-            ViewerCommand::AddFavorite(p) => ViewerCommand::AddFavorite(p.clone()),
-            ViewerCommand::RemoveFavorite(p) => ViewerCommand::RemoveFavorite(p.clone()),
-            ViewerCommand::RemoveOpened(p) => ViewerCommand::RemoveOpened(p.clone()),
-            ViewerCommand::CollapseTree(group) => ViewerCommand::CollapseTree(*group),
-            ViewerCommand::ToggleGroup(g) => ViewerCommand::ToggleGroup(*g),
-            ViewerCommand::CollapseAllBranches => ViewerCommand::CollapseAllBranches,
-            ViewerCommand::RevealCurrentFolder => ViewerCommand::RevealCurrentFolder,
-            ViewerCommand::OpenFavoritesIndex => ViewerCommand::OpenFavoritesIndex,
-            ViewerCommand::OpenOpenedIndex => ViewerCommand::OpenOpenedIndex,
-            ViewerCommand::BackgroundFolder(p) => ViewerCommand::BackgroundFolder(p.clone()),
-            ViewerCommand::BackgroundItem(i) => ViewerCommand::BackgroundItem(*i),
-            ViewerCommand::ToggleBranch { group, path } => ViewerCommand::ToggleBranch {
-                group: *group,
-                path: path.clone(),
-            },
-            ViewerCommand::OpenFolder(p) => ViewerCommand::OpenFolder(p.clone()),
-            ViewerCommand::OpenInExplorer(p) => ViewerCommand::OpenInExplorer(p.clone()),
-            ViewerCommand::PickFolder => ViewerCommand::PickFolder,
-            ViewerCommand::SelectTab(i) => ViewerCommand::SelectTab(*i),
-            ViewerCommand::MoveTab(a, b) => ViewerCommand::MoveTab(*a, *b),
-            ViewerCommand::CloseTab(i) => ViewerCommand::CloseTab(*i),
-            ViewerCommand::NewHomeTab => ViewerCommand::NewHomeTab,
-            ViewerCommand::OpenItem(i) => ViewerCommand::OpenItem(*i),
-            ViewerCommand::ShowList => ViewerCommand::ShowList,
-            ViewerCommand::Next => ViewerCommand::Next,
-            ViewerCommand::Previous => ViewerCommand::Previous,
-            ViewerCommand::MoveSelection(d) => ViewerCommand::MoveSelection(*d),
-            ViewerCommand::SetDisplayMode(m) => ViewerCommand::SetDisplayMode(*m),
-            ViewerCommand::SetSpreadCover(c) => ViewerCommand::SetSpreadCover(*c),
-            ViewerCommand::SetThumbnailEdge(e) => ViewerCommand::SetThumbnailEdge(*e),
-            ViewerCommand::RefreshFolder => ViewerCommand::RefreshFolder,
-            ViewerCommand::Seek(i) => ViewerCommand::Seek(*i),
-            ViewerCommand::TogglePlayback => ViewerCommand::TogglePlayback,
-            ViewerCommand::StepMedia(d) => ViewerCommand::StepMedia(*d),
-            ViewerCommand::ToggleMute => ViewerCommand::ToggleMute,
-            ViewerCommand::SeekMedia(r) => ViewerCommand::SeekMedia(*r),
-            ViewerCommand::SeekMediaBy(d) => ViewerCommand::SeekMediaBy(*d),
-            ViewerCommand::SetVolume(v) => ViewerCommand::SetVolume(*v),
-            ViewerCommand::StepVolume(d) => ViewerCommand::StepVolume(*d),
-        };
+        let cmd_copy = cmd.clone();
 
         s.execute(cmd_copy);
         let calls = io.borrow_mut().take_calls();

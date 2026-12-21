@@ -42,20 +42,6 @@ impl ViewerService {
                         ..Default::default()
                     });
                 }
-                if tab.content.is_favorites() {
-                    return Some(SavedTab {
-                        favorites_list: true,
-                        offset: tab.nav.offset.round() as u32,
-                        ..Default::default()
-                    });
-                }
-                if tab.content.is_opened() {
-                    return Some(SavedTab {
-                        opened_list: true,
-                        offset: tab.nav.offset.round() as u32,
-                        ..Default::default()
-                    });
-                }
                 let folder = tab.folder()?.clone();
                 let selection = tab
                     .browser
@@ -74,8 +60,6 @@ impl ViewerService {
                     selection,
                     offset: tab.nav.offset.round() as u32,
                     root: tab.root.clone(),
-                    favorites_list: false,
-                    opened_list: false,
                     home: false,
                 })
             })
@@ -83,10 +67,6 @@ impl ViewerService {
     }
     // Reuse the validated folder visitor. Scan each distinct directory once,
     // with just one outstanding request even for many saved tabs.
-    #[expect(
-        clippy::too_many_lines,
-        reason = "逐次復元ステートマシンの1遷移であり、分割すると状態遷移の追いやすさが下がる"
-    )]
     pub(super) fn restore_next(&mut self, result: Result<Visit, crate::error::ViewerError>) {
         let Some(mut state) = self.model.restoring.take() else {
             return;
@@ -102,7 +82,7 @@ impl ViewerService {
             let mut seen = std::collections::HashSet::new();
             seen.insert((first.root.clone(), first.folder.clone()));
             for t in &state.tabs {
-                if t.home || t.favorites_list || t.opened_list {
+                if t.home {
                     continue;
                 }
                 let root = t
@@ -145,30 +125,6 @@ impl ViewerService {
                     content: super::tab_content::TabContent::Home,
                     ..Default::default()
                 });
-                continue;
-            }
-            if saved.favorites_list {
-                if i <= state.active {
-                    active = tabs.len();
-                }
-                let mut tab = TabState {
-                    content: super::tab_content::TabContent::Favorites,
-                    ..Default::default()
-                };
-                tab.nav.offset = saved.offset as f32;
-                tabs.push(tab);
-                continue;
-            }
-            if saved.opened_list {
-                if i <= state.active {
-                    active = tabs.len();
-                }
-                let mut tab = TabState {
-                    content: super::tab_content::TabContent::Opened,
-                    ..Default::default()
-                };
-                tab.nav.offset = saved.offset as f32;
-                tabs.push(tab);
                 continue;
             }
             let root = saved
@@ -218,9 +174,7 @@ impl ViewerService {
             tabs.remove(active)
         };
         self.model.tab.browser.contents = state.contents;
-        self.model
-            .nav
-            .retain_known(self.model.library.favorites(), self.model.library.opened());
+        self.model.nav.retain_known(self.model.library.roots());
         self.model.background_tabs.replace_restored(tabs, active);
         self.activate();
     }

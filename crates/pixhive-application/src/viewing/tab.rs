@@ -12,7 +12,7 @@ pub(super) struct TabState {
     pub nav: Navigation,
     pub browser: BrowserState,
     pub content: TabContent,
-    pub home_back: bool,
+    pub from_home: bool,
 }
 
 impl TabState {
@@ -21,14 +21,12 @@ impl TabState {
     }
     pub fn reset_root(&mut self, root: PathBuf) {
         self.content = TabContent::List;
-        self.home_back = false;
         self.root = Some(root);
         self.browser.reset();
         self.nav.history = Default::default();
     }
     pub fn arrive(&mut self, folder: PathBuf, contents: FolderContents) {
         self.content = TabContent::List;
-        self.home_back = false;
         self.browser.selection = self.nav.arrived(folder.clone(), &contents);
         self.browser.accept(self.browser.epoch, folder, contents);
     }
@@ -39,9 +37,7 @@ impl TabState {
         match &self.content {
             TabContent::Document { path, .. } | TabContent::Media { path } => Some(path),
             TabContent::Image(viewer) => Some(&self.current()?.images.get(viewer.selected?)?.path),
-            TabContent::List | TabContent::Home | TabContent::Favorites | TabContent::Opened => {
-                None
-            }
+            TabContent::List | TabContent::Home => None,
         }
     }
     pub(super) fn record_image(&mut self) {
@@ -116,8 +112,6 @@ impl TabState {
     pub(super) fn kind(&self) -> TabKind {
         match &self.content {
             TabContent::Home => TabKind::Home,
-            TabContent::Favorites => TabKind::FavoritesList,
-            TabContent::Opened => TabKind::OpenedList,
             TabContent::List => TabKind::Folder,
             TabContent::Document { .. } => TabKind::Document,
             TabContent::Media { .. } => TabKind::Media,
@@ -132,16 +126,12 @@ impl TabState {
                 (*frames > 0).then_some((selected + 1, *frames))
             }
             TabContent::Image(viewer) => Some((viewer.selected? + 1, self.current()?.images.len())),
-            TabContent::List
-            | TabContent::Home
-            | TabContent::Favorites
-            | TabContent::Opened
-            | TabContent::Media { .. } => None,
+            TabContent::List | TabContent::Home | TabContent::Media { .. } => None,
         }
     }
     pub(super) fn tip_path(&self) -> Option<&PathBuf> {
         match self.kind() {
-            TabKind::Home | TabKind::FavoritesList | TabKind::OpenedList => None,
+            TabKind::Home => None,
             TabKind::Folder => self.folder(),
             _ => self.image(),
         }
@@ -149,8 +139,6 @@ impl TabState {
     pub(super) fn label(&self) -> String {
         let path = match self.kind() {
             TabKind::Home => return "ホーム".into(),
-            TabKind::FavoritesList => return "お気に入り".into(),
-            TabKind::OpenedList => return "フォルダ".into(),
             TabKind::Image | TabKind::Document | TabKind::Media => self.tip_path(),
             _ => self.folder(),
         };

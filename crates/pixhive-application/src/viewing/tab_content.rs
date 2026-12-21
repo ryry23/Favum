@@ -6,8 +6,6 @@ pub enum TabContent {
     #[default]
     List,
     Home,
-    Favorites,
-    Opened,
     Image(ViewerState),
     Document {
         path: PathBuf,
@@ -29,18 +27,6 @@ impl TabContent {
 
     pub fn is_home(&self) -> bool {
         matches!(self, Self::Home)
-    }
-
-    pub fn is_favorites(&self) -> bool {
-        matches!(self, Self::Favorites)
-    }
-
-    pub fn is_opened(&self) -> bool {
-        matches!(self, Self::Opened)
-    }
-
-    pub fn is_root_list(&self) -> bool {
-        matches!(self, Self::Favorites | Self::Opened)
     }
 
     pub fn document_path(&self) -> Option<&PathBuf> {
@@ -80,12 +66,12 @@ mod tests {
     fn tab_content_variants_are_mutually_exclusive() {
         let list = TabContent::default();
         assert!(!list.is_viewing());
-        assert!(!list.is_favorites());
+        assert!(!list.is_home());
         assert!(list.viewer().is_none());
 
-        let fav = TabContent::Favorites;
-        assert!(fav.is_favorites());
-        assert!(!fav.is_viewing());
+        let home = TabContent::Home;
+        assert!(home.is_home());
+        assert!(!home.is_viewing());
 
         let doc = TabContent::Document {
             path: PathBuf::from("a.pdf"),

@@ -11,6 +11,7 @@ fn request(name: &str) -> ImageRequest {
         height: 3840,
         generation: pixhive_application::ids::Generation::new(0),
         frame: None,
+        scope: None,
     }
 }
 #[track_caller]

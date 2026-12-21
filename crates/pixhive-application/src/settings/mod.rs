@@ -2,7 +2,7 @@ use pixhive_domain::viewing::DisplayMode;
 use std::path::PathBuf;
 
 mod nav;
-pub use nav::{NavExpand, NavGroup, legacy_expand};
+pub use nav::{NavExpand, legacy_expand};
 
 pub const THUMBNAIL_EDGES: [u32; 5] = [96, 128, 160, 224, 320];
 pub const THUMBNAIL_EDGE: u32 = 224;
@@ -52,8 +52,8 @@ pub fn step_thumbnail_edge(current: u32, delta: i32) -> u32 {
 pub struct AppSettings {
     pub tabs: Option<Vec<SavedTab>>,
     pub active: usize,
-    pub favorites: Vec<PathBuf>,
-    pub opened: Vec<PathBuf>,
+    pub bookmarks: Vec<PathBuf>,
+    pub roots: Vec<PathBuf>,
     pub recent: Vec<PathBuf>,
     pub root: Option<PathBuf>,
     pub folder: Option<PathBuf>,
@@ -69,8 +69,8 @@ impl Default for AppSettings {
         Self {
             tabs: None,
             active: 0,
-            favorites: Vec::new(),
-            opened: Vec::new(),
+            bookmarks: Vec::new(),
+            roots: Vec::new(),
             recent: Vec::new(),
             root: None,
             folder: None,
@@ -91,8 +91,6 @@ pub struct SavedTab {
     pub offset: u32,
     pub from_list: bool,
     pub root: Option<PathBuf>,
-    pub favorites_list: bool,
-    pub opened_list: bool,
     pub home: bool,
 }
 

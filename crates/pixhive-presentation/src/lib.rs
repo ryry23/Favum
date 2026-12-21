@@ -9,6 +9,7 @@ use pixhive_domain::navigation::Step;
 mod breadcrumb;
 mod browser;
 mod command_reset;
+mod folder_card;
 mod home;
 mod icons;
 mod image_cache;

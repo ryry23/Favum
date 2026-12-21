@@ -16,14 +16,11 @@ mod visit;
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum TabKind {
     Home,
-    FavoritesList,
-    OpenedList,
     Folder,
     Image,
     Document,
     Media,
 }
-pub use crate::settings::NavGroup;
 pub use service::{ViewerCommand, ViewerService};
 pub use state::ViewerState;
 

@@ -2,7 +2,7 @@ use super::super::{
     ViewerCommand,
     harness::{Call, folder, setup},
 };
-use crate::{ports::BackgroundEvent, settings::NavGroup};
+use crate::ports::BackgroundEvent;
 use pixhive_domain::{navigation::Step, viewing::DisplayMode};
 use std::path::PathBuf;
 
@@ -246,23 +246,23 @@ fn ensure_tree_and_request_cover_roundtrip_the_active_scope() {
     let (mut s, io, _) = setup();
     s.execute(ViewerCommand::OpenRoot("root".into()));
     s.poll();
-    s.execute(ViewerCommand::AddFavorite("root/fav".into()));
+    s.execute(ViewerCommand::AddBookmark("root/fav".into()));
     s.execute(ViewerCommand::OpenRoot("active".into()));
     s.poll();
     io.borrow_mut().take_calls();
 
-    s.ensure_tree("root/fav/sub".into());
+    s.ensure_tree("root/sub".into());
     let tree_calls = io.borrow_mut().take_calls();
     assert_eq!(
         tree_calls,
         vec![
-            Call::SetScope("root/fav".into()),
-            Call::ScanTree(s.generation(), "root/fav/sub".into()),
+            Call::SetScope("root".into()),
+            Call::ScanTree(s.generation(), "root/sub".into()),
         ]
     );
     io.borrow_mut().events.push(BackgroundEvent::Tree {
         epoch: crate::ids::Epoch::new(s.generation()),
-        path: "root/fav/sub".into(),
+        path: "root/sub".into(),
         folders: vec![],
     });
     s.poll();
@@ -297,16 +297,10 @@ fn setting_changes_save_once_and_no_op_values_save_zero_times() {
     s.execute(ViewerCommand::SetThumbnailEdge(160));
     assert_eq!(io.borrow_mut().take_calls(), vec![Call::Save]);
 
-    s.execute(ViewerCommand::ToggleBranch {
-        group: NavGroup::Opened,
-        path: "unknown".into(),
-    });
+    s.execute(ViewerCommand::ToggleBranch("unknown".into()));
     assert_eq!(io.borrow_mut().take_calls(), Vec::<Call>::new());
 
-    s.execute(ViewerCommand::ToggleBranch {
-        group: NavGroup::Opened,
-        path: "root".into(),
-    });
+    s.execute(ViewerCommand::ToggleBranch("root".into()));
     assert_eq!(io.borrow_mut().take_calls(), vec![Call::Save]);
 
     s.execute(ViewerCommand::OpenItem(0));

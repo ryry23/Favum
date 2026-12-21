@@ -27,10 +27,10 @@ impl ViewerService {
         let origin = self
             .model
             .library
-            .favorites()
+            .bookmarks()
             .iter()
-            .chain(self.model.library.opened().iter())
-            .find(|favorite| *favorite == &folder)
+            .chain(self.model.library.roots().iter())
+            .find(|entry| *entry == &folder)
             .cloned()
             .or_else(|| {
                 self.model
@@ -102,8 +102,8 @@ impl ViewerService {
             .save(&AppSettings {
                 tabs: Some(self.snapshot()),
                 active: self.model.background_tabs.active(),
-                favorites: self.model.library.favorites().to_vec(),
-                opened: self.model.library.opened().to_vec(),
+                bookmarks: self.model.library.bookmarks().to_vec(),
+                roots: self.model.library.roots().to_vec(),
                 recent: self.model.library.recent().to_vec(),
                 root: self.model.tab.root.clone(),
                 folder: self.folder().cloned(),
@@ -142,24 +142,16 @@ impl ViewerService {
             ViewerCommand::OpenRecent(path) => {
                 self.queue_own_root(path, true);
             }
-            ViewerCommand::OpenFavorite(path) | ViewerCommand::OpenOpened(path) => {
-                self.open_nav(path)
+            ViewerCommand::OpenBookmark(path) => self.open_bookmark(path),
+            ViewerCommand::OpenLibrary(path) => self.open_nav(path),
+            ViewerCommand::BackgroundBookmark(path) => {
+                self.queue_bookmark(path);
             }
-            ViewerCommand::BackgroundFavorite(path) | ViewerCommand::BackgroundOpened(path) => {
-                self.queue_own_root(path, false)
+            ViewerCommand::BackgroundLibrary(path) => {
+                self.queue_own_root(path, false);
             }
             ViewerCommand::Navigate(step) if self.can_navigate(step) => {
-                if step == Step::Back
-                    && self.model.tab.home_back
-                    && self.model.tab.content.is_root_list()
-                {
-                    self.suspend();
-                    self.model.tab.home_back = false;
-                    self.model.tab.content = super::tab_content::TabContent::Home;
-                    self.model.tab.browser.selection = None;
-                    self.activate();
-                    self.save();
-                } else if step == Step::Up && self.showing_image() {
+                if step == Step::Up && self.showing_image() {
                     self.show_image_folder();
                 } else if let Some(path) = self
                     .model
@@ -169,6 +161,8 @@ impl ViewerService {
                     .and_then(|r| self.model.tab.nav.target(r, step))
                 {
                     self.go_to(path.to_owned(), Some(step));
+                } else if step == Step::Back && self.model.tab.from_home {
+                    self.open_home();
                 }
             }
             ViewerCommand::OpenInExplorer(path) if self.can_explore(&path) => {
@@ -177,15 +171,22 @@ impl ViewerService {
                     .effects
                     .push(Effect::OpenInExplorer { scope, path });
             }
-            ViewerCommand::AddFavorite(path)
-                if self.root().is_some_and(|root| contains(root, &path)) =>
+            ViewerCommand::AddBookmark(path)
+                if self.root().is_some_and(|root| contains(root, &path))
+                    || self
+                        .model
+                        .library
+                        .roots()
+                        .iter()
+                        .any(|root| contains(root, &path)) =>
             {
-                self.add_favorite(path);
+                self.add_bookmark(path);
             }
-            ViewerCommand::RemoveFavorite(path) => self.remove_favorite(path),
-            ViewerCommand::RemoveOpened(path) => self.remove_opened(path),
-            ViewerCommand::CollapseTree(group) => {
-                self.model.nav.collapse_root(group);
+            ViewerCommand::RemoveBookmark(path) => self.remove_bookmark(path),
+            ViewerCommand::MoveBookmark(from, to) => self.move_bookmark(from, to),
+            ViewerCommand::RemoveLibrary(path) => self.remove_library(path),
+            ViewerCommand::CollapseTree => {
+                self.model.nav.collapse_root();
                 self.save();
             }
             ViewerCommand::CollapseAllBranches => {
@@ -196,41 +197,25 @@ impl ViewerService {
                 self.reveal_current();
                 self.save();
             }
-            ViewerCommand::ToggleGroup(group) => {
-                self.model.nav.toggle_group(group);
-                self.save();
-            }
-            ViewerCommand::OpenFavoritesIndex => self.open_favorites_index(),
-            ViewerCommand::OpenOpenedIndex => self.open_opened_index(),
-            ViewerCommand::ToggleFavorite(path)
-                if self
-                    .model
-                    .library
-                    .favorites()
-                    .iter()
-                    .any(|favorite| favorite == &path)
+            ViewerCommand::OpenHome => self.open_home(),
+            ViewerCommand::ToggleBookmark(path)
+                if self.is_bookmarked(&path)
                     || self.root().is_some_and(|root| contains(root, &path))
                     || self
                         .model
                         .library
-                        .opened()
+                        .roots()
                         .iter()
-                        .any(|opened| contains(opened, &path)) =>
+                        .any(|root| contains(root, &path)) =>
             {
-                if self
-                    .model
-                    .library
-                    .favorites()
-                    .iter()
-                    .any(|favorite| favorite == &path)
-                {
-                    self.remove_favorite(path);
+                if self.is_bookmarked(&path) {
+                    self.remove_bookmark(path);
                 } else {
-                    self.add_favorite(path);
+                    self.add_bookmark(path);
                 }
             }
-            ViewerCommand::ToggleBranch { group, path } => {
-                self.toggle_nav(group, path);
+            ViewerCommand::ToggleBranch(path) => {
+                self.toggle_nav(path);
             }
             ViewerCommand::OpenFolder(path) => {
                 if self.root().is_some_and(|root| contains(root, &path)) {

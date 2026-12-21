@@ -213,8 +213,8 @@ mod tests {
         assert_eq!(settings.display_mode, DisplayMode::Single);
         assert!(settings.tabs.is_none());
         assert!(settings.recent.is_empty());
-        assert_eq!(settings.opened, vec![PathBuf::from("photos")]);
-        assert!(settings.favorites.is_empty());
+        assert_eq!(settings.roots, vec![PathBuf::from("photos")]);
+        assert!(settings.bookmarks.is_empty());
         settings.tabs = Some(vec![SavedTab {
             folder: "photos".into(),
             image: Some("photos/1.png".into()),
@@ -222,7 +222,7 @@ mod tests {
             from_list: true,
             ..Default::default()
         }]);
-        settings.favorites.push("photos".into());
+        settings.bookmarks.push("photos".into());
         settings.display_mode = DisplayMode::ToLeft;
         let text = ron::to_string(&SettingsDto::from(&settings)).unwrap();
         let loaded = AppSettings::from(ron::from_str::<SettingsDto>(&text).unwrap());
@@ -273,18 +273,41 @@ mod tests {
     }
 
     #[test]
-    fn old_favorites_become_specified_folders() {
+    fn old_favorites_become_roots() {
         let old = ron::from_str::<SettingsDto>(r#"(favorites:["root","root/a"])"#).unwrap();
         let settings = AppSettings::from(old);
         assert_eq!(
-            settings.opened,
+            settings.roots,
             vec![PathBuf::from("root"), PathBuf::from("root/a")]
         );
-        assert!(settings.favorites.is_empty());
+        assert!(settings.bookmarks.is_empty());
         let text = ron::to_string(&SettingsDto::from(&settings)).unwrap();
         let loaded = AppSettings::from(ron::from_str::<SettingsDto>(&text).unwrap());
-        assert_eq!(loaded.opened, settings.opened);
-        assert!(loaded.favorites.is_empty());
+        assert_eq!(loaded.roots, settings.roots);
+        assert!(loaded.bookmarks.is_empty());
+    }
+
+    #[test]
+    fn old_opened_favorites_and_favorites_list_tab_migrate() {
+        let old = ron::from_str::<SettingsDto>(
+            r#"(
+                favorites:["fav/a"],
+                opened:Some(["lib/b"]),
+                tabs:Some([(folder:"",image:None,selection:None,offset:0,from_list:false,favorites_list:true)]),
+                nav:Some((opened_root:Some("lib/b"),opened_branches:[("lib/b",["lib/b/sub"])]))
+            )"#,
+        )
+        .unwrap();
+        let settings = AppSettings::from(old);
+        assert_eq!(settings.bookmarks, vec![PathBuf::from("fav/a")]);
+        assert_eq!(settings.roots, vec![PathBuf::from("lib/b")]);
+        assert_eq!(settings.nav.expanded_root(), Some(&PathBuf::from("lib/b")));
+        assert!(
+            settings
+                .nav
+                .is_expanded(Path::new("lib/b"), Path::new("lib/b/sub"))
+        );
+        assert!(settings.tabs.as_ref().unwrap()[0].home);
     }
 
     #[test]
@@ -297,9 +320,9 @@ mod tests {
         assert_ne!(plain, visited);
         let missing = PathBuf::from(format!("pixhive-missing-{}", std::process::id()));
         let mut dto = SettingsDto::default();
-        dto.opened = Some(vec![plain, visited.clone(), missing.clone()]);
+        dto.roots = Some(vec![plain, visited.clone(), missing.clone()]);
         let settings = AppSettings::from(dto);
-        assert_eq!(settings.opened, vec![visited, missing]);
+        assert_eq!(settings.roots, vec![visited, missing]);
         std::fs::remove_dir_all(&dir).unwrap();
     }
 

@@ -37,6 +37,8 @@ pub struct ImageRequest {
     pub generation: Generation,
     /// Set while decoding one frame of an EPUB or PDF. Ordinary files leave this empty.
     pub frame: Option<u32>,
+    /// Optional scope override for requests outside the active tab root (e.g. Home covers).
+    pub scope: Option<PathBuf>,
 }
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum PixelOrder {
@@ -106,6 +108,7 @@ impl LoadingCoordinator {
             height,
             generation: self.generation,
             frame: None,
+            scope: None,
         }
     }
     pub fn replace(&mut self, wanted: &[ImageRequest]) {

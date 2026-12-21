@@ -2,20 +2,18 @@ mod chrome;
 mod model;
 
 use super::*;
-use chrome::{nav_action_bar, section_break, sidebar_rule};
+use chrome::{nav_action_bar, sidebar_rule};
 pub(super) use model::should_expand_on_tree_click;
 use model::{
     NAV_ACTION_BAR, NAV_ROW, NAV_STICKY_ELLIPSIS, NAV_STICKY_MAX, NavRow, StickyNavItem,
     find_active_nav_index, nav_rows, reveal_nav_offset, sticky_nav_items, tree_name_command,
     tree_toggle_command, visible_nav,
 };
-use pixhive_application::viewing::NavGroup;
 use std::path::{Path, PathBuf};
 
 impl Viewer {
     fn tree_row_toggle(
         &self,
-        group: NavGroup,
         origin: &Path,
         path: &Path,
         sticky: bool,
@@ -35,14 +33,13 @@ impl Viewer {
         if known_empty {
             return div().w(px(23.)).into_any_element();
         }
-        let open = vm.is_expanded(group, origin, path);
+        let open = vm.is_expanded(origin, path);
         let toggle = path.to_path_buf();
         div()
             .id((
                 "toggle",
                 nav_item::nav_id(
                     if sticky { "sticky-toggle" } else { "toggle" },
-                    group,
                     origin,
                     path,
                 ),
@@ -62,35 +59,28 @@ impl Viewer {
             .child(if open { "▾" } else { "▸" })
             .on_click(cx.listener(move |v, _, _, cx| {
                 cx.stop_propagation();
-                v.command(tree_toggle_command(group, toggle.clone()), cx);
+                v.command(tree_toggle_command(toggle.clone()), cx);
             }))
             .into_any_element()
     }
-    fn on_tree_folder_click(
-        &mut self,
-        group: NavGroup,
-        origin: &Path,
-        path: &Path,
-        cx: &mut Context<Self>,
-    ) {
+    fn on_tree_folder_click(&mut self, origin: &Path, path: &Path, cx: &mut Context<Self>) {
         if self.service.view_model().is_picking() {
             return;
         }
         let expand = {
             let vm = self.service.view_model();
-            let expanded = vm.is_expanded(group, origin, path);
+            let expanded = vm.is_expanded(origin, path);
             let known = vm.tree_known(path);
             let empty = known && vm.tree_folders(&path.to_path_buf()).is_empty();
             should_expand_on_tree_click(expanded, known, empty)
         };
         self.command(tree_name_command(path.to_path_buf()), cx);
         if expand {
-            self.command(tree_toggle_command(group, path.to_path_buf()), cx);
+            self.command(tree_toggle_command(path.to_path_buf()), cx);
         }
     }
     fn tree_row(
         &self,
-        group: NavGroup,
         origin: PathBuf,
         path: PathBuf,
         depth: usize,
@@ -98,7 +88,7 @@ impl Viewer {
         cx: &mut Context<Self>,
     ) -> AnyElement {
         let active_target = self.active_nav_target();
-        let active = nav_item::is_nav_selected(active_target.as_ref(), group, &origin, &path);
+        let active = nav_item::is_nav_selected(active_target.as_ref(), &origin, &path);
         let name = path
             .file_name()
             .unwrap_or(path.as_os_str())
@@ -115,17 +105,15 @@ impl Viewer {
             "tree-row"
         };
         let mut row = div()
-            .id((
-                "tree-row",
-                nav_item::nav_id(row_kind, group, &origin, &path),
-            ))
+            .id(("tree-row", nav_item::nav_id(row_kind, &origin, &path)))
             .flex()
             .relative()
             .flex_none()
             .h(px(NAV_ROW))
             .w_full()
             .pl(px(layout::ROOT_INDENT + depth as f32 * 14.))
-            .bg(rgb(nav_item::nav_bg(group, active)))
+            .pr_2()
+            .bg(rgb(nav_item::nav_bg(active)))
             .hover(|s| {
                 if active {
                     s
@@ -178,17 +166,14 @@ impl Viewer {
                     .top_0()
                     .bottom_0()
                     .w(px(1.))
-                    .bg(rgb(nav_item::rule_color(group))),
+                    .bg(rgb(theme::RULE)),
             )
-            .child(self.tree_row_toggle(group, &origin, &path, sticky, cx));
+            .child(self.tree_row_toggle(&origin, &path, sticky, cx));
         let folder_kind = if sticky { "sticky-folder" } else { "folder" };
         let toggle_origin = origin.clone();
-        row.child(
+        row = row.child(
             div()
-                .id((
-                    "folder",
-                    nav_item::nav_id(folder_kind, group, &origin, &path),
-                ))
+                .id(("folder", nav_item::nav_id(folder_kind, &origin, &path)))
                 .on_mouse_down(
                     MouseButton::Middle,
                     cx.listener({
@@ -209,27 +194,19 @@ impl Viewer {
                 .min_w_0()
                 .child(div().min_w_0().truncate().child(display_name))
                 .on_click(cx.listener(move |v, _, _, cx| {
-                    v.on_tree_folder_click(group, &toggle_origin, &select, cx);
+                    v.on_tree_folder_click(&toggle_origin, &select, cx);
                 })),
-        )
-        .into_any_element()
+        );
+        row.into_any_element()
     }
     fn render_nav_row(&self, row: NavRow, sticky: bool, cx: &mut Context<Self>) -> AnyElement {
         match row {
-            NavRow::Heading(group) => self.group_heading(group, sticky, cx),
-            NavRow::Root {
-                group: NavGroup::Favorites,
-                index,
-                path,
-            } => self.favorite_row(index, path, sticky, cx),
-            NavRow::Root { index, path, .. } => self.opened_row(index, path, sticky, cx),
+            NavRow::Root { index, path } => self.library_row(index, path, sticky, cx),
             NavRow::Folder {
-                group,
                 origin,
                 path,
                 depth,
-            } => self.tree_row(group, origin, path, depth, sticky, cx),
-            NavRow::Break => section_break().into_any_element(),
+            } => self.tree_row(origin, path, depth, sticky, cx),
             NavRow::Rule => sidebar_rule().into_any_element(),
         }
     }
@@ -240,17 +217,17 @@ impl Viewer {
         tree_offset: f32,
         cx: &mut Context<Self>,
     ) -> Vec<AnyElement> {
-        let active_idx =
-            self.active_nav_target()
-                .and_then(|(active_group, active_origin, active_folder)| {
-                    find_active_nav_index(nav, active_group, &active_origin, &active_folder)
-                });
+        let active_idx = self
+            .active_nav_target()
+            .and_then(|(active_origin, active_folder)| {
+                find_active_nav_index(nav, &active_origin, &active_folder)
+            });
         sticky_nav_items(nav, heights, tree_offset, NAV_STICKY_MAX, active_idx)
             .into_iter()
             .filter_map(|item| match item {
                 StickyNavItem::Row(idx) => {
                     let row = nav.get(idx)?.clone();
-                    if matches!(row, NavRow::Break | NavRow::Rule) {
+                    if matches!(row, NavRow::Rule) {
                         return None;
                     }
                     Some(self.render_nav_row(row, true, cx))
@@ -277,16 +254,20 @@ impl Viewer {
         h: f32,
         cx: &mut Context<Self>,
     ) -> Option<(AnyElement, AnyElement, f32)> {
-        let nav = nav_rows(&mut self.service);
-        if nav.is_empty() {
+        let has_roots = self.service.view_model().roots().next().is_some();
+        let has_bookmarks = self.service.view_model().bookmarks().next().is_some();
+        if !has_roots && !has_bookmarks {
             return None;
         }
-        let nav_height = (h - title_bar::HEIGHT - NAV_ACTION_BAR).max(0.);
+        let nav = nav_rows(&mut self.service);
+        // Action bar (28)
+        let top_chrome = NAV_ACTION_BAR;
+        let nav_height = (h - title_bar::HEIGHT - top_chrome).max(0.);
         let heights: Vec<_> = nav.iter().map(NavRow::height).collect();
         if self.browser.read(cx).reveal_tree() {
-            if let Some((active_group, active_origin, active_folder)) = self.active_nav_target()
+            if let Some((active_origin, active_folder)) = self.active_nav_target()
                 && let Some(active_idx) =
-                    find_active_nav_index(&nav, active_group, &active_origin, &active_folder)
+                    find_active_nav_index(&nav, &active_origin, &active_folder)
             {
                 let y = heights.iter().take(active_idx).sum::<f32>();
                 let next = reveal_nav_offset(&nav, &heights, active_idx, y, NAV_STICKY_MAX);
@@ -354,7 +335,7 @@ impl Viewer {
                     .children(sticky_elements),
             );
         }
-        let tree = div()
+        let panel = div()
             .id("nav-panel")
             .absolute()
             .top(px(title_bar::HEIGHT))
@@ -363,7 +344,11 @@ impl Viewer {
             .flex()
             .flex_col()
             .bg(rgb(theme::BG_NAV_OPENED))
-            .child(nav_action_bar(self.active_nav_target().is_some(), cx))
+            .child(nav_action_bar(
+                self.service.view_model().is_home(),
+                self.active_nav_target().is_some(),
+                cx,
+            ))
             .child(tree)
             .into_any_element();
         let divider = div()
@@ -372,7 +357,6 @@ impl Viewer {
             .top(px(title_bar::HEIGHT))
             .bottom_0()
             .w(px(5.))
-            .bg(rgb(theme::BG_TREE_BADGE))
             .bg(rgb(theme::BG_LIST))
             .border_l_1()
             .border_color(rgb(theme::BORDER_SUBTLE))
@@ -384,6 +368,6 @@ impl Viewer {
                 }),
             )
             .into_any_element();
-        Some((tree, divider, split + 5.))
+        Some((panel, divider, split + 5.))
     }
 }

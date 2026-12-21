@@ -12,10 +12,7 @@ use std::{path::PathBuf, sync::Arc};
 
 impl ViewerService {
     pub fn tab_count(&self) -> usize {
-        if self.folder().is_some()
-            || self.model.tab.content.is_root_list()
-            || self.model.tab.content.is_home()
-        {
+        if self.folder().is_some() || self.model.tab.content.is_home() {
             self.model.background_tabs.count()
         } else {
             self.model.background_tabs.count() - 1
@@ -113,6 +110,7 @@ impl ViewerService {
                 self.suspend();
                 self.model.tab.root = None;
                 self.model.tab.nav = Default::default();
+                self.model.tab.from_home = false;
                 self.model.tab.content = super::tab_content::TabContent::Home;
                 self.model.tab.browser.selection = None;
                 self.activate();
@@ -211,13 +209,7 @@ impl ViewerService {
             return;
         };
         if let Some(folder) = c.folders.get(i) {
-            if self.model.tab.content.is_root_list() {
-                if background {
-                    self.queue_own_root(folder.clone(), false);
-                } else {
-                    self.open_nav(folder.clone());
-                }
-            } else if background {
+            if background {
                 self.queue_folder(folder.clone());
             } else {
                 self.model.tab.browser.selection = Some(i);
@@ -316,6 +308,24 @@ impl ViewerService {
         };
         self.enqueue(path.clone(), Destination::Folder(root, path), false, false);
     }
+    pub(super) fn queue_bookmark(&mut self, path: PathBuf) {
+        if let Some(origin) = self
+            .model
+            .library
+            .root_origin(&path)
+            .map(std::path::Path::to_path_buf)
+            && origin != path
+        {
+            self.enqueue(
+                path.clone(),
+                Destination::Folder(origin, path),
+                false,
+                false,
+            );
+        } else {
+            self.queue_own_root(path, false);
+        }
+    }
     pub(super) fn queue_own_root(&mut self, path: PathBuf, foreground: bool) {
         let requested = path.clone();
         self.enqueue(requested, Destination::Root(path), foreground, true);
@@ -359,13 +369,19 @@ impl ViewerService {
             let accepted = if pending.own_root {
                 visit.root == visit.folder
             } else {
-                self.root() == Some(&visit.root) && pending.requested == visit.folder
+                (self.root() == Some(&visit.root)
+                    || self
+                        .model
+                        .library
+                        .root_origin(&visit.folder)
+                        .is_some_and(|origin| origin == visit.root.as_path()))
+                    && pending.requested == visit.folder
             };
             if !accepted {
                 continue;
             }
             if pending.own_root {
-                self.align_opened(&pending.requested, &visit.root);
+                self.align_root(&pending.requested, &visit.root);
             }
             let opened = visit.folder.clone();
             let mut tab = TabState::default();

@@ -3,7 +3,6 @@ mod target;
 
 use super::*;
 use parts::{RECENT_MENU, item, panel, panel_width, recent_row, separator, submenu, wrapped_path};
-use pixhive_application::viewing::NavGroup;
 use std::path::PathBuf;
 pub(crate) use target::{MenuTarget, Popup};
 
@@ -74,8 +73,8 @@ fn target_menu(
     let menu = panel(x, y);
     match target {
         MenuTarget::Tab { index, path, file } => tab_menu(menu, index, path, file, cx),
-        MenuTarget::Registered(folder) => registered_menu(service, menu, folder, cx),
-        MenuTarget::Favorite(folder) => favorite_menu(service, menu, folder, cx),
+        MenuTarget::Library(folder) => library_menu(service, menu, folder, cx),
+        MenuTarget::Bookmark(folder) => bookmark_menu(menu, folder, cx),
         MenuTarget::TreeFolder(folder) => tree_folder_menu(service, menu, folder, cx),
         MenuTarget::ListFolder { index, path } => list_folder_menu(service, menu, index, path, cx),
         MenuTarget::ListFile { index, path } => list_file_menu(menu, index, path, cx),
@@ -108,64 +107,61 @@ fn tab_menu(
     menu
 }
 
-fn registered_menu(
+fn library_menu(
     service: &ViewerService,
     mut menu: Div,
     folder: PathBuf,
     cx: &mut Context<Viewer>,
 ) -> Div {
-    let (open_bg, reveal, remove) = (folder.clone(), folder.clone(), folder.clone());
+    let (open_bg, reveal, bookmark, remove) = (
+        folder.clone(),
+        folder.clone(),
+        folder.clone(),
+        folder.clone(),
+    );
+    let label = bookmark_toggle_label(service, &bookmark);
     if service.view_model().tree_open() == Some(&folder) {
-        menu = menu.child(item("collapse", "折りたたむ").on_click(
-            cx.listener(|v, _, _, cx| v.command(ViewerCommand::CollapseTree(NavGroup::Opened), cx)),
-        ));
-    }
-    menu.child(
-        item("registered-new-tab", "新しいタブで開く").on_click(cx.listener(move |v, _, _, cx| {
-            v.command(ViewerCommand::BackgroundOpened(open_bg.clone()), cx)
-        })),
-    )
-    .child(
-        item("registered-explorer", "エクスプローラで開く").on_click(cx.listener(
-            move |v, _, _, cx| v.command(ViewerCommand::OpenInExplorer(reveal.clone()), cx),
-        )),
-    )
-    .child(separator())
-    .child(item("unlist", "一覧から外す").on_click(
-        cx.listener(move |v, _, _, cx| v.command(ViewerCommand::RemoveOpened(remove.clone()), cx)),
-    ))
-}
-
-fn favorite_menu(
-    service: &ViewerService,
-    mut menu: Div,
-    folder: PathBuf,
-    cx: &mut Context<Viewer>,
-) -> Div {
-    let (open_bg, reveal, remove) = (folder.clone(), folder.clone(), folder.clone());
-    if service
-        .view_model()
-        .is_expanded(NavGroup::Favorites, &folder, &folder)
-    {
         menu = menu.child(
-            item("collapse-favorite", "折りたたむ").on_click(cx.listener(|v, _, _, cx| {
-                v.command(ViewerCommand::CollapseTree(NavGroup::Favorites), cx)
-            })),
+            item("collapse", "折りたたむ")
+                .on_click(cx.listener(|v, _, _, cx| v.command(ViewerCommand::CollapseTree, cx))),
         );
     }
     menu.child(
-        item("favorite-new-tab", "新しいタブで開く").on_click(cx.listener(move |v, _, _, cx| {
-            v.command(ViewerCommand::BackgroundFavorite(open_bg.clone()), cx)
+        item("library-new-tab", "新しいタブで開く").on_click(cx.listener(move |v, _, _, cx| {
+            v.command(ViewerCommand::BackgroundLibrary(open_bg.clone()), cx)
         })),
     )
-    .child(item("favorite-explorer", "エクスプローラで開く").on_click(
+    .child(item("library-explorer", "エクスプローラで開く").on_click(
         cx.listener(move |v, _, _, cx| {
             v.command(ViewerCommand::OpenInExplorer(reveal.clone()), cx)
         }),
     ))
-    .child(item("unfavorite", "お気に入りから外す").on_click(
+    .child(
+        item("library-bookmark", label).on_click(cx.listener(move |v, _, _, cx| {
+            v.command(ViewerCommand::ToggleBookmark(bookmark.clone()), cx)
+        })),
+    )
+    .child(separator())
+    .child(item("unlist", "一覧から外す").on_click(
+        cx.listener(move |v, _, _, cx| v.command(ViewerCommand::RemoveLibrary(remove.clone()), cx)),
+    ))
+}
+
+fn bookmark_menu(menu: Div, folder: PathBuf, cx: &mut Context<Viewer>) -> Div {
+    let (open_bg, reveal, remove) = (folder.clone(), folder.clone(), folder);
+    menu.child(
+        item("bookmark-new-tab", "新しいタブで開く").on_click(cx.listener(move |v, _, _, cx| {
+            v.command(ViewerCommand::BackgroundBookmark(open_bg.clone()), cx)
+        })),
+    )
+    .child(item("bookmark-explorer", "エクスプローラで開く").on_click(
         cx.listener(move |v, _, _, cx| {
-            v.command(ViewerCommand::RemoveFavorite(remove.clone()), cx)
+            v.command(ViewerCommand::OpenInExplorer(reveal.clone()), cx)
+        }),
+    ))
+    .child(item("unbookmark", "ブックマークから外す").on_click(
+        cx.listener(move |v, _, _, cx| {
+            v.command(ViewerCommand::RemoveBookmark(remove.clone()), cx)
         }),
     ))
 }
@@ -177,14 +173,14 @@ fn tree_folder_menu(
     cx: &mut Context<Viewer>,
 ) -> Div {
     let (open_bg, path) = (folder.clone(), folder.clone());
-    let label = favorite_toggle_label(service, &path);
+    let label = bookmark_toggle_label(service, &path);
     menu.child(
         item("tree-new-tab", "新しいタブで開く").on_click(cx.listener(move |v, _, _, cx| {
             v.command(ViewerCommand::BackgroundFolder(open_bg.clone()), cx)
         })),
     )
-    .child(item("favorite-toggle", label).on_click(
-        cx.listener(move |v, _, _, cx| v.command(ViewerCommand::ToggleFavorite(path.clone()), cx)),
+    .child(item("bookmark-toggle", label).on_click(
+        cx.listener(move |v, _, _, cx| v.command(ViewerCommand::ToggleBookmark(path.clone()), cx)),
     ))
     .child(item("explorer", "エクスプローラで開く").on_click(
         cx.listener(move |v, _, _, cx| {
@@ -200,8 +196,8 @@ fn list_folder_menu(
     path: PathBuf,
     cx: &mut Context<Viewer>,
 ) -> Div {
-    let (reveal, favorite) = (path.clone(), path);
-    let label = favorite_toggle_label(service, &favorite);
+    let (reveal, bookmark) = (path.clone(), path);
+    let label = bookmark_toggle_label(service, &bookmark);
     menu.child(
         item("list-open", "開く").on_click(
             cx.listener(move |v, _, _, cx| v.command(ViewerCommand::OpenItem(index), cx)),
@@ -216,8 +212,8 @@ fn list_folder_menu(
         }),
     ))
     .child(
-        item("list-favorite", label).on_click(cx.listener(move |v, _, _, cx| {
-            v.command(ViewerCommand::ToggleFavorite(favorite.clone()), cx)
+        item("list-bookmark", label).on_click(cx.listener(move |v, _, _, cx| {
+            v.command(ViewerCommand::ToggleBookmark(bookmark.clone()), cx)
         })),
     )
 }
@@ -236,11 +232,11 @@ fn list_file_menu(menu: Div, index: usize, path: PathBuf, cx: &mut Context<Viewe
     ))
 }
 
-fn favorite_toggle_label(service: &ViewerService, path: &std::path::Path) -> &'static str {
-    if service.view_model().favorites().any(|p| p == path) {
-        "お気に入りから外す"
+fn bookmark_toggle_label(service: &ViewerService, path: &std::path::Path) -> &'static str {
+    if service.view_model().is_bookmarked(path) {
+        "ブックマークから外す"
     } else {
-        "お気に入りに追加"
+        "ブックマークに追加"
     }
 }
 

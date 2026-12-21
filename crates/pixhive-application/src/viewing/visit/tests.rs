@@ -253,30 +253,26 @@ fn up_and_back_select_by_path_after_reordering() {
 }
 #[test]
 fn tree_parent_click_selects_without_collapsing() {
-    use crate::settings::NavGroup;
     let (mut s, _, saved) = setup();
     let parent = PathBuf::from("root/a");
     s.execute(ViewerCommand::OpenRoot("root".into()));
     s.poll();
     s.execute(ViewerCommand::OpenFolder("root/a/b".into()));
     s.poll();
-    assert!(s.is_expanded(NavGroup::Opened, Path::new("root"), &parent));
+    assert!(s.is_expanded(Path::new("root"), &parent));
     s.execute(ViewerCommand::OpenFolder(parent.clone()));
     s.poll();
-    assert!(s.is_expanded(NavGroup::Opened, Path::new("root"), &parent));
+    assert!(s.is_expanded(Path::new("root"), &parent));
     assert_eq!(saved.borrow().settings.folder.as_ref(), Some(&parent));
-    s.execute(ViewerCommand::ToggleBranch {
-        group: NavGroup::Opened,
-        path: parent.clone(),
-    });
-    assert!(!s.is_expanded(NavGroup::Opened, Path::new("root"), &parent));
+    s.execute(ViewerCommand::ToggleBranch(parent.clone()));
+    assert!(!s.is_expanded(Path::new("root"), &parent));
     s.execute(ViewerCommand::Navigate(Step::Back));
     s.poll();
-    assert!(s.is_expanded(NavGroup::Opened, Path::new("root"), &parent));
+    assert!(s.is_expanded(Path::new("root"), &parent));
     s.execute(ViewerCommand::Navigate(Step::Up));
     s.poll();
     assert_eq!(s.folder(), Some(&parent));
-    assert!(s.is_expanded(NavGroup::Opened, Path::new("root"), &parent));
+    assert!(s.is_expanded(Path::new("root"), &parent));
 }
 #[test]
 fn stale_tree_results_are_discarded_after_the_epoch_changes() {

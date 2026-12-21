@@ -1,50 +1,45 @@
 mod state;
-mod strip;
 
 use super::*;
-use pixhive_application::viewing::NavGroup;
 pub(crate) use state::HomeState;
-use state::{
-    CARD_GAP, CARD_H, CARD_W, INDICATOR_H, INDICATOR_W, MAX_CONTENT_W, SIDE_PAD, section_heading,
-};
+use state::{CARD_GAP, MAX_CONTENT_W, SIDE_PAD, section_heading};
 use std::path::PathBuf;
-use strip::INERTIA_STEP;
+
+#[derive(Clone, Copy)]
+struct CardSize {
+    edge: f32,
+    request_edge: u32,
+}
 
 impl Viewer {
-    pub(super) fn spawn_home_inertia(&self, group: NavGroup, cx: &mut Context<Self>) {
-        cx.spawn(async move |view, cx| {
-            loop {
-                cx.background_executor().timer(INERTIA_STEP).await;
-                let keep_going = view
-                    .update(cx, |v, cx| {
-                        let more = v.home.update(cx, |h, _| h.strip_mut(group).step_inertia());
-                        cx.notify();
-                        more
-                    })
-                    .unwrap_or(false);
-                if !keep_going {
-                    break;
-                }
-            }
-        })
-        .detach();
-    }
-
+    #[expect(
+        clippy::too_many_lines,
+        reason = "ホームカード1枚分の GPUI 組み立てとドラッグ・メニュー登録が一体化している"
+    )]
     fn home_card(
         &mut self,
-        group: NavGroup,
+        is_bookmark: bool,
         index: usize,
         path: PathBuf,
-        request_size: [u32; 2],
+        size: CardSize,
         cover_wanted: &mut Vec<pixhive_application::loading::ImageRequest>,
         cx: &mut Context<Self>,
     ) -> AnyElement {
-        let [request_w, request_h] = request_size;
+        let CardSize { edge, request_edge } = size;
+        let [request_w, request_h] = [request_edge, request_edge];
         let label = path
             .file_name()
             .unwrap_or(path.as_os_str())
             .to_string_lossy()
             .into_owned();
+        let parent_label = is_bookmark
+            .then(|| {
+                path.parent()
+                    .and_then(|p| p.file_name())
+                    .map(|n| n.to_string_lossy().into_owned())
+                    .filter(|s| !s.is_empty())
+            })
+            .flatten();
         let cover = self
             .service
             .view_model()
@@ -52,7 +47,12 @@ impl Viewer {
             .map(|img_path| {
                 self.image_cache
                     .read(cx)
-                    .resolve(&self.service.request(img_path, request_w, request_h))
+                    .resolve(&self.service.request_scoped(
+                        img_path,
+                        path.clone(),
+                        request_w,
+                        request_h,
+                    ))
             });
         if cover.is_none() {
             self.service.request_cover(path.clone());
@@ -64,278 +64,172 @@ impl Viewer {
             cover_wanted.push(req);
         }
 
+        let home_state = self.home.read(cx);
+        let dragging_self = is_bookmark
+            && home_state
+                .drag
+                .as_ref()
+                .is_some_and(|d| d.moving && d.from == index);
+        let drop_target = is_bookmark
+            && home_state
+                .drag
+                .as_ref()
+                .is_some_and(|d| d.moving && d.target == Some(index) && d.from != index);
+
         let open_path = path.clone();
-        let bg_path = path;
-        let id = index + if group == NavGroup::Opened { 10_000 } else { 0 };
-        div()
+        let bg_path = path.clone();
+        let menu_path = path;
+        let id = index + if is_bookmark { 0 } else { 10_000 };
+        let card = div()
             .id(("home-card", id))
-            .relative()
             .flex_none()
-            .w(px(CARD_W))
-            .h(px(CARD_H))
-            .rounded(px(6.))
-            .overflow_hidden()
+            .w(px(edge))
+            .h(px(edge))
+            .rounded(px(folder_card::RADIUS))
             .bg(rgb(theme::BG_HOME_CARD))
             .border_1()
-            .border_color(rgb(theme::BORDER_HOME_CARD))
+            .border_color(rgb(if drop_target {
+                theme::SAND
+            } else {
+                theme::BORDER_HOME_CARD
+            }))
             .hover(|d| d.border_color(rgb(theme::SAND)))
             .cursor_pointer()
+            .when(dragging_self, |d| d.opacity(0.45))
             .on_mouse_down(
                 MouseButton::Middle,
                 cx.listener(move |v, _, _, cx| {
                     cx.stop_propagation();
-                    let cmd = match group {
-                        NavGroup::Favorites => ViewerCommand::BackgroundFavorite(bg_path.clone()),
-                        NavGroup::Opened => ViewerCommand::BackgroundOpened(bg_path.clone()),
+                    let cmd = if is_bookmark {
+                        ViewerCommand::BackgroundBookmark(bg_path.clone())
+                    } else {
+                        ViewerCommand::BackgroundLibrary(bg_path.clone())
                     };
                     v.command(cmd, cx);
                 }),
             )
+            .on_mouse_down(
+                MouseButton::Right,
+                cx.listener(move |v, event: &MouseDownEvent, _, cx| {
+                    cx.stop_propagation();
+                    if !v.service.view_model().is_picking() {
+                        v.menu = Some(menus::Popup {
+                            main_menu: false,
+                            position: event.position,
+                            target: Some(if is_bookmark {
+                                menus::MenuTarget::Bookmark(menu_path.clone())
+                            } else {
+                                menus::MenuTarget::Library(menu_path.clone())
+                            }),
+                        });
+                        v.submenu_open = false;
+                        cx.notify();
+                    }
+                }),
+            )
             .on_click(cx.listener(move |v, e: &ClickEvent, _, cx| {
                 cx.stop_propagation();
-                let suppressed = v.home.read(cx).strip(group).suppressed_click;
+                let suppressed = is_bookmark && v.home.update(cx, |h, _| h.take_suppressed_click());
                 if !suppressed && e.click_count() == 1 {
-                    let cmd = match group {
-                        NavGroup::Favorites => ViewerCommand::OpenFavorite(open_path.clone()),
-                        NavGroup::Opened => ViewerCommand::OpenOpened(open_path.clone()),
+                    let cmd = if is_bookmark {
+                        ViewerCommand::OpenBookmark(open_path.clone())
+                    } else {
+                        ViewerCommand::OpenLibrary(open_path.clone())
                     };
                     v.command(cmd, cx);
                 }
-            }))
-            .child(if let Some(data) = image {
-                img(data)
-                    .absolute()
-                    .left_0()
-                    .top_0()
-                    .w(px(CARD_W))
-                    .h(px(CARD_H))
-                    .object_fit(ObjectFit::Cover)
-                    .into_any_element()
-            } else {
-                div()
-                    .size_full()
-                    .flex()
-                    .items_center()
-                    .justify_center()
-                    .child(icons::folder_icon(true, false))
-                    .into_any_element()
-            })
-            .child(
-                div()
-                    .absolute()
-                    .left_0()
-                    .right_0()
-                    .bottom_0()
-                    .h(px(44.))
-                    .bg(gpui::linear_gradient(
-                        180.,
-                        gpui::linear_color_stop(rgba(theme::BG_SCRIM_CLEAR), 0.),
-                        gpui::linear_color_stop(rgba(theme::BG_SCRIM_DARK), 1.),
-                    )),
-            )
-            .child(
-                div()
-                    .absolute()
-                    .left(px(10.))
-                    .right(px(10.))
-                    .bottom(px(8.))
-                    .text_sm()
-                    .text_color(rgb(theme::TEXT_HOME_TITLE))
-                    .truncate()
-                    .child(label),
-            )
-            .into_any_element()
-    }
+            }));
 
-    fn home_more_card(&self, group: NavGroup, cx: &mut Context<Self>) -> AnyElement {
-        div()
-            .id(("home-more", usize::from(group == NavGroup::Opened)))
-            .flex_none()
-            .w(px(CARD_W))
-            .h(px(CARD_H))
-            .rounded(px(6.))
-            .bg(rgb(theme::BG_HOME_ACTION))
-            .border_1()
-            .border_color(rgb(theme::BORDER_HOME_CARD))
-            .hover(|d| {
-                d.border_color(rgb(theme::SAND))
-                    .bg(rgb(theme::BG_HOME_ACTION_HOVER))
-            })
-            .cursor_pointer()
-            .flex()
-            .items_center()
-            .justify_center()
-            .text_sm()
-            .text_color(rgb(theme::TEXT_WARM))
-            .child("もっと見る")
-            .on_click(cx.listener(move |v, e: &ClickEvent, _, cx| {
-                cx.stop_propagation();
-                let suppressed = v.home.read(cx).strip(group).suppressed_click;
-                if !suppressed && e.click_count() == 1 {
-                    let cmd = match group {
-                        NavGroup::Favorites => ViewerCommand::OpenFavoritesIndex,
-                        NavGroup::Opened => ViewerCommand::OpenOpenedIndex,
-                    };
-                    v.command(cmd, cx);
-                }
-            }))
-            .into_any_element()
-    }
+        let mut card = card;
+        if is_bookmark {
+            card = card.on_mouse_down(
+                MouseButton::Left,
+                cx.listener(move |v, e: &MouseDownEvent, _, cx| {
+                    if !v.service.view_model().is_picking() {
+                        v.home.update(cx, |h, _| {
+                            h.begin_bookmark_drag(
+                                index,
+                                f32::from(e.position.x),
+                                f32::from(e.position.y),
+                            );
+                        });
+                    }
+                }),
+            );
+        }
 
-    fn home_indicator(
-        &self,
-        group: NavGroup,
-        content_w: f32,
-        track_w: f32,
-        max_scroll: f32,
-        offset: f32,
-        cx: &mut Context<Self>,
-    ) -> Option<Div> {
-        (max_scroll > 0.5).then(|| {
-            let thumb_ratio = (content_w / track_w).clamp(0.18, 1.);
-            let thumb_w = (INDICATOR_W * thumb_ratio).max(20.);
-            let thumb_travel = (INDICATOR_W - thumb_w).max(0.);
-            let thumb_x = (offset / max_scroll).clamp(0., 1.) * thumb_travel;
-            div().w_full().mt(px(14.)).flex().justify_center().child(
-                div()
-                    .id(("home-indicator", usize::from(group == NavGroup::Opened)))
-                    .relative()
-                    .w(px(INDICATOR_W))
-                    .h(px(12.))
-                    .flex()
-                    .items_center()
-                    .cursor_pointer()
-                    .on_mouse_down(
-                        MouseButton::Left,
-                        cx.listener(move |v, e: &MouseDownEvent, window, cx| {
-                            cx.stop_propagation();
-                            let view_w = f32::from(window.viewport_size().width);
-                            let track_left = (view_w - INDICATOR_W) / 2.;
-                            let ratio = ((f32::from(e.position.x) - track_left) / INDICATOR_W)
-                                .clamp(0., 1.);
-                            v.home.update(cx, |h, _| {
-                                let s = h.strip_mut(group);
-                                s.inertia_active = false;
-                                s.offset = ratio * s.max_scroll;
-                                s.indicator_drag = Some((track_left, INDICATOR_W));
-                            });
-                            cx.notify();
-                        }),
-                    )
-                    .child(
-                        div()
-                            .relative()
-                            .w(px(INDICATOR_W))
-                            .h(px(INDICATOR_H))
-                            .rounded(px(2.))
-                            .bg(rgb(theme::BG_HOME_PLACEHOLDER))
-                            .child(
-                                div()
-                                    .absolute()
-                                    .top_0()
-                                    .left(px(thumb_x))
-                                    .w(px(thumb_w))
-                                    .h(px(INDICATOR_H))
-                                    .rounded(px(2.))
-                                    .bg(rgb(theme::SAND)),
-                            ),
-                    ),
-            )
-        })
+        folder_card::decorate(
+            card,
+            folder_card::FolderCard {
+                image,
+                title: label,
+                subtitle: parent_label,
+                show_folder_icon: false,
+            },
+        )
+        .into_any_element()
     }
 
     fn home_section(
         &mut self,
-        group: NavGroup,
-        title: &'static str,
+        is_bookmark: bool,
         paths: Vec<PathBuf>,
         content_w: f32,
-        scale: f32,
+        size: CardSize,
+        cover_wanted: &mut Vec<pixhive_application::loading::ImageRequest>,
         cx: &mut Context<Self>,
-    ) -> Div {
-        let total_cards = paths.len() + 1;
-        let track_w = total_cards as f32 * CARD_W + total_cards.saturating_sub(1) as f32 * CARD_GAP;
-        let max_scroll = (track_w - content_w).max(0.);
-        let offset = self.home.update(cx, |h, _| {
-            let s = h.strip_mut(group);
-            s.max_scroll = max_scroll;
-            s.clamp();
-            s.offset
-        });
-
-        let request_w = layout::thumbnail_request(CARD_W, scale);
-        let request_h = layout::thumbnail_request(CARD_H, scale);
-        let mut cards = Vec::with_capacity(total_cards);
-        let mut cover_wanted = Vec::new();
+    ) -> (Div, usize, usize) {
+        let title = if is_bookmark {
+            "ブックマーク"
+        } else {
+            "ライブラリ"
+        };
+        let count = paths.len();
+        let cols = (((content_w + CARD_GAP) / (size.edge + CARD_GAP)).floor() as usize).max(1);
+        let rows = count.div_ceil(cols);
+        let mut cards = Vec::with_capacity(count);
         for (i, path) in paths.into_iter().enumerate() {
-            cards.push(self.home_card(
-                group,
-                i,
-                path,
-                [request_w, request_h],
-                &mut cover_wanted,
-                cx,
-            ));
+            cards.push(self.home_card(is_bookmark, i, path, size, cover_wanted, cx));
         }
-        if !cover_wanted.is_empty() {
-            let missing: Vec<_> = cover_wanted
-                .iter()
-                .filter(|r| self.image_cache.read(cx).get(r).is_none())
-                .cloned()
-                .collect();
-            self.service.request_images(&cover_wanted, &[], missing);
-        }
-        cards.push(self.home_more_card(group, cx));
-        let indicator = self.home_indicator(group, content_w, track_w, max_scroll, offset, cx);
 
-        div()
+        let section = div()
             .w_full()
             .flex()
             .flex_col()
             .child(section_heading(title))
             .child(
                 div()
-                    .id(("home-strip", usize::from(group == NavGroup::Opened)))
-                    .relative()
                     .w_full()
-                    .h(px(CARD_H))
-                    .overflow_hidden()
-                    .on_mouse_down(
-                        MouseButton::Left,
-                        cx.listener(move |v, e: &MouseDownEvent, _, cx| {
-                            v.home.update(cx, |h, _| {
-                                h.strip_mut(group).begin_drag(f32::from(e.position.x));
-                            });
-                        }),
-                    )
-                    .child(
-                        div()
-                            .absolute()
-                            .top_0()
-                            .left(px(-offset))
-                            .flex()
-                            .gap(px(CARD_GAP))
-                            .children(cards),
-                    ),
-            )
-            .children(indicator)
+                    .flex()
+                    .flex_wrap()
+                    .gap(px(CARD_GAP))
+                    .children(cards),
+            );
+        (section, cols, rows)
     }
 
     pub(super) fn render_home(
         &mut self,
+        split: f32,
         width: f32,
         height: f32,
         window: &Window,
         cx: &mut Context<Self>,
-    ) -> Div {
-        let favorites: Vec<_> = self.service.view_model().favorites().cloned().collect();
-        let opened: Vec<_> = self.service.view_model().opened().cloned().collect();
+    ) -> AnyElement {
+        let bookmarks: Vec<_> = self.service.view_model().bookmarks().cloned().collect();
+        let roots: Vec<_> = self.service.view_model().roots().cloned().collect();
         let scale = window.scale_factor();
+        let edge = self.service.view_model().thumbnail_edge() as f32;
+        let card_size = CardSize {
+            edge,
+            request_edge: layout::thumbnail_request(edge, scale),
+        };
 
-        let content_w = (width - SIDE_PAD * 2.).clamp(CARD_W, MAX_CONTENT_W);
-        let top_pad = ((height - 380.) * 0.38).clamp(32., 120.);
+        let content_w = (width - SIDE_PAD * 2.).clamp(edge, MAX_CONTENT_W);
+        let top_pad = 36.;
+        let bottom_pad = 36.;
 
-        if favorites.is_empty() && opened.is_empty() {
+        if bookmarks.is_empty() && roots.is_empty() {
             return div()
                 .size_full()
                 .flex()
@@ -343,43 +237,85 @@ impl Viewer {
                 .justify_center()
                 .text_sm()
                 .text_color(rgb(theme::TEXT_MUTED))
-                .child("「フォルダを開く…」または Ctrl+O でフォルダを追加");
+                .child("「フォルダを開く…」または Ctrl+O でライブラリを追加")
+                .into_any_element();
         }
 
+        let (has_bookmarks, has_roots) = (!bookmarks.is_empty(), !roots.is_empty());
         let mut column = div().w(px(content_w)).flex().flex_col().gap(px(36.));
-        let (has_favorites, has_opened) = (!favorites.is_empty(), !opened.is_empty());
-        if has_favorites {
-            column = column.child(self.home_section(
-                NavGroup::Favorites,
-                "お気に入り",
-                favorites,
-                content_w,
-                scale,
-                cx,
-            ));
+        let mut est_h = top_pad + bottom_pad;
+        let heading_h = 32.;
+        let bookmark_count = bookmarks.len();
+        let mut bookmark_cols = 1;
+        let mut cover_wanted = Vec::new();
+        if has_bookmarks {
+            let (section, cols, rows) =
+                self.home_section(true, bookmarks, content_w, card_size, &mut cover_wanted, cx);
+            bookmark_cols = cols;
+            est_h += heading_h + rows as f32 * edge + rows.saturating_sub(1) as f32 * CARD_GAP;
+            column = column.child(section);
         }
-        if has_favorites && has_opened {
+        if has_bookmarks && has_roots {
+            est_h += 36. * 2. + 1.;
             column = column.child(div().w_full().h(px(1.)).bg(rgb(theme::BG_HOME_DIVIDER)));
         }
-        if has_opened {
-            column = column.child(self.home_section(
-                NavGroup::Opened,
-                "フォルダ",
-                opened,
-                content_w,
-                scale,
-                cx,
-            ));
+        if has_roots {
+            let (section, _, rows) =
+                self.home_section(false, roots, content_w, card_size, &mut cover_wanted, cx);
+            est_h += heading_h + rows as f32 * edge + rows.saturating_sub(1) as f32 * CARD_GAP;
+            column = column.child(section);
+        }
+        if !cover_wanted.is_empty() {
+            let missing: Vec<_> = cover_wanted
+                .iter()
+                .filter(|r| self.image_cache.read(cx).get(r).is_none())
+                .cloned()
+                .collect();
+            self.service
+                .request_images(&cover_wanted, &cover_wanted, missing);
         }
 
+        let max_scroll = (est_h - height).max(0.);
+        let content_left = split + ((width - content_w) / 2.).max(SIDE_PAD);
+        let offset = self.home.update(cx, |h, _| {
+            h.max_scroll = max_scroll;
+            h.clamp();
+            h.bookmark_cols = bookmark_cols;
+            h.bookmark_count = bookmark_count;
+            h.card_edge = edge;
+            h.bookmark_grid_origin = (
+                content_left,
+                title_bar::HEIGHT + top_pad + heading_h - h.offset,
+            );
+            h.offset
+        });
+
         div()
+            .id("home-scroll")
             .size_full()
-            .flex()
-            .flex_col()
-            .items_center()
-            .pt(px(top_pad))
-            .px(px(SIDE_PAD))
+            .relative()
             .overflow_hidden()
-            .child(column)
+            .on_scroll(cx.listener(|v, e: &ScrollEvent, _, cx| {
+                if v.menu.is_some() {
+                    return;
+                }
+                let delta = f32::from(e.delta.pixel_delta(px(44.)).y);
+                v.home.update(cx, |h, _| h.scroll(delta));
+                cx.notify();
+            }))
+            .child(
+                div()
+                    .absolute()
+                    .top(px(top_pad - offset))
+                    .left_0()
+                    .right_0()
+                    .pb(px(bottom_pad))
+                    .flex()
+                    .flex_col()
+                    .items_center()
+                    .px(px(SIDE_PAD))
+                    .child(column),
+            )
+            .into_any_element()
     }
 }

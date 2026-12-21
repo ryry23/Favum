@@ -139,8 +139,8 @@ fn background_sessions_and_empty_sidebar() {
     assert_eq!(s.tab_count(), 1);
     s.execute(BackgroundFolder("r/sub".into()));
     s.poll();
-    assert_eq!(s.tab_count(), 1);
-    s.execute(CloseTab(0));
+    assert_eq!(s.tab_count(), 2);
+    s.execute(CloseTab(1));
     assert_eq!(s.tab_count(), 1);
     s.execute(OpenFolder("r".into()));
     s.poll();
@@ -361,8 +361,8 @@ fn tab_kind_operation_table_covers_all_five_kinds() {
         let (mut s, io, _) = setup();
         s.execute(OpenRoot("root".into()));
         s.poll();
-        s.execute(AddFavorite("root/fav_a".into()));
-        s.execute(AddFavorite("root/fav_b".into()));
+        s.execute(AddBookmark("root/fav_a".into()));
+        s.execute(AddBookmark("root/fav_b".into()));
         s.execute(BackgroundFolder("root".into()));
         s.poll();
         // Tab 0 is "root" (active), Tab 1 is "root" (background). Select Tab 1 and enter "root/sub".
@@ -383,14 +383,6 @@ fn tab_kind_operation_table_covers_all_five_kinds() {
             }
             TabKind::Folder => {
                 s.execute(Next); // None (default 0) + 1 => selection = Some(1)
-            }
-            TabKind::FavoritesList => {
-                s.execute(OpenFavoritesIndex);
-                s.execute(Previous); // None (default 0) - 1 => selection = Some(0)
-            }
-            TabKind::OpenedList => {
-                s.execute(OpenOpenedIndex);
-                s.execute(Previous);
             }
             TabKind::Image => {
                 s.execute(OpenItem(4)); // opens image in the current tab (index 1)
@@ -591,133 +583,6 @@ fn tab_kind_operation_table_covers_all_five_kinds() {
                 tab_count: 2,
                 can_back: true,
                 can_up: true,
-            },
-        ),
-        // --- TabKind::FavoritesList ---
-        (
-            "FavoritesList: Next moves selection within favorites",
-            TabKind::FavoritesList,
-            Op::Next,
-            Expected {
-                kind: TabKind::FavoritesList,
-                viewing: false,
-                selected: None,
-                list_selection: Some(1),
-                tab_count: 2,
-                can_back: true,
-                can_up: true,
-            },
-        ),
-        (
-            "FavoritesList: Previous clamps at first favorite",
-            TabKind::FavoritesList,
-            Op::Previous,
-            Expected {
-                kind: TabKind::FavoritesList,
-                viewing: false,
-                selected: None,
-                list_selection: Some(0),
-                tab_count: 2,
-                can_back: true,
-                can_up: true,
-            },
-        ),
-        (
-            "FavoritesList: ShowList is ignored",
-            TabKind::FavoritesList,
-            Op::ShowList,
-            Expected {
-                kind: TabKind::FavoritesList,
-                viewing: false,
-                selected: None,
-                list_selection: Some(0),
-                tab_count: 2,
-                can_back: true,
-                can_up: true,
-            },
-        ),
-        (
-            "FavoritesList: Seek is ignored",
-            TabKind::FavoritesList,
-            Op::Seek(1),
-            Expected {
-                kind: TabKind::FavoritesList,
-                viewing: false,
-                selected: None,
-                list_selection: Some(0),
-                tab_count: 2,
-                can_back: true,
-                can_up: true,
-            },
-        ),
-        (
-            "FavoritesList: OpenItem(0) selects existing nearest list tab and navigates within it",
-            TabKind::FavoritesList,
-            Op::OpenItem(0),
-            Expected {
-                kind: TabKind::Folder,
-                viewing: false,
-                selected: None,
-                list_selection: None,
-                tab_count: 2,
-                can_back: false,
-                can_up: false,
-            },
-        ),
-        (
-            "FavoritesList: Back returns to previous folder",
-            TabKind::FavoritesList,
-            Op::Back,
-            Expected {
-                kind: TabKind::Folder,
-                viewing: false,
-                selected: None,
-                list_selection: None,
-                tab_count: 2,
-                can_back: false,
-                can_up: false,
-            },
-        ),
-        (
-            "FavoritesList: Up navigates to parent of tab's underlying history",
-            TabKind::FavoritesList,
-            Op::Up,
-            Expected {
-                kind: TabKind::Folder,
-                viewing: false,
-                selected: None,
-                list_selection: None,
-                tab_count: 2,
-                can_back: true,
-                can_up: false,
-            },
-        ),
-        (
-            "FavoritesList: SelectTab(0) switches to folder tab",
-            TabKind::FavoritesList,
-            Op::SelectTab(0),
-            Expected {
-                kind: TabKind::Folder,
-                viewing: false,
-                selected: None,
-                list_selection: None,
-                tab_count: 2,
-                can_back: false,
-                can_up: false,
-            },
-        ),
-        (
-            "FavoritesList: CloseTab(1) closes favorites tab",
-            TabKind::FavoritesList,
-            Op::CloseTab(1),
-            Expected {
-                kind: TabKind::Folder,
-                viewing: false,
-                selected: None,
-                list_selection: None,
-                tab_count: 1,
-                can_back: false,
-                can_up: false,
             },
         ),
         // --- TabKind::Image (images only: documents & media excluded from image sequence!) ---

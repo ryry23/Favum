@@ -112,3 +112,39 @@ pub(super) fn folder_icon(large: bool, selected: bool) -> Div {
                 .bg(rgb(theme::BG_NAV_DIVIDER)),
         )
 }
+
+pub(super) fn bookmark_icon(filled: bool, accent: bool) -> Div {
+    let color = rgb(if accent {
+        theme::SAND
+    } else {
+        theme::TEXT_ICON
+    });
+    div().flex_none().w(px(12.)).h(px(14.)).child(
+        canvas(
+            |_, _, _| (),
+            move |bounds, (), window, _| {
+                let left = bounds.left() + px(1.5);
+                let right = bounds.right() - px(1.5);
+                let top = bounds.top() + px(1.);
+                let bottom = bounds.bottom() - px(1.);
+                let mid_x = (left + right) / 2.;
+                let notch_y = bottom - px(3.5);
+                let mut builder = if filled {
+                    PathBuilder::fill()
+                } else {
+                    PathBuilder::stroke(px(1.25))
+                };
+                builder.move_to(point(left, top));
+                builder.line_to(point(right, top));
+                builder.line_to(point(right, bottom));
+                builder.line_to(point(mid_x, notch_y));
+                builder.line_to(point(left, bottom));
+                builder.close();
+                if let Ok(path) = builder.build() {
+                    window.paint_path(path, color);
+                }
+            },
+        )
+        .size_full(),
+    )
+}

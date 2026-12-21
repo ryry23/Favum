@@ -1,22 +1,22 @@
 use pixhive_application::settings::{
-    AppSettings, NavExpand, NavGroup, SavedTab, legacy_expand, trim_media_positions, volume,
+    AppSettings, NavExpand, SavedTab, legacy_expand, trim_media_positions, volume,
 };
 use pixhive_domain::viewing::DisplayMode;
 use serde::{Deserialize, Serialize};
 use std::{collections::HashSet, path::PathBuf};
 
-fn canonical_opened(paths: Vec<PathBuf>) -> Vec<PathBuf> {
-    let mut opened = Vec::with_capacity(paths.len());
+fn canonical_roots(paths: Vec<PathBuf>) -> Vec<PathBuf> {
+    let mut roots = Vec::with_capacity(paths.len());
     for path in paths {
         let path = crate::filesystem::canonical_folder(&path).unwrap_or(path);
-        if !opened.iter().any(|kept| kept == &path) {
-            opened.push(path);
+        if !roots.iter().any(|kept| kept == &path) {
+            roots.push(path);
         }
     }
-    opened
+    roots
 }
 
-/// Read the old per-folder list only when the global choice is absent.
+/// Read the old per-folder list and legacy keys only when the new keys are absent.
 #[derive(Default, Serialize, Deserialize)]
 pub(super) struct SettingsDto {
     #[serde(default)]
@@ -24,9 +24,13 @@ pub(super) struct SettingsDto {
     #[serde(default)]
     active: usize,
     #[serde(default)]
+    bookmarks: Option<Vec<PathBuf>>,
+    #[serde(default, skip_serializing)]
     favorites: Vec<PathBuf>,
-    /// Absent in files written before specified folders were split from favorites.
     #[serde(default)]
+    pub(super) roots: Option<Vec<PathBuf>>,
+    /// Absent in files written before specified folders were split from favorites.
+    #[serde(default, skip_serializing)]
     pub(super) opened: Option<Vec<PathBuf>>,
     #[serde(default)]
     recent: Vec<PathBuf>,
@@ -52,17 +56,13 @@ pub(super) struct SettingsDto {
 
 #[derive(Default, Serialize, Deserialize)]
 struct NavDto {
-    #[serde(default = "default_true")]
-    favorites_open: bool,
-    #[serde(default = "default_true")]
-    opened_open: bool,
     #[serde(default)]
-    favorite_root: Option<PathBuf>,
+    expanded_root: Option<PathBuf>,
     #[serde(default)]
+    branches: Option<Vec<(PathBuf, Vec<PathBuf>)>>,
+    #[serde(default, skip_serializing)]
     opened_root: Option<PathBuf>,
-    #[serde(default)]
-    favorite_branches: Vec<(PathBuf, Vec<PathBuf>)>,
-    #[serde(default)]
+    #[serde(default, skip_serializing)]
     opened_branches: Vec<(PathBuf, Vec<PathBuf>)>,
 }
 
@@ -72,40 +72,27 @@ fn default_true() -> bool {
 
 impl From<NavDto> for NavExpand {
     fn from(dto: NavDto) -> Self {
-        NavExpand::from_saved(
-            dto.favorites_open,
-            dto.opened_open,
-            dto.favorite_root,
-            dto.opened_root,
-            dto.favorite_branches,
-            dto.opened_branches,
-        )
+        let expanded_root = dto.expanded_root.or(dto.opened_root);
+        let branches = dto.branches.unwrap_or(dto.opened_branches);
+        NavExpand::from_saved(expanded_root, branches)
     }
 }
 
 impl From<&NavExpand> for NavDto {
     fn from(nav: &NavExpand) -> Self {
         Self {
-            favorites_open: nav.favorites_open,
-            opened_open: nav.opened_open,
-            favorite_root: nav.favorite_root.clone(),
-            opened_root: nav.opened_root.clone(),
-            favorite_branches: nav
-                .origins(NavGroup::Favorites)
-                .into_iter()
-                .map(|origin| {
-                    let paths = nav.branches_of(NavGroup::Favorites, &origin);
-                    (origin, paths)
-                })
-                .collect(),
-            opened_branches: nav
-                .origins(NavGroup::Opened)
-                .into_iter()
-                .map(|origin| {
-                    let paths = nav.branches_of(NavGroup::Opened, &origin);
-                    (origin, paths)
-                })
-                .collect(),
+            expanded_root: nav.expanded_root.clone(),
+            branches: Some(
+                nav.origins()
+                    .into_iter()
+                    .map(|origin| {
+                        let paths = nav.branches_of(&origin);
+                        (origin, paths)
+                    })
+                    .collect(),
+            ),
+            opened_root: None,
+            opened_branches: Vec::new(),
         }
     }
 }
@@ -146,9 +133,9 @@ struct TabDto {
     from_list: bool,
     #[serde(default)]
     root: Option<PathBuf>,
-    #[serde(default)]
+    #[serde(default, skip_serializing)]
     favorites_list: bool,
-    #[serde(default)]
+    #[serde(default, skip_serializing)]
     opened_list: bool,
     #[serde(default)]
     home: bool,
@@ -156,47 +143,47 @@ struct TabDto {
 
 impl From<SettingsDto> for AppSettings {
     fn from(dto: SettingsDto) -> Self {
-        let legacy = dto.opened.is_none();
-        let (mut opened, favorites) = match dto.opened {
-            Some(opened) => (opened, dto.favorites),
-            None => (dto.favorites, Vec::new()),
+        let raw_roots = dto.roots.or(dto.opened);
+        let legacy = raw_roots.is_none();
+        let (mut roots, bookmarks) = match (raw_roots, dto.bookmarks) {
+            (Some(roots), Some(bookmarks)) => (roots, bookmarks),
+            (Some(roots), None) => (roots, dto.favorites),
+            (None, Some(bookmarks)) => (Vec::new(), bookmarks),
+            (None, None) => (dto.favorites, Vec::new()),
         };
         // A file from before designated folders kept one root beside the list.
-        // Once `opened` is saved, a tab root outside that list stays out of it.
+        // Once `roots` / `opened` is saved, a tab root outside that list stays out of it.
         if legacy
             && let Some(root) = dto.root.clone()
-            && !opened.iter().any(|path| path == &root)
+            && !roots.iter().any(|path| path == &root)
         {
-            opened.push(root);
+            roots.push(root);
         }
-        opened = canonical_opened(opened);
-        let nav = dto.nav.map(Into::into).unwrap_or_else(|| {
-            legacy_expand(
-                &favorites,
-                &opened,
-                dto.root.as_deref(),
-                dto.folder.as_deref(),
-            )
-        });
+        roots = canonical_roots(roots);
+        let nav = dto
+            .nav
+            .map(Into::into)
+            .unwrap_or_else(|| legacy_expand(&roots, dto.root.as_deref(), dto.folder.as_deref()));
         Self {
             active: dto.active,
             tabs: dto.tabs.map(|tabs| {
                 tabs.into_iter()
-                    .map(|t| SavedTab {
-                        folder: t.folder,
-                        image: t.image,
-                        selection: t.selection,
-                        offset: t.offset,
-                        from_list: t.from_list,
-                        root: t.root,
-                        favorites_list: t.favorites_list,
-                        opened_list: t.opened_list,
-                        home: t.home,
+                    .map(|t| {
+                        let home = t.home || t.favorites_list || t.opened_list;
+                        SavedTab {
+                            folder: if home { PathBuf::new() } else { t.folder },
+                            image: if home { None } else { t.image },
+                            selection: if home { None } else { t.selection },
+                            offset: if home { 0 } else { t.offset },
+                            from_list: if home { false } else { t.from_list },
+                            root: if home { None } else { t.root },
+                            home,
+                        }
                     })
                     .collect()
             }),
-            favorites,
-            opened,
+            bookmarks,
+            roots,
             recent: dto.recent,
             root: dto.root,
             display_mode: dto.mode.map(DisplayMode::from).unwrap_or_else(|| {
@@ -237,14 +224,16 @@ impl From<&AppSettings> for SettingsDto {
                         offset: t.offset,
                         from_list: t.from_list,
                         root: t.root.clone(),
-                        favorites_list: t.favorites_list,
-                        opened_list: t.opened_list,
+                        favorites_list: false,
+                        opened_list: false,
                         home: t.home,
                     })
                     .collect()
             }),
-            favorites: s.favorites.clone(),
-            opened: Some(s.opened.clone()),
+            bookmarks: Some(s.bookmarks.clone()),
+            favorites: Vec::new(),
+            roots: Some(s.roots.clone()),
+            opened: None,
             recent: s.recent.clone(),
             root: s.root.clone(),
             folder: s.folder.clone(),

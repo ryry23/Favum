@@ -91,39 +91,12 @@ pub(super) struct GridLayout {
     pub(super) offset: f32,
 }
 
-pub(super) fn empty_list_message(
-    error: Option<String>,
-    favorites_list: bool,
-    opened_list: bool,
-) -> Div {
+pub(super) fn empty_list_message(error: Option<String>) -> Div {
     let message = if let Some(error) = error {
         div()
             .text_size(px(14.))
             .text_color(rgb(theme::TEXT_WARM))
             .child(error)
-    } else if favorites_list {
-        div()
-            .flex()
-            .flex_col()
-            .items_center()
-            .gap(px(6.))
-            .child(
-                div()
-                    .text_size(px(14.))
-                    .text_color(rgb(theme::TEXT_WARM))
-                    .child("お気に入りはありません"),
-            )
-            .child(
-                div()
-                    .text_size(px(12.))
-                    .text_color(rgb(theme::TEXT_MUTED))
-                    .child("左上の ☆ またはフォルダの右クリックで追加"),
-            )
-    } else if opened_list {
-        div()
-            .text_size(px(14.))
-            .text_color(rgb(theme::TEXT_WARM))
-            .child("フォルダはありません")
     } else {
         div()
             .text_size(px(14.))

@@ -26,12 +26,13 @@ pub(super) fn reset_for(command: &ViewerCommand) -> Reset {
             | ViewerCommand::SelectTab(_)
             | ViewerCommand::BackgroundItem(_)
             | ViewerCommand::BackgroundFolder(_)
-            | ViewerCommand::BackgroundFavorite(_)
-            | ViewerCommand::BackgroundOpened(_)
+            | ViewerCommand::BackgroundBookmark(_)
+            | ViewerCommand::BackgroundLibrary(_)
             | ViewerCommand::OpenRoot(_)
             | ViewerCommand::OpenRecent(_)
-            | ViewerCommand::OpenFavoritesIndex
-            | ViewerCommand::OpenOpenedIndex
+            | ViewerCommand::OpenHome
+            | ViewerCommand::OpenBookmark(_)
+            | ViewerCommand::OpenLibrary(_)
             | ViewerCommand::NewHomeTab
             | ViewerCommand::CloseTab(_)
             | ViewerCommand::ShowList
@@ -47,7 +48,6 @@ pub(super) fn reset_for(command: &ViewerCommand) -> Reset {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use pixhive_application::viewing::NavGroup;
     use pixhive_domain::{
         navigation::Step,
         viewing::{Direction, DisplayMode},
@@ -167,10 +167,7 @@ mod tests {
                 },
             ),
             (
-                ViewerCommand::ToggleBranch {
-                    group: NavGroup::Favorites,
-                    path: p.clone(),
-                },
+                ViewerCommand::ToggleBranch(p.clone()),
                 Reset {
                     seek: true,
                     volume: true,
@@ -210,7 +207,7 @@ mod tests {
                 },
             ),
             (
-                ViewerCommand::BackgroundFavorite(p.clone()),
+                ViewerCommand::BackgroundBookmark(p.clone()),
                 Reset {
                     seek: true,
                     volume: true,
@@ -218,7 +215,7 @@ mod tests {
                 },
             ),
             (
-                ViewerCommand::BackgroundOpened(p.clone()),
+                ViewerCommand::BackgroundLibrary(p.clone()),
                 Reset {
                     seek: true,
                     volume: true,
@@ -242,15 +239,7 @@ mod tests {
                 },
             ),
             (
-                ViewerCommand::OpenFavoritesIndex,
-                Reset {
-                    seek: true,
-                    volume: true,
-                    tab_hover: true,
-                },
-            ),
-            (
-                ViewerCommand::OpenOpenedIndex,
+                ViewerCommand::OpenHome,
                 Reset {
                     seek: true,
                     volume: true,

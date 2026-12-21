@@ -12,6 +12,7 @@
 |---|---|---|
 | 実装中 | [テストコード リファクタリング計画](TEST_CLEANUP.md) | `viewing/tests.rs` の 6 ファイル分割・計測完了。残りは `tab.rs` / `document/pdf.rs` などの確認 |
 | 実装中 | [ミリ秒遅延の計測・ベンチマーク](PERFORMANCE_BENCHMARK.md) | オフライン計測（`scripts/bench.ps1`）導入済み。必要ならオンライン計測（`perf-log` feature）を追加 |
+| 実装中 | [ブックマーク・ライブラリ再設計](BOOKMARKS_AND_LIBRARY.md) | 初回実装＋追補3点（パンくず左栞トグル・左ナビ誤認解消・ホームサムネ修正）を実装済み、検証中 |
 
 ## 状態の意味
 

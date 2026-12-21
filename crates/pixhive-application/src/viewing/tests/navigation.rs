@@ -14,9 +14,9 @@ fn folder_click_reuse_table_on_single_list_tab() {
     // Table of clicks starting from the exact same initial state:
     // 1 active list tab with `root = "root"`, `folder = "root/child"`, `opened = ["root"]`, `favorites = ["root/fav"]`, scroll offset = 40.
     enum Click {
-        OpenOpened(&'static str),
-        BackgroundOpened(&'static str),
-        OpenFavorite(&'static str),
+        OpenLibrary(&'static str),
+        BackgroundLibrary(&'static str),
+        OpenBookmark(&'static str),
         OpenFolder(&'static str),
     }
 
@@ -31,8 +31,8 @@ fn folder_click_reuse_table_on_single_list_tab() {
 
     let cases: &[(&str, Click, TabOutcome)] = &[
         (
-            "OpenOpened on current folder is a no-op and preserves scroll offset",
-            Click::OpenOpened("root/child"),
+            "OpenLibrary on current folder is a no-op and preserves scroll offset",
+            Click::OpenLibrary("root/child"),
             TabOutcome {
                 tab_count: 1,
                 active: 0,
@@ -42,8 +42,8 @@ fn folder_click_reuse_table_on_single_list_tab() {
             },
         ),
         (
-            "OpenOpened on ancestor root reuses the list tab under the same root",
-            Click::OpenOpened("root"),
+            "OpenLibrary on ancestor root reuses the list tab under the same root",
+            Click::OpenLibrary("root"),
             TabOutcome {
                 tab_count: 1,
                 active: 0,
@@ -53,8 +53,8 @@ fn folder_click_reuse_table_on_single_list_tab() {
             },
         ),
         (
-            "OpenOpened on sibling outside ancestor/descendant replaces root on the list tab",
-            Click::OpenOpened("root/other"),
+            "OpenLibrary on sibling outside ancestor/descendant replaces root on the list tab",
+            Click::OpenLibrary("root/other"),
             TabOutcome {
                 tab_count: 1,
                 active: 0,
@@ -86,8 +86,8 @@ fn folder_click_reuse_table_on_single_list_tab() {
             },
         ),
         (
-            "OpenFavorite on unrelated group path replaces the list tab",
-            Click::OpenFavorite("fav_other"),
+            "OpenBookmark on unrelated path opens as temporary root",
+            Click::OpenBookmark("fav_other"),
             TabOutcome {
                 tab_count: 1,
                 active: 0,
@@ -97,8 +97,8 @@ fn folder_click_reuse_table_on_single_list_tab() {
             },
         ),
         (
-            "BackgroundOpened appends a background tab with its own root without switching active",
-            Click::BackgroundOpened("root/child"),
+            "BackgroundLibrary appends a background tab with its own root without switching active",
+            Click::BackgroundLibrary("root/child"),
             TabOutcome {
                 tab_count: 2,
                 active: 0,
@@ -113,19 +113,18 @@ fn folder_click_reuse_table_on_single_list_tab() {
         let (mut s, io, _) = setup();
         s.execute(ViewerCommand::OpenRoot("root".into()));
         s.poll();
-        s.execute(ViewerCommand::AddFavorite("root/fav".into()));
+        s.execute(ViewerCommand::AddBookmark("root/fav".into()));
         s.execute(ViewerCommand::OpenFolder("root/child".into()));
         s.poll();
         s.remember_offset(40.);
         io.borrow_mut().events.clear();
 
         match *click {
-            Click::OpenOpened(p) => s.execute(ViewerCommand::OpenOpened(p.into())),
-            Click::BackgroundOpened(p) => s.execute(ViewerCommand::BackgroundOpened(p.into())),
-            Click::OpenFavorite(p) => s.execute(ViewerCommand::OpenFavorite(p.into())),
+            Click::OpenLibrary(p) => s.execute(ViewerCommand::OpenLibrary(p.into())),
+            Click::BackgroundLibrary(p) => s.execute(ViewerCommand::BackgroundLibrary(p.into())),
+            Click::OpenBookmark(p) => s.execute(ViewerCommand::OpenBookmark(p.into())),
             Click::OpenFolder(p) => s.execute(ViewerCommand::OpenFolder(p.into())),
         }
-        // OpenOpened("root/child") now navigates/reuses per new tab UX.
         s.poll();
 
         let actual = TabOutcome {
@@ -151,7 +150,7 @@ fn folder_click_reuse_table_on_single_list_tab() {
             actual.preserves_offset, expected.preserves_offset,
             "{case}: offset"
         );
-        if matches!(click, Click::BackgroundOpened("root/child")) {
+        if matches!(click, Click::BackgroundLibrary("root/child")) {
             s.execute(ViewerCommand::SelectTab(1));
             assert_eq!(s.folder().cloned(), Some("root/child".into()));
             assert_eq!(s.root().cloned(), Some("root/child".into()));
@@ -170,7 +169,7 @@ fn image_tab_does_not_take_a_folder_click() {
     assert_eq!(s.tab_count(), 1);
     assert_eq!(s.active_index(), 0);
     assert!(s.state().viewing);
-    s.execute(ViewerCommand::OpenOpened("root".into()));
+    s.execute(ViewerCommand::OpenLibrary("root".into()));
     assert_eq!(s.tab_count(), 1);
     assert_eq!(s.active_index(), 0);
     assert!(s.state().viewing);
@@ -212,14 +211,14 @@ fn left_click_picks_the_nearest_folder_tab() {
     let (mut s, _, _) = setup();
     s.execute(ViewerCommand::OpenRoot("shared".into()));
     s.poll();
-    s.execute(ViewerCommand::BackgroundFavorite("shared".into()));
+    s.execute(ViewerCommand::BackgroundBookmark("shared".into()));
     s.poll();
-    s.execute(ViewerCommand::BackgroundFavorite("other".into()));
+    s.execute(ViewerCommand::BackgroundBookmark("other".into()));
     s.poll();
     s.execute(ViewerCommand::SelectTab(1));
     assert_eq!(s.tab_count(), 3);
     assert_eq!(s.active_index(), 1);
-    s.execute(ViewerCommand::OpenFavorite("shared".into()));
+    s.execute(ViewerCommand::OpenBookmark("shared".into()));
     assert_eq!(s.tab_count(), 3);
     assert_eq!(s.active_index(), 1);
     assert_eq!(s.folder().cloned(), Some("other".into()));
@@ -228,25 +227,23 @@ fn left_click_picks_the_nearest_folder_tab() {
     }
     s.execute(ViewerCommand::OpenRoot("shared".into()));
     s.poll();
-    s.execute(ViewerCommand::BackgroundFavorite("shared".into()));
+    s.execute(ViewerCommand::BackgroundBookmark("shared".into()));
     s.poll();
     s.execute(ViewerCommand::SelectTab(1));
-    s.execute(ViewerCommand::BackgroundFavorite("other".into()));
+    s.execute(ViewerCommand::BackgroundBookmark("other".into()));
     s.poll();
     s.execute(ViewerCommand::SelectTab(2));
-    s.execute(ViewerCommand::OpenFavorite("shared".into()));
+    s.execute(ViewerCommand::OpenBookmark("shared".into()));
     assert_eq!(s.tab_count(), 3);
     assert_eq!(s.active_index(), 2);
     assert_eq!(s.folder().cloned(), Some("other".into()));
 }
 #[test]
-fn tree_click_outside_own_root_replaces_list_tab_without_changing_designated_folders() {
-    // Covers both favorite own-root (`root/fav2` -> `root/other`) and recent own-root (`root/a` -> `root/b`)
-    // while keeping `opened == ["root"]` untouched.
+fn tree_click_outside_own_root_replaces_list_tab_without_changing_library_roots() {
     for (case, setup_own_root, child_step, target) in [
         (
-            "outside favorite own-root",
-            ViewerCommand::BackgroundFavorite("root/fav2".into()),
+            "outside bookmark own-root",
+            ViewerCommand::BackgroundLibrary("root/fav2".into()),
             Some("root/fav2/child"),
             "root/other",
         ),
@@ -260,7 +257,7 @@ fn tree_click_outside_own_root_replaces_list_tab_without_changing_designated_fol
         let (mut s, _, _) = setup();
         s.execute(ViewerCommand::OpenRoot("root".into()));
         s.poll();
-        s.execute(ViewerCommand::AddFavorite("root/fav2".into()));
+        s.execute(ViewerCommand::AddBookmark("root/fav2".into()));
         s.execute(setup_own_root);
         s.poll();
         if s.active_index() == 0 && s.tab_count() == 2 {
@@ -280,24 +277,58 @@ fn tree_click_outside_own_root_replaces_list_tab_without_changing_designated_fol
         assert_eq!(s.root().cloned(), Some(target.into()), "{case}");
         assert_eq!(s.folder().cloned(), Some(target.into()), "{case}");
         assert_eq!(
-            s.opened().cloned().collect::<Vec<_>>(),
+            s.roots().cloned().collect::<Vec<_>>(),
             vec![PathBuf::from("root")],
             "{case}"
         );
     }
 }
 #[test]
-fn different_group_replaces_the_current_folder_tab() {
+fn opening_library_replaces_the_current_folder_tab() {
     let (mut s, _, _) = setup();
-    s.execute(ViewerCommand::OpenFavorite("root/child".into()));
+    s.execute(ViewerCommand::OpenBookmark("root/child".into()));
     s.poll();
-    s.execute(ViewerCommand::AddFavorite("root/child".into()));
-    s.execute(ViewerCommand::OpenOpened("root".into()));
+    s.execute(ViewerCommand::AddBookmark("root/child".into()));
+    s.execute(ViewerCommand::OpenLibrary("root".into()));
     s.poll();
     assert_eq!(s.tab_count(), 1);
     assert_eq!(s.active_index(), 0);
     assert_eq!(s.root().cloned(), Some("root".into()));
     assert_eq!(s.folder().cloned(), Some("root".into()));
-    assert_eq!(s.opened().count(), 0);
-    assert_eq!(s.favorites().count(), 1);
+    assert_eq!(s.roots().count(), 0);
+    assert_eq!(s.bookmarks().count(), 1);
+}
+
+#[test]
+fn back_returns_to_home_when_opened_from_home() {
+    let (mut s, _, _) = setup();
+    s.execute(ViewerCommand::OpenHome);
+    assert!(s.is_home());
+    assert!(!s.can_navigate(Step::Back));
+
+    s.execute(ViewerCommand::OpenLibrary("root".into()));
+    s.poll();
+    assert!(!s.is_home());
+    assert!(s.can_navigate(Step::Back));
+
+    // Navigating into a subfolder: first Back returns to root, second Back returns to Home.
+    s.execute(ViewerCommand::OpenFolder("root/sub".into()));
+    s.poll();
+    assert_eq!(s.folder().cloned(), Some("root/sub".into()));
+    s.execute(ViewerCommand::Navigate(Step::Back));
+    s.poll();
+    assert!(!s.is_home());
+    assert_eq!(s.folder().cloned(), Some("root".into()));
+    assert!(s.can_navigate(Step::Back));
+
+    s.execute(ViewerCommand::Navigate(Step::Back));
+    assert!(s.is_home());
+    assert!(!s.can_navigate(Step::Back));
+
+    // Opening a root while already on a folder tab does not return to Home on Back.
+    s.execute(ViewerCommand::OpenLibrary("root".into()));
+    s.poll();
+    s.execute(ViewerCommand::OpenLibrary("other".into()));
+    s.poll();
+    assert!(!s.can_navigate(Step::Back));
 }

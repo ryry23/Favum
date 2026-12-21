@@ -1,4 +1,4 @@
-use crate::{Viewer, theme};
+use crate::{Viewer, icons, theme};
 use gpui::{
     Context, Div, InteractiveElement, MouseButton, MouseDownEvent, ParentElement, Styled, div, px,
     rgb,
@@ -100,7 +100,7 @@ pub(super) fn visible_segments(segments: &[Segment], available_width: f32) -> (b
 
 pub(super) fn breadcrumb_segments(service: &ViewerService) -> Option<Vec<Segment>> {
     let vm = service.view_model();
-    if vm.state().viewing || vm.is_home() || vm.favorites_list() || vm.opened_list() {
+    if vm.state().viewing || vm.is_home() {
         return None;
     }
     let root = vm.root()?;
@@ -113,25 +113,70 @@ pub(super) fn breadcrumb_segments(service: &ViewerService) -> Option<Vec<Segment
     }
 }
 
+fn bookmark_toggle(
+    target_path: PathBuf,
+    bookmarked: bool,
+    disabled: bool,
+    cx: &mut Context<Viewer>,
+) -> gpui::Stateful<Div> {
+    let mut toggle = div()
+        .id("breadcrumb-bookmark-toggle")
+        .flex_none()
+        .w(px(22.))
+        .h(px(20.))
+        .mr(px(2.))
+        .rounded(px(4.))
+        .flex()
+        .items_center()
+        .justify_center()
+        .child(icons::bookmark_icon(bookmarked, bookmarked));
+    if !disabled {
+        toggle = toggle
+            .cursor_pointer()
+            .hover(|s| s.bg(rgb(theme::BG_NAV_HOVER)))
+            .on_mouse_down(
+                MouseButton::Left,
+                cx.listener(move |v, _: &MouseDownEvent, window, cx| {
+                    if v.menu.is_some()
+                        || v.service.view_model().is_picking()
+                        || window.is_fullscreen()
+                    {
+                        return;
+                    }
+                    cx.stop_propagation();
+                    v.command(ViewerCommand::ToggleBookmark(target_path.clone()), cx);
+                }),
+            );
+    }
+    toggle
+}
+
 pub(super) fn render_breadcrumb(
     segments: &[Segment],
     width: f32,
+    bookmarked: bool,
     disabled: bool,
     cx: &mut Context<Viewer>,
 ) -> Div {
-    let (truncated, shown) = visible_segments(segments, width);
+    const TOGGLE_WIDTH: f32 = 24.;
+    let (truncated, shown) = visible_segments(segments, (width - TOGGLE_WIDTH).max(0.));
+    let current_path = segments.last().map(|s| s.path.clone());
     let mut row = div()
         .h(px(HEIGHT))
         .w_full()
         .bg(rgb(theme::BG_HOME_CARD))
         .border_b_1()
         .border_color(rgb(theme::BORDER_HOME_CARD))
-        .px(px(12.))
+        .px(px(8.))
         .flex()
         .items_center()
         .gap(px(2.))
         .text_xs()
         .overflow_hidden();
+
+    if let Some(target_path) = current_path {
+        row = row.child(bookmark_toggle(target_path, bookmarked, disabled, cx));
+    }
 
     if truncated {
         row = row

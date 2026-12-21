@@ -102,7 +102,7 @@ impl ViewerService {
             let nav = &mut self.model.tab.nav;
             nav.history.remember(selected, nav.offset);
         } else if let Destination::Root(requested) = &destination {
-            self.align_opened(requested, &root);
+            self.align_root(requested, &root);
             self.model.tab.reset_root(root);
         } else {
             self.model.tab.reset_root(root);
@@ -174,17 +174,14 @@ impl ViewerService {
     }
     /// Child names for an expanded tree node. A folder that already has contents is reused.
     pub fn ensure_tree(&mut self, folder: PathBuf) {
-        let origin = self
-            .origin_in(crate::settings::NavGroup::Favorites, &folder)
-            .or_else(|| self.origin_in(crate::settings::NavGroup::Opened, &folder))
-            .or_else(|| {
-                self.model
-                    .tab
-                    .root
-                    .as_ref()
-                    .filter(|root| contains(root, &folder))
-                    .cloned()
-            });
+        let origin = self.origin_in(&folder).or_else(|| {
+            self.model
+                .tab
+                .root
+                .as_ref()
+                .filter(|root| contains(root, &folder))
+                .cloned()
+        });
         let Some(origin) = origin else {
             return;
         };

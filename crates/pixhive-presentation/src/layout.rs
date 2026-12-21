@@ -1,4 +1,4 @@
-pub(super) const ROOT_INDENT: f32 = 16.;
+pub(super) const ROOT_INDENT: f32 = 8.;
 pub(super) const ROOT_LINE_LEFT: f32 = 19.;
 
 /// Fixed source-ratio rectangles. The first ratio is the right image.

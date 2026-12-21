@@ -334,6 +334,7 @@ fn bench_worker_covers_ttff_and_total() {
             height: 180,
             generation,
             frame: None,
+            scope: None,
         })
         .collect();
 
@@ -422,6 +423,7 @@ fn bench_worker_scroll_churn() {
                 height: 180,
                 generation,
                 frame: None,
+                scope: None,
             })
             .collect();
         if step + 1 == steps {
@@ -538,6 +540,7 @@ fn bench_real_folder_scenario() {
                 height: 180,
                 generation,
                 frame: None,
+                scope: None,
             })
             .collect();
         backend.replace_images(requests, vec![]);

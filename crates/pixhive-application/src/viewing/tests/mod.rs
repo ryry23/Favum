@@ -207,55 +207,32 @@ fn thumbnail_edge_is_shared_clamped_and_scales_history() {
 }
 #[test]
 fn nav_expand_is_exclusive_persistent_and_separate_from_selection() {
-    use crate::settings::NavGroup;
     let (mut s, io, saved) = setup();
     s.execute(ViewerCommand::OpenRoot("photos".into()));
     s.poll();
-    s.execute(ViewerCommand::AddFavorite("photos/trip".into()));
+    s.execute(ViewerCommand::AddBookmark("photos/trip".into()));
     s.execute(ViewerCommand::OpenRoot("downloads".into()));
     s.poll();
-    s.execute(ViewerCommand::ToggleBranch {
-        group: NavGroup::Opened,
-        path: "photos".into(),
-    });
-    s.execute(ViewerCommand::ToggleBranch {
-        group: NavGroup::Opened,
-        path: "photos/2026".into(),
-    });
-    s.execute(ViewerCommand::ToggleBranch {
-        group: NavGroup::Opened,
-        path: "downloads".into(),
-    });
+    s.execute(ViewerCommand::ToggleBranch("photos".into()));
+    s.execute(ViewerCommand::ToggleBranch("photos/2026".into()));
+    s.execute(ViewerCommand::ToggleBranch("downloads".into()));
     assert_eq!(s.tree_open().map(PathBuf::from), Some("downloads".into()));
     assert!(!s.is_expanded(
-        NavGroup::Opened,
         std::path::Path::new("photos"),
         std::path::Path::new("photos")
     ));
-    s.execute(ViewerCommand::ToggleBranch {
-        group: NavGroup::Favorites,
-        path: "photos/trip".into(),
-    });
-    assert!(s.is_expanded(
-        NavGroup::Favorites,
-        std::path::Path::new("photos/trip"),
-        std::path::Path::new("photos/trip")
-    ));
     assert_eq!(s.folder().cloned(), Some("downloads".into()));
-    s.execute(ViewerCommand::CollapseTree(NavGroup::Opened));
-    s.execute(ViewerCommand::OpenOpened("photos".into()));
+    s.execute(ViewerCommand::CollapseTree);
+    s.execute(ViewerCommand::OpenLibrary("photos".into()));
     s.poll();
     assert_eq!(s.folder().cloned(), Some("photos".into()));
     assert!(s.tree_open().is_none());
-    s.execute(ViewerCommand::ToggleBranch {
-        group: NavGroup::Opened,
-        path: "downloads".into(),
-    });
-    s.execute(ViewerCommand::OpenFavoritesIndex);
-    assert!(s.favorites_list());
+    s.execute(ViewerCommand::ToggleBranch("downloads".into()));
+    s.execute(ViewerCommand::OpenHome);
+    assert!(s.is_home());
     assert_eq!(s.tab_count(), 1);
-    s.execute(ViewerCommand::RemoveFavorite("photos/trip".into()));
-    assert!(s.favorites_list());
+    s.execute(ViewerCommand::RemoveBookmark("photos/trip".into()));
+    assert!(s.is_home());
     assert_eq!(s.tab_count(), 1);
     drop(s);
     let mut restored = ViewerService::new(Box::new(FakeBackend(io)), Box::new(FakeStore(saved)));
@@ -264,12 +241,8 @@ fn nav_expand_is_exclusive_persistent_and_separate_from_selection() {
         restored.tree_open().map(PathBuf::from),
         Some("downloads".into())
     );
-    restored.execute(ViewerCommand::ToggleBranch {
-        group: NavGroup::Opened,
-        path: "photos".into(),
-    });
+    restored.execute(ViewerCommand::ToggleBranch("photos".into()));
     assert!(!restored.is_expanded(
-        NavGroup::Opened,
         std::path::Path::new("photos"),
         std::path::Path::new("photos/2026")
     ));

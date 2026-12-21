@@ -97,7 +97,10 @@ impl WorkerBackend {
         let current = scope.clone();
         let mut backend =
             Self::with_loader(wake, PixelOrder::Bgra, decoder_count(), move |request| {
-                let root = current.lock().unwrap().clone();
+                let root = match request.scope.as_deref() {
+                    Some(scope) => scope.to_path_buf(),
+                    None => current.lock().unwrap().clone(),
+                };
                 decode_scoped(
                     &root,
                     &request.path,

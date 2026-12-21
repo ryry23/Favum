@@ -1,10 +1,10 @@
-﻿use crate::{
+use crate::{
     effect::{Effect, MediaEffect},
     ids::VisitId,
     loading::ImageResult,
     navigation::Destination,
     ports::{BackgroundEvent, EffectRunner, SettingsStore},
-    settings::{AppSettings, NavGroup, thumbnail_edge, volume},
+    settings::{AppSettings, thumbnail_edge, volume},
 };
 use pixhive_domain::{
     library::Library,
@@ -16,25 +16,24 @@ use std::path::{Path, PathBuf};
 #[derive(Clone, Debug, PartialEq)]
 pub enum ViewerCommand {
     OpenRoot(PathBuf),
-    OpenFavorite(PathBuf),
-    OpenOpened(PathBuf),
+    OpenBookmark(PathBuf),
+    OpenLibrary(PathBuf),
     OpenRecent(PathBuf),
-    BackgroundFavorite(PathBuf),
-    BackgroundOpened(PathBuf),
+    BackgroundBookmark(PathBuf),
+    BackgroundLibrary(PathBuf),
     Navigate(Step),
-    ToggleFavorite(PathBuf),
-    AddFavorite(PathBuf),
-    RemoveFavorite(PathBuf),
-    RemoveOpened(PathBuf),
-    CollapseTree(NavGroup),
+    ToggleBookmark(PathBuf),
+    AddBookmark(PathBuf),
+    RemoveBookmark(PathBuf),
+    MoveBookmark(usize, usize),
+    RemoveLibrary(PathBuf),
+    CollapseTree,
     CollapseAllBranches,
     RevealCurrentFolder,
-    ToggleGroup(NavGroup),
-    OpenFavoritesIndex,
-    OpenOpenedIndex,
+    OpenHome,
     BackgroundFolder(PathBuf),
     BackgroundItem(usize),
-    ToggleBranch { group: NavGroup, path: PathBuf },
+    ToggleBranch(PathBuf),
     OpenFolder(PathBuf),
     OpenInExplorer(PathBuf),
     PickFolder,
@@ -77,7 +76,7 @@ impl ViewerService {
         let folder = settings.folder.take();
         let mut service = Self {
             model: super::model::Model {
-                library: Library::new(settings.favorites, settings.opened, settings.recent),
+                library: Library::new(settings.bookmarks, settings.roots, settings.recent),
                 nav: settings.nav,
                 tree: super::tree::TreeCache::default(),
                 tab: Default::default(),
@@ -179,13 +178,12 @@ impl ViewerService {
     }
     pub(super) fn root_for(&self, path: &Path) -> Option<PathBuf> {
         let mut best = self.root().filter(|root| contains(root, path));
-        for opened in self.model.library.opened() {
-            if contains(opened, path)
-                && best.is_none_or(|current| {
-                    opened.components().count() > current.components().count()
-                })
+        for root in self.model.library.roots() {
+            if contains(root, path)
+                && best
+                    .is_none_or(|current| root.components().count() > current.components().count())
             {
-                best = Some(opened);
+                best = Some(root);
             }
         }
         best.cloned()
@@ -193,26 +191,26 @@ impl ViewerService {
     pub(super) fn remember_recent(&mut self, path: PathBuf) {
         self.model.library.remember_recent(path);
     }
-    pub(super) fn add_favorite(&mut self, path: PathBuf) {
-        if self.model.library.add_favorite(path) {
-            self.model
-                .nav
-                .retain_known(self.model.library.favorites(), self.model.library.opened());
+    pub(super) fn add_bookmark(&mut self, path: PathBuf) {
+        if self.model.library.add_bookmark(path) {
             self.save();
         }
     }
-    pub(super) fn remove_favorite(&mut self, path: PathBuf) {
-        if !self.model.library.remove_favorite(&path) {
-            return;
+    pub(super) fn remove_bookmark(&mut self, path: PathBuf) {
+        if self.model.library.remove_bookmark(&path) {
+            self.save();
         }
-        self.model.nav.forget_origin(NavGroup::Favorites, &path);
-        self.save();
     }
-    pub(super) fn remove_opened(&mut self, path: PathBuf) {
-        if !self.model.library.remove_opened(&path) {
+    pub(super) fn move_bookmark(&mut self, from: usize, to: usize) {
+        if self.model.library.move_bookmark(from, to) {
+            self.save();
+        }
+    }
+    pub(super) fn remove_library(&mut self, path: PathBuf) {
+        if !self.model.library.remove_root(&path) {
             return;
         }
-        self.model.nav.forget_origin(NavGroup::Opened, &path);
+        self.model.nav.forget_origin(&path);
         let mut tab = self.tab_count();
         while tab > 0 {
             tab -= 1;
@@ -220,35 +218,42 @@ impl ViewerService {
                 self.close_tab(tab);
             }
         }
-        if self.root().is_some_and(|root| {
-            !self
-                .model
-                .library
-                .opened()
-                .iter()
-                .any(|opened| opened == root)
-        }) && self.folder().is_none()
+        if self
+            .root()
+            .is_some_and(|root| !self.model.library.roots().iter().any(|r| r == root))
+            && self.folder().is_none()
         {
             self.model.tab.root = None;
         }
         self.save();
     }
     pub(super) fn open_nav(&mut self, path: PathBuf) {
+        self.model.tab.from_home = self.model.tab.content.is_home();
         self.start(Destination::Root(path), None);
     }
-    pub(super) fn toggle_nav(&mut self, group: NavGroup, path: PathBuf) {
-        let Some(origin) = self.origin_in(group, &path) else {
+    pub(super) fn open_bookmark(&mut self, path: PathBuf) {
+        self.model.tab.from_home = self.model.tab.content.is_home();
+        if let Some(origin) = self.model.library.root_origin(&path).map(Path::to_path_buf) {
+            if origin == path {
+                self.start(Destination::Root(path), None);
+            } else {
+                self.model.tab.root = Some(origin.clone());
+                self.start(Destination::Folder(origin, path), None);
+            }
+        } else {
+            // Outside library roots: open as temporary root without adding to library roots.
+            self.start(Destination::Root(path), None);
+        }
+    }
+    pub(super) fn toggle_nav(&mut self, path: PathBuf) {
+        let Some(origin) = self.origin_in(&path) else {
             return;
         };
-        self.model.nav.toggle(group, &origin, &path);
+        self.model.nav.toggle(&origin, &path);
         self.save();
     }
-    pub(super) fn origin_in(&self, group: NavGroup, path: &Path) -> Option<PathBuf> {
-        match group {
-            NavGroup::Favorites => self.model.library.favorite_origin(path),
-            NavGroup::Opened => self.model.library.opened_origin(path),
-        }
-        .map(Path::to_path_buf)
+    pub(super) fn origin_in(&self, path: &Path) -> Option<PathBuf> {
+        self.model.library.root_origin(path).map(Path::to_path_buf)
     }
     pub(super) fn reveal_current(&mut self) {
         let Some(folder) = self.folder().cloned() else {
@@ -257,77 +262,40 @@ impl ViewerService {
         let Some(root) = self.model.tab.root.clone() else {
             return;
         };
-        if self
-            .model
-            .library
-            .favorites()
-            .iter()
-            .any(|favorite| favorite == &root)
-        {
-            self.model.nav.reveal(NavGroup::Favorites, &root, &folder);
-        } else if self
-            .model
-            .library
-            .opened()
-            .iter()
-            .any(|opened| opened == &root)
-        {
-            self.model.nav.reveal(NavGroup::Opened, &root, &folder);
+        if self.model.library.roots().iter().any(|r| r == &root) {
+            self.model.nav.reveal(&root, &folder);
         }
     }
-    pub(super) fn open_favorites_index(&mut self) {
+    pub(super) fn open_home(&mut self) {
         if self.model.picking {
             return;
         }
         if self.tab_count() == 0 {
             self.model.tab = super::tab::TabState {
-                content: super::tab_content::TabContent::Favorites,
+                content: super::tab_content::TabContent::Home,
                 ..Default::default()
             };
             self.activate();
             self.save();
             return;
         }
-        if self.model.tab.content.is_favorites() {
+        if self.model.tab.content.is_home() {
             return;
         }
-        let from_home = self.model.tab.content.is_home();
         self.suspend();
-        self.model.tab.content = super::tab_content::TabContent::Favorites;
-        self.model.tab.home_back = from_home;
+        self.model.tab.root = None;
+        self.model.tab.nav = Default::default();
+        self.model.tab.from_home = false;
+        self.model.tab.content = super::tab_content::TabContent::Home;
         self.model.tab.browser.selection = None;
         self.activate();
         self.save();
     }
-    pub(super) fn open_opened_index(&mut self) {
-        if self.model.picking {
-            return;
-        }
-        if self.tab_count() == 0 {
-            self.model.tab = super::tab::TabState {
-                content: super::tab_content::TabContent::Opened,
-                ..Default::default()
-            };
-            self.activate();
-            self.save();
-            return;
-        }
-        if self.model.tab.content.is_opened() {
-            return;
-        }
-        let from_home = self.model.tab.content.is_home();
-        self.suspend();
-        self.model.tab.content = super::tab_content::TabContent::Opened;
-        self.model.tab.home_back = from_home;
-        self.model.tab.browser.selection = None;
-        self.activate();
-        self.save();
-    }
-    pub(super) fn align_opened(&mut self, requested: &Path, canonical: &Path) {
-        self.model.library.align_opened(requested, canonical);
+    pub(super) fn align_root(&mut self, requested: &Path, canonical: &Path) {
+        self.model.library.align_root(requested, canonical);
     }
     pub(super) fn open_registered(&mut self, path: PathBuf) {
-        self.model.library.register_opened(path.clone());
+        self.model.library.register_root(path.clone());
         if self.root() == Some(&path) {
             if self.folder() != Some(&path) {
                 self.go_to(path, None);
@@ -336,6 +304,7 @@ impl ViewerService {
                 self.save();
             }
         } else {
+            self.model.tab.from_home = false;
             self.start(Destination::Root(path), None);
         }
     }
@@ -344,8 +313,8 @@ impl ViewerService {
 impl Drop for ViewerService {
     fn drop(&mut self) {
         if self.root().is_some()
-            || self.model.tab.content.is_root_list()
-            || !self.model.library.opened().is_empty()
+            || !self.model.library.roots().is_empty()
+            || !self.model.library.bookmarks().is_empty()
         {
             self.save();
         }

@@ -1,140 +1,23 @@
 mod state;
 
 use super::*;
-use pixhive_application::viewing::NavGroup;
+use state::FullPathTip;
 pub(crate) use state::Sidebar;
-use state::{FullPathTip, NavSpec, nav_name_command, nav_toggle_command};
 use std::path::{Path, PathBuf};
 
 impl Viewer {
-    pub(super) fn active_nav_target(&self) -> Option<(NavGroup, PathBuf, PathBuf)> {
-        if self.service.view_model().favorites_list() || self.service.view_model().opened_list() {
+    pub(super) fn active_nav_target(&self) -> Option<(PathBuf, PathBuf)> {
+        if self.service.view_model().is_home() {
             return None;
         }
         let root = self.service.view_model().root()?;
         let folder = self.service.view_model().folder()?;
-        let group = if self.service.view_model().favorites().any(|p| p == root) {
-            NavGroup::Favorites
-        } else if self.service.view_model().opened().any(|p| p == root) {
-            NavGroup::Opened
-        } else {
+        if !self.service.view_model().roots().any(|p| p == root) {
             return None;
-        };
-        Some((group, root.clone(), folder.clone()))
-    }
-    pub(super) fn group_heading(
-        &self,
-        group: NavGroup,
-        sticky: bool,
-        cx: &mut Context<Self>,
-    ) -> AnyElement {
-        let open = self.service.view_model().group_open(group);
-        let selected = match group {
-            NavGroup::Favorites => self.service.view_model().favorites_list(),
-            NavGroup::Opened => self.service.view_model().opened_list(),
-        };
-        let label = match group {
-            NavGroup::Favorites => "お気に入り",
-            NavGroup::Opened => "フォルダ",
-        };
-        let mut header = div()
-            .flex_none()
-            .h(px(36.))
-            .w_full()
-            .flex()
-            .items_center()
-            .px_2()
-            .gap_1()
-            .bg(rgb(if selected {
-                theme::BG_ACTIVE
-            } else {
-                theme::BG_SIDEBAR
-            }))
-            .text_size(px(11.5))
-            .font_weight(FontWeight::SEMIBOLD)
-            .text_color(rgb(if selected {
-                theme::TEXT_PRIMARY
-            } else {
-                theme::TEXT_NAV_HEADING
-            }))
-            .child(
-                div()
-                    .id(match (sticky, group) {
-                        (false, NavGroup::Favorites) => "toggle-favorites",
-                        (false, NavGroup::Opened) => "toggle-opened",
-                        (true, NavGroup::Favorites) => "sticky-toggle-favorites",
-                        (true, NavGroup::Opened) => "sticky-toggle-opened",
-                    })
-                    .w(px(23.))
-                    .h_full()
-                    .flex()
-                    .items_center()
-                    .justify_center()
-                    .rounded(px(4.))
-                    .hover(|s| {
-                        s.bg(rgb(theme::BG_ICON_HOVER))
-                            .text_color(rgb(theme::TEXT_PRIMARY))
-                    })
-                    .cursor_pointer()
-                    .child(if open { "▾" } else { "▸" })
-                    .on_click(cx.listener(move |v, _, _, cx| {
-                        cx.stop_propagation();
-                        v.command(ViewerCommand::ToggleGroup(group), cx);
-                    })),
-            )
-            .child(
-                div()
-                    .id(match (sticky, group) {
-                        (false, NavGroup::Favorites) => "favorites-heading",
-                        (false, NavGroup::Opened) => "opened-heading",
-                        (true, NavGroup::Favorites) => "sticky-favorites-heading",
-                        (true, NavGroup::Opened) => "sticky-opened-heading",
-                    })
-                    .flex_1()
-                    .h_full()
-                    .flex()
-                    .items_center()
-                    .gap_1p5()
-                    .cursor_pointer()
-                    .when(group == NavGroup::Favorites, |d| {
-                        d.child(icons::folder_icon(false, selected))
-                    })
-                    .child(label)
-                    .on_click(cx.listener(move |v, _, _, cx| {
-                        let cmd = match group {
-                            NavGroup::Favorites => ViewerCommand::OpenFavoritesIndex,
-                            NavGroup::Opened => ViewerCommand::OpenOpenedIndex,
-                        };
-                        v.command(cmd, cx);
-                    })),
-            );
-        if group == NavGroup::Favorites
-            && let Some(current) = self.service.view_model().folder().cloned()
-        {
-            let marked = self.service.view_model().favorites().any(|p| p == &current);
-            header = header.child(
-                div()
-                    .id(if sticky {
-                        "sticky-pin-current"
-                    } else {
-                        "pin-current"
-                    })
-                    .cursor_pointer()
-                    .p_1()
-                    .text_color(rgb(if marked { theme::SAND } else { 0xb2b2b2 }))
-                    .hover(|s| s.text_color(rgb(theme::TEXT_WHITE)))
-                    .child(icons::glyph(
-                        if marked { "\u{e735}" } else { "\u{e734}" },
-                        15.,
-                    ))
-                    .on_click(cx.listener(move |v, _, _, cx| {
-                        cx.stop_propagation();
-                        v.command(ViewerCommand::ToggleFavorite(current.clone()), cx)
-                    })),
-            );
         }
-        header.into_any_element()
+        Some((root.clone(), folder.clone()))
     }
+
     fn entry_label(&self, peers: &[PathBuf], path: &Path) -> String {
         let name = path
             .file_name()
@@ -155,99 +38,41 @@ impl Viewer {
             name
         }
     }
-    pub(super) fn favorite_row(
-        &self,
-        i: usize,
-        path: PathBuf,
-        sticky: bool,
-        cx: &mut Context<Self>,
-    ) -> AnyElement {
-        let peers: Vec<_> = self.service.view_model().favorites().cloned().collect();
-        let label = self.entry_label(&peers, &path);
-        self.nav_row(
-            (
-                if sticky {
-                    "sticky-favorite"
-                } else {
-                    "favorite"
-                },
-                i,
-            ),
-            path,
-            label,
-            NavSpec {
-                star: true,
-                group: NavGroup::Favorites,
-                open_with: ViewerCommand::OpenFavorite,
-                middle: ViewerCommand::BackgroundFavorite,
-                menu: menus::MenuTarget::Favorite,
-            },
-            sticky,
-            cx,
-        )
-    }
-    pub(super) fn opened_row(
-        &self,
-        i: usize,
-        path: PathBuf,
-        sticky: bool,
-        cx: &mut Context<Self>,
-    ) -> AnyElement {
-        let peers: Vec<_> = self.service.view_model().opened().cloned().collect();
-        let label = self.entry_label(&peers, &path);
-        self.nav_row(
-            (if sticky { "sticky-opened" } else { "opened" }, i),
-            path,
-            label,
-            NavSpec {
-                star: false,
-                group: NavGroup::Opened,
-                open_with: ViewerCommand::OpenOpened,
-                middle: ViewerCommand::BackgroundOpened,
-                menu: menus::MenuTarget::Registered,
-            },
-            sticky,
-            cx,
-        )
-    }
+
     #[expect(
         clippy::too_many_lines,
         reason = "左ナビ1行分の GPUI 組み立てとイベント登録が一体化している"
     )]
-    fn nav_row(
+    pub(super) fn library_row(
         &self,
-        id: impl Into<ElementId>,
+        i: usize,
         path: PathBuf,
-        label: String,
-        spec: NavSpec,
         sticky: bool,
         cx: &mut Context<Self>,
     ) -> AnyElement {
+        let peers: Vec<_> = self.service.view_model().roots().cloned().collect();
+        let label = self.entry_label(&peers, &path);
         let active = self.active_nav_target();
-        let selected = nav_item::is_nav_selected(active.as_ref(), spec.group, &path, &path);
-        let open = self
-            .service
-            .view_model()
-            .is_expanded(spec.group, &path, &path);
+        let selected = nav_item::is_nav_selected(active.as_ref(), &path, &path);
+        let open = self.service.view_model().is_expanded(&path, &path);
         let known_empty = self.service.view_model().tree_known(&path)
             && self.service.view_model().tree_folders(&path).is_empty();
         let pending = self.service.view_model().tree_pending(&path);
         let toggle = path.clone();
-        let group = spec.group;
         let full_path = dunce::simplified(&path).to_string_lossy().into_owned();
         let mut row = div()
-            .id(id)
+            .id((if sticky { "sticky-library" } else { "library" }, i))
             .relative()
             .flex_none()
             .h(px(28.))
             .w_full()
             .flex()
             .items_center()
-            .pl(px(8. + layout::ROOT_INDENT))
+            .pl(px(layout::ROOT_INDENT))
             .pr_2()
             .gap_1()
             .text_size(px(13.))
-            .bg(rgb(nav_item::nav_bg(spec.group, selected)))
+            .bg(rgb(nav_item::nav_bg(selected)))
             .hover(|s| {
                 if selected {
                     s
@@ -255,19 +80,6 @@ impl Viewer {
                     s.bg(rgb(theme::BG_NAV_HOVER))
                 }
             })
-            .on_hover(cx.listener({
-                let target = (spec.group, path.clone());
-                move |v, over: &bool, _, cx| {
-                    v.sidebar.update(cx, |s, _| {
-                        if *over {
-                            s.hover_favorite = Some(target.clone());
-                        } else if s.hover_favorite.as_ref() == Some(&target) {
-                            s.hover_favorite = None;
-                        }
-                    });
-                    cx.notify();
-                }
-            }))
             .tooltip(move |_, cx| {
                 let text = full_path.clone();
                 cx.new(|_| FullPathTip(text)).into()
@@ -282,7 +94,7 @@ impl Viewer {
                             v.menu = Some(menus::Popup {
                                 main_menu: false,
                                 position: event.position,
-                                target: Some((spec.menu)(folder.clone())),
+                                target: Some(menus::MenuTarget::Library(folder.clone())),
                             });
                             v.submenu_open = false;
                             cx.notify();
@@ -294,10 +106,9 @@ impl Viewer {
                 MouseButton::Middle,
                 cx.listener({
                     let target = path.clone();
-                    let middle = spec.middle;
                     move |v, _, _, cx| {
                         cx.stop_propagation();
-                        v.command(middle(target.clone()), cx);
+                        v.command(ViewerCommand::BackgroundLibrary(target.clone()), cx);
                     }
                 }),
             );
@@ -312,15 +123,6 @@ impl Viewer {
                     .bg(rgb(theme::SAND)),
             );
         }
-        row = row.child(
-            div()
-                .absolute()
-                .left(px(layout::ROOT_LINE_LEFT))
-                .top_0()
-                .bottom_0()
-                .w(px(1.))
-                .bg(rgb(nav_item::rule_color(spec.group))),
-        );
         if pending {
             row = row.child(div().w(px(23.)).flex().justify_center().child("…"));
         } else if known_empty {
@@ -336,7 +138,6 @@ impl Viewer {
                             } else {
                                 "nav-toggle"
                             },
-                            group,
                             &path,
                             &path,
                         ),
@@ -356,56 +157,53 @@ impl Viewer {
                     .child(if open { "▾" } else { "▸" })
                     .on_click(cx.listener(move |v, _, _, cx| {
                         cx.stop_propagation();
-                        v.command(nav_toggle_command(group, toggle.clone()), cx);
+                        v.command(ViewerCommand::ToggleBranch(toggle.clone()), cx);
                     })),
             );
         }
-        if spec.star {
-            row = row.child(icons::glyph("\u{e735}", 12.).text_color(rgb(theme::SAND)));
-        }
-        row.text_color(rgb(if selected {
-            theme::TEXT_PRIMARY
-        } else {
-            theme::TEXT_NAV_ROOT
-        }))
-        .when(selected, |d| d.font_weight(FontWeight::SEMIBOLD))
-        .child(
-            div()
-                .id((
-                    "nav-name",
-                    nav_item::nav_id(
-                        if sticky {
-                            "sticky-nav-name"
-                        } else {
-                            "nav-name"
-                        },
-                        group,
-                        &path,
-                        &path,
-                    ),
-                ))
-                .flex_1()
-                .h_full()
-                .flex()
-                .items_center()
-                .min_w_0()
-                .truncate()
-                .cursor_pointer()
-                .child(label)
-                .on_click(cx.listener(move |v, _, _, cx| {
-                    let expand = {
-                        let vm = v.service.view_model();
-                        let expanded = vm.is_expanded(group, &path, &path);
-                        let known = vm.tree_known(&path);
-                        let empty = known && vm.tree_folders(&path).is_empty();
-                        nav_tree::should_expand_on_tree_click(expanded, known, empty)
-                    };
-                    v.command(nav_name_command(spec.open_with, path.clone()), cx);
-                    if expand {
-                        v.command(nav_toggle_command(group, path.clone()), cx);
-                    }
-                })),
-        )
-        .into_any_element()
+        row = row
+            .text_color(rgb(if selected {
+                theme::TEXT_PRIMARY
+            } else {
+                theme::TEXT_NAV_ROOT
+            }))
+            .when(selected, |d| d.font_weight(FontWeight::SEMIBOLD))
+            .child(
+                div()
+                    .id((
+                        "nav-name",
+                        nav_item::nav_id(
+                            if sticky {
+                                "sticky-nav-name"
+                            } else {
+                                "nav-name"
+                            },
+                            &path,
+                            &path,
+                        ),
+                    ))
+                    .flex_1()
+                    .h_full()
+                    .flex()
+                    .items_center()
+                    .min_w_0()
+                    .truncate()
+                    .cursor_pointer()
+                    .child(label)
+                    .on_click(cx.listener(move |v, _, _, cx| {
+                        let expand = {
+                            let vm = v.service.view_model();
+                            let expanded = vm.is_expanded(&path, &path);
+                            let known = vm.tree_known(&path);
+                            let empty = known && vm.tree_folders(&path).is_empty();
+                            nav_tree::should_expand_on_tree_click(expanded, known, empty)
+                        };
+                        v.command(ViewerCommand::OpenLibrary(path.clone()), cx);
+                        if expand {
+                            v.command(ViewerCommand::ToggleBranch(path.clone()), cx);
+                        }
+                    })),
+            );
+        row.into_any_element()
     }
 }

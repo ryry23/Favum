@@ -1,7 +1,6 @@
 use crate::{
     browsing::FolderContents,
     ports::MediaSnapshot,
-    settings::NavGroup,
     viewing::{TabKind, ViewerService, ViewerState},
 };
 use pixhive_domain::{
@@ -66,12 +65,16 @@ impl<'a> ViewModel<'a> {
         self.service.root()
     }
 
-    pub fn favorites(&self) -> impl Iterator<Item = &'a PathBuf> {
-        self.service.favorites()
+    pub fn bookmarks(&self) -> impl Iterator<Item = &'a PathBuf> {
+        self.service.bookmarks()
     }
 
-    pub fn opened(&self) -> impl Iterator<Item = &'a PathBuf> {
-        self.service.opened()
+    pub fn roots(&self) -> impl Iterator<Item = &'a PathBuf> {
+        self.service.roots()
+    }
+
+    pub fn is_bookmarked(&self, path: &Path) -> bool {
+        self.service.is_bookmarked(path)
     }
 
     pub fn recent(&self) -> impl Iterator<Item = &'a PathBuf> {
@@ -82,22 +85,12 @@ impl<'a> ViewModel<'a> {
         self.service.tree_open()
     }
 
-    pub fn group_open(&self, group: NavGroup) -> bool {
-        self.service.group_open(group)
-    }
-
-    pub fn is_expanded(&self, group: NavGroup, origin: &Path, path: &Path) -> bool {
-        self.service.is_expanded(group, origin, path)
+    pub fn is_expanded(&self, origin: &Path, path: &Path) -> bool {
+        self.service.is_expanded(origin, path)
     }
 
     pub fn is_home(&self) -> bool {
         self.service.is_home()
-    }
-    pub fn favorites_list(&self) -> bool {
-        self.service.favorites_list()
-    }
-    pub fn opened_list(&self) -> bool {
-        self.service.opened_list()
     }
 
     pub fn tree_pending(&self, path: &Path) -> bool {

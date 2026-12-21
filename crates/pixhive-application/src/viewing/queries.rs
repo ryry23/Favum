@@ -1,7 +1,5 @@
 use super::{ViewerService, ViewerState, tab_content::TabContent};
-use crate::{
-    browsing::FolderContents, loading::ImageRequest, ports::MediaSnapshot, settings::NavGroup,
-};
+use crate::{browsing::FolderContents, loading::ImageRequest, ports::MediaSnapshot};
 use pixhive_domain::{navigation::Step, viewing::DisplayMode};
 use std::{
     path::{Path, PathBuf},
@@ -28,9 +26,7 @@ impl ViewerService {
         match &self.model.tab.content {
             TabContent::Image(v) | TabContent::Document { viewer: v, .. } => v,
             TabContent::Media { .. } => &MEDIA_VIEWER,
-            TabContent::List | TabContent::Home | TabContent::Favorites | TabContent::Opened => {
-                &EMPTY_VIEWER
-            }
+            TabContent::List | TabContent::Home => &EMPTY_VIEWER,
         }
     }
     pub(super) fn state_mut(&mut self) -> &mut ViewerState {
@@ -46,32 +42,26 @@ impl ViewerService {
     pub fn root(&self) -> Option<&PathBuf> {
         self.model.tab.root.as_ref()
     }
-    pub fn favorites(&self) -> impl Iterator<Item = &PathBuf> {
-        self.model.library.favorites().iter()
+    pub fn bookmarks(&self) -> impl Iterator<Item = &PathBuf> {
+        self.model.library.bookmarks().iter()
     }
-    pub fn opened(&self) -> impl Iterator<Item = &PathBuf> {
-        self.model.library.opened().iter()
+    pub fn roots(&self) -> impl Iterator<Item = &PathBuf> {
+        self.model.library.roots().iter()
+    }
+    pub fn is_bookmarked(&self, path: &Path) -> bool {
+        self.model.library.bookmarks().iter().any(|p| p == path)
     }
     pub fn recent(&self) -> impl Iterator<Item = &PathBuf> {
         self.model.library.recent().iter()
     }
     pub fn tree_open(&self) -> Option<&PathBuf> {
-        self.model.nav.expanded_root(NavGroup::Opened)
+        self.model.nav.expanded_root()
     }
-    pub fn group_open(&self, group: NavGroup) -> bool {
-        self.model.nav.group_open(group)
-    }
-    pub fn is_expanded(&self, group: NavGroup, origin: &Path, path: &Path) -> bool {
-        self.model.nav.is_expanded(group, origin, path)
+    pub fn is_expanded(&self, origin: &Path, path: &Path) -> bool {
+        self.model.nav.is_expanded(origin, path)
     }
     pub fn is_home(&self) -> bool {
         self.model.tab.content.is_home()
-    }
-    pub fn favorites_list(&self) -> bool {
-        self.model.tab.content.is_favorites()
-    }
-    pub fn opened_list(&self) -> bool {
-        self.model.tab.content.is_opened()
     }
     pub fn tree_pending(&self, path: &Path) -> bool {
         self.model.tree.is_pending(path)
@@ -101,22 +91,24 @@ impl ViewerService {
         self.model.tab.browser.contents.get(folder).cloned()
     }
     pub fn current_contents(&self) -> Option<Arc<FolderContents>> {
-        if self.model.tab.content.is_favorites() {
-            return Some(Arc::new(FolderContents {
-                folders: self.model.library.favorites().to_vec(),
-                ..Default::default()
-            }));
-        }
-        if self.model.tab.content.is_opened() {
-            return Some(Arc::new(FolderContents {
-                folders: self.model.library.opened().to_vec(),
-                ..Default::default()
-            }));
-        }
         self.folder().and_then(|p| self.contents(p))
     }
     pub fn request(&self, path: PathBuf, width: u32, height: u32) -> ImageRequest {
         self.model.loading.request(path, width, height)
+    }
+    pub fn request_scoped(
+        &self,
+        path: PathBuf,
+        scope_hint: PathBuf,
+        width: u32,
+        height: u32,
+    ) -> ImageRequest {
+        let mut request = self.model.loading.request(path, width, height);
+        request.scope = self
+            .model
+            .library
+            .root_for(self.root().map(PathBuf::as_path), &scope_hint);
+        request
     }
     pub fn request_frame(
         &self,
@@ -189,10 +181,10 @@ impl ViewerService {
         if self.model.picking {
             return false;
         }
-        if step == Step::Back && self.model.tab.home_back && self.model.tab.content.is_root_list() {
+        if step == Step::Up && self.showing_image() && self.folder().is_some() {
             return true;
         }
-        if step == Step::Up && self.showing_image() && self.folder().is_some() {
+        if step == Step::Back && self.model.tab.from_home && !self.model.tab.content.is_home() {
             return true;
         }
         self.model

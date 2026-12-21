@@ -16,7 +16,6 @@ impl Modal {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::settings::NavGroup;
     use std::path::PathBuf;
 
     #[test]
@@ -26,11 +25,10 @@ mod tests {
         assert!(!modal.allows(&ViewerCommand::OpenRoot(PathBuf::from("r"))));
         assert!(!modal.allows(&ViewerCommand::OpenFolder(PathBuf::from("r/a"))));
         assert!(!modal.allows(&ViewerCommand::OpenInExplorer(PathBuf::from("r"))));
-        assert!(!modal.allows(&ViewerCommand::OpenFavoritesIndex));
+        assert!(!modal.allows(&ViewerCommand::OpenHome));
         assert!(!modal.allows(&ViewerCommand::SelectTab(0)));
         assert!(!modal.allows(&ViewerCommand::CloseTab(0)));
-        assert!(!modal.allows(&ViewerCommand::ToggleGroup(NavGroup::Favorites)));
-        assert!(!modal.allows(&ViewerCommand::CollapseTree(NavGroup::Favorites)));
+        assert!(!modal.allows(&ViewerCommand::CollapseTree));
         assert!(!modal.allows(&ViewerCommand::SetThumbnailEdge(160)));
         assert!(!modal.allows(&ViewerCommand::ShowList));
         assert!(!modal.allows(&ViewerCommand::Next));

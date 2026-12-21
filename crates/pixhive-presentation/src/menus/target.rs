@@ -12,8 +12,8 @@ pub(crate) enum MenuTarget {
         index: usize,
         path: PathBuf,
     },
-    Registered(PathBuf),
-    Favorite(PathBuf),
+    Library(PathBuf),
+    Bookmark(PathBuf),
     Tab {
         index: usize,
         path: Option<PathBuf>,
@@ -24,9 +24,9 @@ pub(crate) enum MenuTarget {
 impl MenuTarget {
     pub(super) fn reserve_height(&self) -> f32 {
         match self {
-            Self::TreeFolder(_) => 76.,
-            Self::Registered(_) => 128.,
-            Self::Favorite(_) => 112.,
+            Self::TreeFolder(_) => 84.,
+            Self::Library(_) => 152.,
+            Self::Bookmark(_) => 84.,
             Self::ListFolder { .. } => 112.,
             Self::ListFile { .. } => 80.,
             Self::Tab { path, .. } => {

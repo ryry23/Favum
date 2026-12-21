@@ -84,7 +84,7 @@ impl Viewer {
                     .right_0()
                     .bottom_0()
                     .overflow_hidden()
-                    .child(self.render_home(width, height, window, cx)),
+                    .child(self.render_home(split, width, height, window, cx)),
             );
         }
         let breadcrumb = breadcrumb::breadcrumb_segments(&self.service);
@@ -95,6 +95,9 @@ impl Viewer {
                 0.
             };
         if let Some(segments) = breadcrumb.as_deref() {
+            let bookmarked = segments
+                .last()
+                .is_some_and(|s| self.service.view_model().is_bookmarked(&s.path));
             pane = pane.child(
                 div()
                     .absolute()
@@ -105,6 +108,7 @@ impl Viewer {
                     .child(breadcrumb::render_breadcrumb(
                         segments,
                         width,
+                        bookmarked,
                         self.service.view_model().is_picking(),
                         cx,
                     )),
@@ -166,11 +170,7 @@ impl Viewer {
         let mut image_wanted = Vec::new();
         if let Some(c) = contents {
             if count == 0 {
-                grid = grid.child(empty_list_message(
-                    c.error.clone(),
-                    self.service.view_model().favorites_list(),
-                    self.service.view_model().opened_list(),
-                ));
+                grid = grid.child(empty_list_message(c.error.clone()));
             }
             for i in range {
                 if let Some(tile) = self.thumbnail_tile(
@@ -281,42 +281,24 @@ impl Viewer {
             if !scrolling && cover.is_none() {
                 self.service.request_cover(folder);
             }
-            let mut preview = div().relative().flex_1().w_full();
-            if let Some(request) = &cover
-                && let Some(image) = self.image_cache.read(cx).get(request)
-            {
-                let cover_edge = (grid.drawn - 40.).max(1.);
-                let rect = layout::rects(
-                    cover_edge,
-                    cover_edge,
-                    &[self.image_cache.read(cx).ratio(request).unwrap_or(1.)],
-                )[0];
-                preview = preview.child(
-                    img(image)
-                        .absolute()
-                        .left(px(rect[0]))
-                        .top(px(rect[1]))
-                        .w(px(rect[2]))
-                        .h(px(rect[3]))
-                        .object_fit(ObjectFit::Contain),
-                );
-            }
-            let body = tile
-                .flex()
-                .flex_col()
-                .overflow_hidden()
-                .child(preview)
-                .child(
-                    div()
-                        .h(px(28.))
-                        .w_full()
-                        .flex()
-                        .items_center()
-                        .gap_1()
-                        .px_1()
-                        .child(icons::folder_icon(false, false))
-                        .child(div().flex_1().truncate().child(label)),
-                );
+            let image = cover
+                .as_ref()
+                .and_then(|req| self.image_cache.read(cx).get(req));
+            let body = folder_card::decorate(
+                tile.rounded(px(folder_card::RADIUS))
+                    .bg(rgb(theme::BG_HOME_CARD))
+                    .border_color(rgb(if is_selected {
+                        theme::SAND
+                    } else {
+                        theme::BORDER_HOME_CARD
+                    })),
+                folder_card::FolderCard {
+                    image,
+                    title: label,
+                    subtitle: None,
+                    show_folder_icon: true,
+                },
+            );
             if let Some(request) =
                 cover.filter(|request| !self.image_cache.read(cx).failed(request))
             {

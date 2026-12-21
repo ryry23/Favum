@@ -7,6 +7,7 @@ fn request(name: &str) -> ImageRequest {
         height: 256,
         generation: pixhive_application::ids::Generation::new(0),
         frame: None,
+        scope: None,
     }
 }
 fn result(r: &ImageRequest) -> ImageResult {

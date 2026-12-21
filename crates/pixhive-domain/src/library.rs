@@ -5,75 +5,84 @@ const MAX_RECENT: usize = 10;
 
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct Library {
-    favorites: Vec<PathBuf>,
-    opened: Vec<PathBuf>,
+    bookmarks: Vec<PathBuf>,
+    roots: Vec<PathBuf>,
     recent: Vec<PathBuf>,
 }
 
 impl Library {
-    pub fn new(favorites: Vec<PathBuf>, opened: Vec<PathBuf>, recent: Vec<PathBuf>) -> Self {
+    pub fn new(bookmarks: Vec<PathBuf>, roots: Vec<PathBuf>, recent: Vec<PathBuf>) -> Self {
         Self {
-            favorites,
-            opened,
+            bookmarks,
+            roots,
             recent,
         }
     }
 
-    pub fn favorites(&self) -> &[PathBuf] {
-        &self.favorites
+    pub fn bookmarks(&self) -> &[PathBuf] {
+        &self.bookmarks
     }
 
-    pub fn opened(&self) -> &[PathBuf] {
-        &self.opened
+    pub fn roots(&self) -> &[PathBuf] {
+        &self.roots
     }
 
     pub fn recent(&self) -> &[PathBuf] {
         &self.recent
     }
 
-    pub fn add_favorite(&mut self, path: PathBuf) -> bool {
-        if self.favorites.iter().any(|p| p == &path) {
+    pub fn add_bookmark(&mut self, path: PathBuf) -> bool {
+        if self.bookmarks.iter().any(|p| p == &path) {
             return false;
         }
-        self.favorites.push(path);
+        self.bookmarks.push(path);
         true
     }
 
-    pub fn remove_favorite(&mut self, path: &Path) -> bool {
-        let len = self.favorites.len();
-        self.favorites.retain(|p| p.as_path() != path);
-        self.favorites.len() != len
+    pub fn remove_bookmark(&mut self, path: &Path) -> bool {
+        let len = self.bookmarks.len();
+        self.bookmarks.retain(|p| p.as_path() != path);
+        self.bookmarks.len() != len
     }
 
-    pub fn register_opened(&mut self, path: PathBuf) {
-        if !self.opened.iter().any(|p| p == &path) {
-            self.opened.push(path);
+    pub fn move_bookmark(&mut self, from: usize, to: usize) -> bool {
+        if from == to || from >= self.bookmarks.len() || to >= self.bookmarks.len() {
+            return false;
+        }
+        let item = self.bookmarks.remove(from);
+        self.bookmarks.insert(to, item);
+        true
+    }
+
+    pub fn register_root(&mut self, path: PathBuf) {
+        if !self.roots.iter().any(|p| p == &path) {
+            self.roots.push(path);
         }
     }
 
-    pub fn remove_opened(&mut self, path: &Path) -> bool {
-        let len = self.opened.len();
-        self.opened.retain(|p| p.as_path() != path);
-        self.opened.len() != len
+    pub fn remove_root(&mut self, path: &Path) -> bool {
+        let len = self.roots.len();
+        self.roots.retain(|p| p.as_path() != path);
+        self.roots.len() != len
     }
 
-    pub fn align_opened(&mut self, requested: &Path, canonical: &Path) {
+    pub fn align_root(&mut self, requested: &Path, canonical: &Path) {
         if requested == canonical {
             return;
         }
-        for entry in &mut self.opened {
+        for entry in &mut self.roots {
             if entry.as_path() == requested {
                 *entry = canonical.to_path_buf();
             }
         }
         // Deduplicate while preserving order
-        let mut unique = Vec::with_capacity(self.opened.len());
-        for entry in self.opened.drain(..) {
+        let mut unique = Vec::with_capacity(self.roots.len());
+        for entry in self.roots.drain(..) {
             if !unique.iter().any(|p| p == &entry) {
                 unique.push(entry);
             }
         }
-        self.opened = unique;
+        self.roots = unique;
     }
 
     pub fn remember_recent(&mut self, path: PathBuf) {
@@ -82,12 +91,12 @@ impl Library {
         self.recent.truncate(MAX_RECENT);
     }
 
-    pub fn favorite_origin(&self, path: &Path) -> Option<&Path> {
-        deepest_origin(&self.favorites, path)
+    pub fn bookmark_origin(&self, path: &Path) -> Option<&Path> {
+        deepest_origin(&self.bookmarks, path)
     }
 
-    pub fn opened_origin(&self, path: &Path) -> Option<&Path> {
-        deepest_origin(&self.opened, path)
+    pub fn root_origin(&self, path: &Path) -> Option<&Path> {
+        deepest_origin(&self.roots, path)
     }
 
     pub fn root_for(&self, current_root: Option<&Path>, path: &Path) -> Option<PathBuf> {
@@ -96,8 +105,8 @@ impl Library {
         {
             return Some(root.to_path_buf());
         }
-        self.opened_origin(path)
-            .or_else(|| self.favorite_origin(path))
+        self.root_origin(path)
+            .or_else(|| self.bookmark_origin(path))
             .map(Path::to_path_buf)
     }
 
@@ -119,29 +128,41 @@ mod tests {
     use super::*;
 
     #[test]
-    fn favorites_add_and_remove_deduplicate() {
+    fn bookmarks_add_remove_and_reorder() {
         let mut lib = Library::default();
-        assert!(lib.add_favorite(PathBuf::from("a/b")));
-        assert!(!lib.add_favorite(PathBuf::from("a/b")));
-        assert_eq!(lib.favorites().len(), 1);
-        assert!(lib.remove_favorite(Path::new("a/b")));
-        assert!(!lib.remove_favorite(Path::new("a/b")));
-        assert!(lib.favorites().is_empty());
+        assert!(lib.add_bookmark(PathBuf::from("a/1")));
+        assert!(!lib.add_bookmark(PathBuf::from("a/1")));
+        assert!(lib.add_bookmark(PathBuf::from("a/2")));
+        assert!(lib.add_bookmark(PathBuf::from("a/3")));
+        assert!(lib.move_bookmark(2, 0));
+        assert_eq!(
+            lib.bookmarks(),
+            &[
+                PathBuf::from("a/3"),
+                PathBuf::from("a/1"),
+                PathBuf::from("a/2")
+            ]
+        );
+        assert!(!lib.move_bookmark(1, 1));
+        assert!(!lib.move_bookmark(0, 5));
+        assert!(lib.remove_bookmark(Path::new("a/1")));
+        assert!(!lib.remove_bookmark(Path::new("a/1")));
+        assert_eq!(lib.bookmarks().len(), 2);
     }
 
     #[test]
-    fn opened_register_align_and_remove() {
+    fn roots_register_align_and_remove() {
         let mut lib = Library::default();
-        lib.register_opened(PathBuf::from("req/dir"));
-        lib.register_opened(PathBuf::from("req/dir"));
-        assert_eq!(lib.opened().len(), 1);
+        lib.register_root(PathBuf::from("req/dir"));
+        lib.register_root(PathBuf::from("req/dir"));
+        assert_eq!(lib.roots().len(), 1);
 
-        lib.register_opened(PathBuf::from("real/dir"));
-        lib.align_opened(Path::new("req/dir"), Path::new("real/dir"));
-        assert_eq!(lib.opened(), &[PathBuf::from("real/dir")]);
+        lib.register_root(PathBuf::from("real/dir"));
+        lib.align_root(Path::new("req/dir"), Path::new("real/dir"));
+        assert_eq!(lib.roots(), &[PathBuf::from("real/dir")]);
 
-        assert!(lib.remove_opened(Path::new("real/dir")));
-        assert!(lib.opened().is_empty());
+        assert!(lib.remove_root(Path::new("real/dir")));
+        assert!(lib.roots().is_empty());
     }
 
     #[test]
@@ -162,18 +183,15 @@ mod tests {
     #[test]
     fn origin_picks_deepest_matching_root() {
         let mut lib = Library::default();
-        lib.add_favorite(PathBuf::from("a"));
-        lib.add_favorite(PathBuf::from("a/b"));
-        lib.register_opened(PathBuf::from("x/y"));
+        lib.add_bookmark(PathBuf::from("a"));
+        lib.add_bookmark(PathBuf::from("a/b"));
+        lib.register_root(PathBuf::from("x/y"));
 
         assert_eq!(
-            lib.favorite_origin(Path::new("a/b/c")),
+            lib.bookmark_origin(Path::new("a/b/c")),
             Some(Path::new("a/b"))
         );
-        assert_eq!(
-            lib.opened_origin(Path::new("x/y/z")),
-            Some(Path::new("x/y"))
-        );
+        assert_eq!(lib.root_origin(Path::new("x/y/z")), Some(Path::new("x/y")));
         assert_eq!(
             lib.root_for(None, Path::new("a/b/c")),
             Some(PathBuf::from("a/b"))

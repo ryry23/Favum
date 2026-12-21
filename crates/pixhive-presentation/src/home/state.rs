@@ -1,50 +1,117 @@
 use super::super::*;
-use super::strip::StripState;
-use pixhive_application::viewing::NavGroup;
 
-pub(super) const CARD_W: f32 = 200.;
-pub(super) const CARD_H: f32 = 125.;
-pub(super) const CARD_GAP: f32 = 12.;
-pub(super) const INDICATOR_W: f32 = 96.;
-pub(super) const INDICATOR_H: f32 = 3.;
+pub(super) const CARD_GAP: f32 = pixhive_application::settings::THUMBNAIL_GAP as f32;
 pub(super) const MAX_CONTENT_W: f32 = 1200.;
 pub(super) const SIDE_PAD: f32 = 32.;
+pub(super) const DRAG_THRESHOLD: f32 = 5.;
+
+#[derive(Clone, Debug)]
+pub(super) struct BookmarkDrag {
+    pub from: usize,
+    pub start_x: f32,
+    pub start_y: f32,
+    pub moving: bool,
+    pub target: Option<usize>,
+    pub grid_left: f32,
+    pub grid_top: f32,
+    pub cols: usize,
+    pub count: usize,
+    pub card_edge: f32,
+}
+
+impl BookmarkDrag {
+    pub(super) fn slot_at(&self, x: f32, y: f32) -> Option<usize> {
+        if self.count == 0 || self.cols == 0 {
+            return None;
+        }
+        let step = self.card_edge + CARD_GAP;
+        let rel_x = (x - self.grid_left).max(0.);
+        let rel_y = (y - self.grid_top).max(0.);
+        let col = ((rel_x / step).floor() as usize).min(self.cols - 1);
+        let row = (rel_y / step).floor() as usize;
+        let idx = row * self.cols + col;
+        Some(idx.min(self.count - 1))
+    }
+
+    pub(super) fn update(&mut self, x: f32, y: f32) -> bool {
+        let dx = x - self.start_x;
+        let dy = y - self.start_y;
+        if !self.moving && (dx * dx + dy * dy).sqrt() >= DRAG_THRESHOLD {
+            self.moving = true;
+        }
+        if self.moving {
+            let next = self.slot_at(x, y);
+            let changed = self.target != next;
+            self.target = next;
+            return changed;
+        }
+        false
+    }
+}
 
 #[derive(Default)]
 pub(crate) struct HomeState {
-    pub favorites: StripState,
-    pub opened: StripState,
+    pub offset: f32,
+    pub max_scroll: f32,
+    pub(super) drag: Option<BookmarkDrag>,
+    pub suppressed_click: bool,
+    pub bookmark_grid_origin: (f32, f32),
+    pub bookmark_cols: usize,
+    pub bookmark_count: usize,
+    pub card_edge: f32,
 }
 
 impl HomeState {
-    pub fn strip_mut(&mut self, group: NavGroup) -> &mut StripState {
-        match group {
-            NavGroup::Favorites => &mut self.favorites,
-            NavGroup::Opened => &mut self.opened,
-        }
+    pub fn scroll(&mut self, delta: f32) {
+        self.offset = (self.offset - delta).clamp(0., self.max_scroll.max(0.));
     }
 
-    pub fn strip(&self, group: NavGroup) -> &StripState {
-        match group {
-            NavGroup::Favorites => &self.favorites,
-            NavGroup::Opened => &self.opened,
-        }
+    pub fn clamp(&mut self) {
+        self.offset = self.offset.clamp(0., self.max_scroll.max(0.));
     }
 
-    pub fn handle_mouse_move(&mut self, x: f32) -> bool {
-        let a = self.favorites.move_drag(x);
-        let b = self.opened.move_drag(x);
-        a || b
+    pub fn begin_bookmark_drag(&mut self, index: usize, x: f32, y: f32) {
+        self.suppressed_click = false;
+        self.drag = Some(BookmarkDrag {
+            from: index,
+            start_x: x,
+            start_y: y,
+            moving: false,
+            target: None,
+            grid_left: self.bookmark_grid_origin.0,
+            grid_top: self.bookmark_grid_origin.1,
+            cols: self.bookmark_cols,
+            count: self.bookmark_count,
+            card_edge: if self.card_edge > 0. {
+                self.card_edge
+            } else {
+                pixhive_application::settings::THUMBNAIL_EDGE as f32
+            },
+        });
     }
 
-    pub fn handle_mouse_up(&mut self) -> Option<NavGroup> {
-        if self.favorites.end_drag() {
-            return Some(NavGroup::Favorites);
+    pub fn handle_mouse_move(&mut self, x: f32, y: f32) -> bool {
+        if let Some(drag) = &mut self.drag {
+            return drag.update(x, y);
         }
-        if self.opened.end_drag() {
-            return Some(NavGroup::Opened);
+        false
+    }
+
+    pub fn handle_mouse_up(&mut self) -> Option<(usize, usize)> {
+        let drag = self.drag.take()?;
+        if drag.moving {
+            self.suppressed_click = true;
+            if let Some(to) = drag.target
+                && to != drag.from
+            {
+                return Some((drag.from, to));
+            }
         }
         None
+    }
+
+    pub fn take_suppressed_click(&mut self) -> bool {
+        std::mem::take(&mut self.suppressed_click)
     }
 }
 
@@ -55,4 +122,29 @@ pub(super) fn section_heading(title: &'static str) -> Div {
         .text_color(rgb(theme::TEXT_HOME_HEADING))
         .mb(px(12.))
         .child(title)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::HomeState;
+
+    #[::core::prelude::v1::test]
+    fn bookmark_drag_reorders_after_threshold() {
+        let mut h = HomeState {
+            bookmark_grid_origin: (100., 80.),
+            bookmark_cols: 3,
+            bookmark_count: 5,
+            card_edge: 224.,
+            ..Default::default()
+        };
+        h.begin_bookmark_drag(0, 150., 120.);
+        assert!(!h.handle_mouse_move(152., 121.));
+        assert_eq!(h.handle_mouse_up(), None);
+        assert!(!h.take_suppressed_click());
+
+        h.begin_bookmark_drag(0, 150., 120.);
+        assert!(h.handle_mouse_move(360., 120.));
+        assert_eq!(h.handle_mouse_up(), Some((0, 1)));
+        assert!(h.take_suppressed_click());
+    }
 }

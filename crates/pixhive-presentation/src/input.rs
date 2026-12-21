@@ -112,10 +112,9 @@ impl Viewer {
                 cx.notify();
             }
         }
-        if self
-            .home
-            .update(cx, |h, _| h.handle_mouse_move(f32::from(e.position.x)))
-        {
+        if self.home.update(cx, |h, _| {
+            h.handle_mouse_move(f32::from(e.position.x), f32::from(e.position.y))
+        }) {
             cx.notify();
         }
         if !self.media_pointer(e.position, footer, shown, cx) {
@@ -139,8 +138,8 @@ impl Viewer {
             return;
         }
         self.sidebar.update(cx, |s, _| s.stop_resizing());
-        if let Some(group) = self.home.update(cx, |h, _| h.handle_mouse_up()) {
-            self.spawn_home_inertia(group, cx);
+        if let Some((from, to)) = self.home.update(cx, |h, _| h.handle_mouse_up()) {
+            self.command(ViewerCommand::MoveBookmark(from, to), cx);
         }
         self.track_tab(e.position, window, true, cx);
         self.seek.update(cx, |s, _| {
@@ -175,6 +174,8 @@ impl Viewer {
                 fullscreen: window.is_fullscreen(),
                 menu_open: self.menu.is_some(),
                 picking: self.service.view_model().is_picking(),
+                is_home: self.service.view_model().is_home(),
+                current_folder: self.service.view_model().folder().cloned(),
                 display_mode: self.service.view_model().display_mode(),
                 tab_count: self.service.view_model().tab_count(),
                 active_index: self.service.view_model().active_index(),

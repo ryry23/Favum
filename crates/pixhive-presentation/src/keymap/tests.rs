@@ -7,6 +7,8 @@ fn base_list() -> KeyContext {
         fullscreen: false,
         menu_open: false,
         picking: false,
+        is_home: false,
+        current_folder: Some(std::path::PathBuf::from("root/sub")),
         display_mode: DisplayMode::Single,
         tab_count: 3,
         active_index: 1,
@@ -741,7 +743,7 @@ fn keymap_table_covers_all_keys_modes_modifiers_and_guards() {
     ];
 
     for (case, key, mods, is_held, ctx, expected) in cases {
-        let actual = resolve_key(key, *mods, *is_held, *ctx);
+        let actual = resolve_key(key, *mods, *is_held, ctx.clone());
         assert_eq!(&actual, expected, "{case}");
     }
 }
