@@ -41,7 +41,7 @@ impl Viewer {
 
     #[expect(
         clippy::too_many_lines,
-        reason = "左ナビ1行分の GPUI 組み立てとイベント登録が一体化している"
+        reason = "サイドバー1行分の GPUI 組み立てとイベント登録が一体化している"
     )]
     pub(super) fn library_row(
         &self,

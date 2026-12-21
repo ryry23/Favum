@@ -20,13 +20,13 @@ impl TabState {
         self.nav.history.current().map(|entry| &entry.folder)
     }
     pub fn reset_root(&mut self, root: PathBuf) {
-        self.content = TabContent::List;
+        self.content = TabContent::Folder;
         self.root = Some(root);
         self.browser.reset();
         self.nav.history = Default::default();
     }
     pub fn arrive(&mut self, folder: PathBuf, contents: FolderContents) {
-        self.content = TabContent::List;
+        self.content = TabContent::Folder;
         self.browser.selection = self.nav.arrived(folder.clone(), &contents);
         self.browser.accept(self.browser.epoch, folder, contents);
     }
@@ -37,7 +37,7 @@ impl TabState {
         match &self.content {
             TabContent::Document { path, .. } | TabContent::Media { path } => Some(path),
             TabContent::Image(viewer) => Some(&self.current()?.images.get(viewer.selected?)?.path),
-            TabContent::List | TabContent::Home => None,
+            TabContent::Folder | TabContent::Home => None,
         }
     }
     pub(super) fn record_image(&mut self) {
@@ -112,7 +112,7 @@ impl TabState {
     pub(super) fn kind(&self) -> TabKind {
         match &self.content {
             TabContent::Home => TabKind::Home,
-            TabContent::List => TabKind::Folder,
+            TabContent::Folder => TabKind::Folder,
             TabContent::Document { .. } => TabKind::Document,
             TabContent::Media { .. } => TabKind::Media,
             TabContent::Image(_) if self.image().is_some() => TabKind::Image,
@@ -126,7 +126,7 @@ impl TabState {
                 (*frames > 0).then_some((selected + 1, *frames))
             }
             TabContent::Image(viewer) => Some((viewer.selected? + 1, self.current()?.images.len())),
-            TabContent::List | TabContent::Home | TabContent::Media { .. } => None,
+            TabContent::Folder | TabContent::Home | TabContent::Media { .. } => None,
         }
     }
     pub(super) fn tip_path(&self) -> Option<&PathBuf> {
@@ -163,7 +163,7 @@ impl TabState {
         })
     }
     pub(super) fn clear_open(&mut self) {
-        self.content = TabContent::List;
+        self.content = TabContent::Folder;
     }
 }
 

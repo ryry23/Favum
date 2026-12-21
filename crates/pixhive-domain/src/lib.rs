@@ -1,4 +1,4 @@
 pub mod image;
-pub mod library;
 pub mod navigation;
+pub mod shelf;
 pub mod viewing;

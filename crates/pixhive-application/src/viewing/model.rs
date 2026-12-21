@@ -9,10 +9,10 @@ use crate::{
     loading::{ImageRequest, LoadingCoordinator},
     settings::NavExpand,
 };
-use pixhive_domain::{library::Library, viewing::DisplayMode};
+use pixhive_domain::{shelf::Shelf, viewing::DisplayMode};
 
 pub struct Model {
-    pub(super) library: Library,
+    pub(super) shelf: Shelf,
     pub(super) nav: NavExpand,
     pub(super) tree: TreeCache,
     pub(super) tab: TabState,

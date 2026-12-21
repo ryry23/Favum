@@ -26,10 +26,10 @@ impl ViewerService {
         }
         let origin = self
             .model
-            .library
+            .shelf
             .bookmarks()
             .iter()
-            .chain(self.model.library.roots().iter())
+            .chain(self.model.shelf.roots().iter())
             .find(|entry| *entry == &folder)
             .cloned()
             .or_else(|| {
@@ -102,9 +102,9 @@ impl ViewerService {
             .save(&AppSettings {
                 tabs: Some(self.snapshot()),
                 active: self.model.background_tabs.active(),
-                bookmarks: self.model.library.bookmarks().to_vec(),
-                roots: self.model.library.roots().to_vec(),
-                recent: self.model.library.recent().to_vec(),
+                bookmarks: self.model.shelf.bookmarks().to_vec(),
+                roots: self.model.shelf.roots().to_vec(),
+                recent: self.model.shelf.recent().to_vec(),
                 root: self.model.tab.root.clone(),
                 folder: self.folder().cloned(),
                 display_mode: self.model.display_mode,
@@ -175,7 +175,7 @@ impl ViewerService {
                 if self.root().is_some_and(|root| contains(root, &path))
                     || self
                         .model
-                        .library
+                        .shelf
                         .roots()
                         .iter()
                         .any(|root| contains(root, &path)) =>
@@ -203,7 +203,7 @@ impl ViewerService {
                     || self.root().is_some_and(|root| contains(root, &path))
                     || self
                         .model
-                        .library
+                        .shelf
                         .roots()
                         .iter()
                         .any(|root| contains(root, &path)) =>

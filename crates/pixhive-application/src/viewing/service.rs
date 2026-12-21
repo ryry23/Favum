@@ -7,8 +7,8 @@ use crate::{
     settings::{AppSettings, thumbnail_edge, volume},
 };
 use pixhive_domain::{
-    library::Library,
     navigation::{Step, contains},
+    shelf::Shelf,
     viewing::{Direction, DisplayMode},
 };
 use std::path::{Path, PathBuf};
@@ -76,7 +76,7 @@ impl ViewerService {
         let folder = settings.folder.take();
         let mut service = Self {
             model: super::model::Model {
-                library: Library::new(settings.bookmarks, settings.roots, settings.recent),
+                shelf: Shelf::new(settings.bookmarks, settings.roots, settings.recent),
                 nav: settings.nav,
                 tree: super::tree::TreeCache::default(),
                 tab: Default::default(),
@@ -173,12 +173,12 @@ impl ViewerService {
 
     pub(super) fn can_explore(&self, path: &Path) -> bool {
         self.model
-            .library
+            .shelf
             .can_explore(self.root().map(PathBuf::as_path), path)
     }
     pub(super) fn root_for(&self, path: &Path) -> Option<PathBuf> {
         let mut best = self.root().filter(|root| contains(root, path));
-        for root in self.model.library.roots() {
+        for root in self.model.shelf.roots() {
             if contains(root, path)
                 && best
                     .is_none_or(|current| root.components().count() > current.components().count())
@@ -189,25 +189,25 @@ impl ViewerService {
         best.cloned()
     }
     pub(super) fn remember_recent(&mut self, path: PathBuf) {
-        self.model.library.remember_recent(path);
+        self.model.shelf.remember_recent(path);
     }
     pub(super) fn add_bookmark(&mut self, path: PathBuf) {
-        if self.model.library.add_bookmark(path) {
+        if self.model.shelf.add_bookmark(path) {
             self.save();
         }
     }
     pub(super) fn remove_bookmark(&mut self, path: PathBuf) {
-        if self.model.library.remove_bookmark(&path) {
+        if self.model.shelf.remove_bookmark(&path) {
             self.save();
         }
     }
     pub(super) fn move_bookmark(&mut self, from: usize, to: usize) {
-        if self.model.library.move_bookmark(from, to) {
+        if self.model.shelf.move_bookmark(from, to) {
             self.save();
         }
     }
     pub(super) fn remove_library(&mut self, path: PathBuf) {
-        if !self.model.library.remove_root(&path) {
+        if !self.model.shelf.remove_root(&path) {
             return;
         }
         self.model.nav.forget_origin(&path);
@@ -220,7 +220,7 @@ impl ViewerService {
         }
         if self
             .root()
-            .is_some_and(|root| !self.model.library.roots().iter().any(|r| r == root))
+            .is_some_and(|root| !self.model.shelf.roots().iter().any(|r| r == root))
             && self.folder().is_none()
         {
             self.model.tab.root = None;
@@ -233,7 +233,7 @@ impl ViewerService {
     }
     pub(super) fn open_bookmark(&mut self, path: PathBuf) {
         self.model.tab.from_home = self.model.tab.content.is_home();
-        if let Some(origin) = self.model.library.root_origin(&path).map(Path::to_path_buf) {
+        if let Some(origin) = self.model.shelf.root_origin(&path).map(Path::to_path_buf) {
             if origin == path {
                 self.start(Destination::Root(path), None);
             } else {
@@ -253,7 +253,7 @@ impl ViewerService {
         self.save();
     }
     pub(super) fn origin_in(&self, path: &Path) -> Option<PathBuf> {
-        self.model.library.root_origin(path).map(Path::to_path_buf)
+        self.model.shelf.root_origin(path).map(Path::to_path_buf)
     }
     pub(super) fn reveal_current(&mut self) {
         let Some(folder) = self.folder().cloned() else {
@@ -262,7 +262,7 @@ impl ViewerService {
         let Some(root) = self.model.tab.root.clone() else {
             return;
         };
-        if self.model.library.roots().iter().any(|r| r == &root) {
+        if self.model.shelf.roots().iter().any(|r| r == &root) {
             self.model.nav.reveal(&root, &folder);
         }
     }
@@ -292,10 +292,10 @@ impl ViewerService {
         self.save();
     }
     pub(super) fn align_root(&mut self, requested: &Path, canonical: &Path) {
-        self.model.library.align_root(requested, canonical);
+        self.model.shelf.align_root(requested, canonical);
     }
     pub(super) fn open_registered(&mut self, path: PathBuf) {
-        self.model.library.register_root(path.clone());
+        self.model.shelf.register_root(path.clone());
         if self.root() == Some(&path) {
             if self.folder() != Some(&path) {
                 self.go_to(path, None);
@@ -313,8 +313,8 @@ impl ViewerService {
 impl Drop for ViewerService {
     fn drop(&mut self) {
         if self.root().is_some()
-            || !self.model.library.roots().is_empty()
-            || !self.model.library.bookmarks().is_empty()
+            || !self.model.shelf.roots().is_empty()
+            || !self.model.shelf.bookmarks().is_empty()
         {
             self.save();
         }

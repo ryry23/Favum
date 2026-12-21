@@ -26,7 +26,7 @@ main.rs：具体的な実装を生成して接続するComposition Root
 
 BrowserState は子フォルダを先頭に含む一覧の選択位置を保持する。FolderContents が一覧位置を画像番号に変換し、ViewerState の画像移動・見開き・先読みには画像番号だけを使う。
 
-左ナビのツリーは `nav_tree/mod.rs`（行生成・表示範囲・追従・ツリー収集は `nav_tree/model.rs`、見出しバー・区切り線は `nav_tree/chrome.rs`）、サムネイル一覧は `browser/mod.rs`（状態・グリッド計算・空一覧表示は `browser/state.rs`）、左ナビの見出し・項目は `sidebar/mod.rs`（状態とツールチップは `sidebar/state.rs`）、メニューは `menus/mod.rs`（共通部品は `menus/parts.rs`、ターゲットと高さ見積もりは `menus/target.rs`）、パンくずリストは `breadcrumb.rs`、タイトルバーは `title_bar.rs`、タブの幅計算・ドラッグ・ツールチップ判定は `tab_strip/metrics.rs`（プレビュー更新・タブボタン描画は `tab_strip/mod.rs`）、ホーム画面のストリップ状態と慣性計算は `home/strip.rs`（状態と定数は `home/state.rs`、描画は `home/mod.rs`）、ウィンドウ操作は `window.rs` に置く。左ナビは見えている行の近くだけ描く。ナビ開閉の保存形は `application/settings/nav.rs`。ウィンドウ状態の保存・復元は起動処理が担当する。
+サイドバーのツリーは `nav_tree/mod.rs`（行生成・表示範囲・追従・ツリー収集は `nav_tree/model.rs`、見出しバー・区切り線は `nav_tree/chrome.rs`）、サムネイル一覧は `browser/mod.rs`（状態・グリッド計算・空一覧表示は `browser/state.rs`）、サイドバーの見出し・項目は `sidebar/mod.rs`（状態とツールチップは `sidebar/state.rs`）、メニューは `menus/mod.rs`（共通部品は `menus/parts.rs`、ターゲットと高さ見積もりは `menus/target.rs`）、パンくずリストは `breadcrumb.rs`、タイトルバーは `title_bar.rs`、タブの幅計算・ドラッグ・ツールチップ判定は `tab_strip/metrics.rs`（プレビュー更新・タブボタン描画は `tab_strip/mod.rs`）、ホーム画面のストリップ状態と慣性計算は `home/strip.rs`（状態と定数は `home/state.rs`、描画は `home/mod.rs`）、ウィンドウ操作は `window.rs` に置く。サイドバーは見えている行の近くだけ描く。ナビ開閉の保存形は `application/settings/nav.rs`。ウィンドウ状態の保存・復元は起動処理が担当する。
 
 ImageCacheは読み込み要求（current）と画面に確定済みの要求（displayed）を分離する。presentで最新の表示単位の全件成功／失敗を確認して、要求と配置比率を一括確定する。ViewerState::neighborsで循環する前後各5組を移動方向優先で列挙する。prepare_viewは表示中の旧組と現在を重複なく計上し、実データと未取得分の最大サイズの合計が1GiB以内に収まる組だけを要求する。表示を離れた画像のGPUアトラスは解放し、範囲内のCPUバッファを再利用する。旧組を再要求しない。これにより途中の組の完了が最新の選択を上書きせず、読み込み中の配置も変わらない。フォルダ世代変更・画像を閉じる操作では保持を解除する。ウィンドウサイズが変わった要求は、描画前に `ImageCache::resolve` で同じパス・同じ世代の保持済みキーへ置き換える。置き換えは、展開結果の幅と高さが要求枠の各辺より2px以上小さい元寸法の画像か、展開結果の長辺が新しい枠に必要な長辺の1.5倍以内の縮小済み画像に限る。未取得の予約は要求枠の幅×高さ×4バイト。Applicationの要求キーと採否判定は変えない。
 
@@ -78,7 +78,7 @@ Applicationが「何をいつ要求するか」と「どの結果を採用する
 ## 一覧と画像タブ
 
 
-表示モードと表紙の単独表示は ViewerService が共有し、画像移動・見開き・先読みの計算に渡す。読み込み制御、画像キャッシュ、左ナビ幅も共通。GPUI のスクロールハンドルや描画中の座標は Presentation に置く。移動要求IDと読み込み世代はアプリ内で共有する。選択を切り替えると旧タブの処理待ちを解除し、バックエンドの起点と要求世代を更新する。古い移動・フォルダ・メタデータ・画像の結果は破棄する。タブ再選択時は必要な画像を再要求する。
+表示モードと表紙の単独表示は ViewerService が共有し、画像移動・見開き・先読みの計算に渡す。読み込み制御、画像キャッシュ、サイドバー幅も共通。GPUI のスクロールハンドルや描画中の座標は Presentation に置く。移動要求IDと読み込み世代はアプリ内で共有する。選択を切り替えると旧タブの処理待ちを解除し、バックエンドの起点と要求世代を更新する。古い移動・フォルダ・メタデータ・画像の結果は破棄する。タブ再選択時は必要な画像を再要求する。
 
 ## 画面切り替え
 
@@ -88,4 +88,4 @@ Presentation は GPUI のウィンドウから全画面状態を取得し、タ�
 
 ViewerService.model.tab に選択中の TabState、`background_tabs.rs` の Tabs に選択中以外のタブ（表示順）、選択中タブの位置（active）、選択履歴（mru）、背面で開く待ち行列を非公開フィールドとして保持する。ナビ開閉はタブではなく ViewerService が持ち、切り替え先にも同じ状態を使う。走査結果は `BrowserState::hand_over` で切り替え先に引き継ぎ、非表示タブには現在フォルダのスナップショットを残す。中クリックによる新規タブは直接対象の履歴から始める。履歴は画像パスを保持し、デコード結果は保持しない。背面のフォルダ取得は通常移動と別の要求IDで管理し、起点変更時に待機中の要求を破棄する。
 
-ViewerService（`viewing/service.rs`）は生成、保存、選択中タブの参照、コマンドの振り分けに限る（`Deref` / `DerefMut` は付けない）。お気に入り・指定フォルダ・最近開いたフォルダは `domain/library.rs` の `Library` に保持する。要求 ID・一覧世代には `application/ids.rs` の newtype（`Epoch` / `VisitId` / `PreviewId` / `OpenId`）を使う。タブの添字補正・並べ替え・選択・閉じる・背面の待ち行列は `background_tabs.rs` の Tabs。`viewing/tabs/mod.rs`（テストは `tabs/tests.rs`）は suspend → Tabs の操作 → activate／reveal_current／save の段取りを持ち、タブプレビューの更新判定は `viewing/preview.rs` の `PreviewState::update`、タブ表示名は `tab.rs` の `TabState::label` に置く。移動の開始・採用・世代切り替え・中断は `viewing/visit/mod.rs`（テストは `visit/tests.rs`）。再起動時のスナップショットと復元は `restore.rs`。TabState の現在フォルダと画像表示の開始は `tab.rs`。いずれも `viewing/mod.rs` 配下の通常モジュール（`#[path]` 不使用）。
+ViewerService（`viewing/service.rs`）は生成、保存、選択中タブの参照、コマンドの振り分けに限る（`Deref` / `DerefMut` は付けない）。ブックマーク・ライブラリ・最近開いたフォルダは `domain/shelf.rs` の `Shelf`（本棚）に保持する。要求 ID・一覧世代には `application/ids.rs` の newtype（`Epoch` / `VisitId` / `PreviewId` / `OpenId`）を使う。タブの添字補正・並べ替え・選択・閉じる・背面の待ち行列は `background_tabs.rs` の Tabs。`viewing/tabs/mod.rs`（テストは `tabs/tests.rs`）は suspend → Tabs の操作 → activate／reveal_current／save の段取りを持ち、タブプレビューの更新判定は `viewing/preview.rs` の `PreviewState::update`、タブ表示名は `tab.rs` の `TabState::label` に置く。移動の開始・採用・世代切り替え・中断は `viewing/visit/mod.rs`（テストは `visit/tests.rs`）。再起動時のスナップショットと復元は `restore.rs`。TabState の現在フォルダと画像表示の開始は `tab.rs`。いずれも `viewing/mod.rs` 配下の通常モジュール（`#[path]` 不使用）。

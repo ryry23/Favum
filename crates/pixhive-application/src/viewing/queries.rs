@@ -26,7 +26,7 @@ impl ViewerService {
         match &self.model.tab.content {
             TabContent::Image(v) | TabContent::Document { viewer: v, .. } => v,
             TabContent::Media { .. } => &MEDIA_VIEWER,
-            TabContent::List | TabContent::Home => &EMPTY_VIEWER,
+            TabContent::Folder | TabContent::Home => &EMPTY_VIEWER,
         }
     }
     pub(super) fn state_mut(&mut self) -> &mut ViewerState {
@@ -43,16 +43,16 @@ impl ViewerService {
         self.model.tab.root.as_ref()
     }
     pub fn bookmarks(&self) -> impl Iterator<Item = &PathBuf> {
-        self.model.library.bookmarks().iter()
+        self.model.shelf.bookmarks().iter()
     }
     pub fn roots(&self) -> impl Iterator<Item = &PathBuf> {
-        self.model.library.roots().iter()
+        self.model.shelf.roots().iter()
     }
     pub fn is_bookmarked(&self, path: &Path) -> bool {
-        self.model.library.bookmarks().iter().any(|p| p == path)
+        self.model.shelf.bookmarks().iter().any(|p| p == path)
     }
     pub fn recent(&self) -> impl Iterator<Item = &PathBuf> {
-        self.model.library.recent().iter()
+        self.model.shelf.recent().iter()
     }
     pub fn tree_open(&self) -> Option<&PathBuf> {
         self.model.nav.expanded_root()
@@ -106,7 +106,7 @@ impl ViewerService {
         let mut request = self.model.loading.request(path, width, height);
         request.scope = self
             .model
-            .library
+            .shelf
             .root_for(self.root().map(PathBuf::as_path), &scope_hint);
         request
     }

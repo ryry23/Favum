@@ -95,7 +95,7 @@ fn forward_to_missing_image_skips_history_and_stays_in_list() {
     assert_eq!(s.folder().cloned(), Some("root".into()));
 }
 #[test]
-fn background_sessions_and_empty_sidebar() {
+fn background_tabs_and_empty_sidebar() {
     use ViewerCommand::*;
     let (mut s, io, _) = setup();
     s.execute(OpenRoot("r".into()));
@@ -147,7 +147,7 @@ fn background_sessions_and_empty_sidebar() {
     assert_eq!(s.tab_count(), 1);
 }
 #[test]
-fn middle_click_sessions_switch_left_and_keep_order() {
+fn middle_click_tabs_switch_left_and_keep_order() {
     use ViewerCommand::*;
     let (mut s, io, _) = setup();
     s.execute(OpenRoot("r".into()));
@@ -175,7 +175,7 @@ fn middle_click_sessions_switch_left_and_keep_order() {
     }
 }
 #[test]
-fn reorder_preserves_active_session_and_history() {
+fn reorder_preserves_active_tab_and_history() {
     use ViewerCommand::*;
     let (mut s, io, _) = setup();
     s.execute(OpenRoot("r".into()));
@@ -353,7 +353,7 @@ fn tab_kind_operation_table_covers_all_five_kinds() {
     // plus one background tab at index 0 ("root") so `SelectTab(0)` / `CloseTab` work uniformly.
     // Active tab is always at index 1 (`tab_count == 2`) before `op` runs:
     // - Folder: active tab at `root/sub` (entered from `root`), with 1 folder, 1 epub, 1 mp4, 3 images (6 items total), selection = Some(1)
-    // - FavoritesList: active tab is FavoritesList (2 favorites: `fav/a`, `fav/b`), selection = Some(0)
+    // - Home: active tab is Home (2 bookmarks: `root/fav_a`, `root/fav_b`)
     // - Image: active tab opened from `root/sub` via `OpenItem(4)` (image index 1 of 3); note `tab_count == 3`, so we close tab 1 to keep `tab_count == 2` and active == 1!
     // - Document: active tab opened `root/sub/book.epub` in-place via `OpenItem(1)` with 3 frames loaded, at frame 1
     // - Media: active tab opened `root/sub/clip.mp4` in-place via `OpenItem(2)`

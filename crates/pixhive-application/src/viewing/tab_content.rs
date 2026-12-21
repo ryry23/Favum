@@ -4,7 +4,7 @@ use std::path::PathBuf;
 #[derive(Default)]
 pub enum TabContent {
     #[default]
-    List,
+    Folder,
     Home,
     Image(ViewerState),
     Document {

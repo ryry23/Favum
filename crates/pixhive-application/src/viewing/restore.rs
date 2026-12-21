@@ -174,7 +174,7 @@ impl ViewerService {
             tabs.remove(active)
         };
         self.model.tab.browser.contents = state.contents;
-        self.model.nav.retain_known(self.model.library.roots());
+        self.model.nav.retain_known(self.model.shelf.roots());
         self.model.background_tabs.replace_restored(tabs, active);
         self.activate();
     }

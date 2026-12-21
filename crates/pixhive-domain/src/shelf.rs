@@ -4,13 +4,13 @@ use std::path::{Path, PathBuf};
 const MAX_RECENT: usize = 10;
 
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
-pub struct Library {
+pub struct Shelf {
     bookmarks: Vec<PathBuf>,
     roots: Vec<PathBuf>,
     recent: Vec<PathBuf>,
 }
 
-impl Library {
+impl Shelf {
     pub fn new(bookmarks: Vec<PathBuf>, roots: Vec<PathBuf>, recent: Vec<PathBuf>) -> Self {
         Self {
             bookmarks,
@@ -129,7 +129,7 @@ mod tests {
 
     #[test]
     fn bookmarks_add_remove_and_reorder() {
-        let mut lib = Library::default();
+        let mut lib = Shelf::default();
         assert!(lib.add_bookmark(PathBuf::from("a/1")));
         assert!(!lib.add_bookmark(PathBuf::from("a/1")));
         assert!(lib.add_bookmark(PathBuf::from("a/2")));
@@ -152,7 +152,7 @@ mod tests {
 
     #[test]
     fn roots_register_align_and_remove() {
-        let mut lib = Library::default();
+        let mut lib = Shelf::default();
         lib.register_root(PathBuf::from("req/dir"));
         lib.register_root(PathBuf::from("req/dir"));
         assert_eq!(lib.roots().len(), 1);
@@ -167,7 +167,7 @@ mod tests {
 
     #[test]
     fn recent_keeps_newest_first_up_to_ten() {
-        let mut lib = Library::default();
+        let mut lib = Shelf::default();
         for i in 0..12 {
             lib.remember_recent(PathBuf::from(format!("dir/{i}")));
         }
@@ -182,7 +182,7 @@ mod tests {
 
     #[test]
     fn origin_picks_deepest_matching_root() {
-        let mut lib = Library::default();
+        let mut lib = Shelf::default();
         lib.add_bookmark(PathBuf::from("a"));
         lib.add_bookmark(PathBuf::from("a/b"));
         lib.register_root(PathBuf::from("x/y"));

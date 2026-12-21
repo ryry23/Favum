@@ -311,7 +311,7 @@ impl ViewerService {
     pub(super) fn queue_bookmark(&mut self, path: PathBuf) {
         if let Some(origin) = self
             .model
-            .library
+            .shelf
             .root_origin(&path)
             .map(std::path::Path::to_path_buf)
             && origin != path
@@ -372,7 +372,7 @@ impl ViewerService {
                 (self.root() == Some(&visit.root)
                     || self
                         .model
-                        .library
+                        .shelf
                         .root_origin(&visit.folder)
                         .is_some_and(|origin| origin == visit.root.as_path()))
                     && pending.requested == visit.folder

@@ -12,7 +12,7 @@ use std::path::PathBuf;
 )]
 fn folder_click_reuse_table_on_single_list_tab() {
     // Table of clicks starting from the exact same initial state:
-    // 1 active list tab with `root = "root"`, `folder = "root/child"`, `opened = ["root"]`, `favorites = ["root/fav"]`, scroll offset = 40.
+    // 1 active list tab with `root = "root"`, `folder = "root/child"`, `roots = ["root"]`, `bookmarks = ["root/fav"]`, scroll offset = 40.
     enum Click {
         OpenLibrary(&'static str),
         BackgroundLibrary(&'static str),

@@ -1,5 +1,5 @@
+mod bookmarks;
 mod errors;
-mod favorites;
 mod navigation;
 mod ordering;
 mod picking;
