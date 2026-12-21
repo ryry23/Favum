@@ -144,7 +144,7 @@ impl Viewer {
                 .w(px(w))
                 .h(px(h))
                 .overflow_hidden()
-                .rounded(px(theme::RADIUS_CARD))
+                .rounded(px(theme::RADIUS_THUMB))
                 .bg(rgb(theme::BG_SIDEBAR))
                 .children(preview_image.map(|data| {
                     img(data.clone())
@@ -415,7 +415,7 @@ fn tab_close_button(
         .flex()
         .items_center()
         .justify_center()
-        .rounded_sm()
+        .rounded(px(theme::RADIUS_SM))
         .bg(rgb(if active {
             theme::BG_ACTIVE
         } else {

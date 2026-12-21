@@ -31,9 +31,11 @@ pub(super) fn decorate(container: Stateful<Div>, card: FolderCard) -> Stateful<D
         .flex()
         .items_center()
         .justify_center()
+        .overflow_hidden()
         .child(if let Some(data) = card.image {
             img(data)
                 .size_full()
+                .rounded(px(theme::RADIUS_THUMB))
                 .object_fit(ObjectFit::Contain)
                 .into_any_element()
         } else {

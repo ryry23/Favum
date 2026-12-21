@@ -45,7 +45,6 @@ const BUTTONS: [(&str, &str, Option<Step>); 4] = [
 ];
 pub(super) const CONTROLS: f32 = 3. * 46.;
 pub(super) const DRAG: f32 = 28.;
-pub(super) const PLUS_WIDTH: f32 = 28.;
 
 pub(super) fn split_width(width: f32, desired: f32) -> f32 {
     desired.clamp(4. * 38., (width - CONTROLS - DRAG - 80.).max(4. * 38.))
@@ -255,33 +254,6 @@ pub(super) fn title_bar(viewer: &Viewer, window: &Window, cx: &mut Context<Viewe
         }
     }
     bar = bar
-        .child(
-            div()
-                .id("tab-new")
-                .flex_none()
-                .w(px(PLUS_WIDTH))
-                .h(px(28.))
-                .my(px(4.))
-                .ml(px(2.))
-                .flex()
-                .items_center()
-                .justify_center()
-                .rounded(px(theme::RADIUS_UI))
-                .font_family("Segoe MDL2 Assets")
-                .text_size(px(12.))
-                .text_color(rgb(theme::TEXT_MUTED))
-                .hover(|s| {
-                    s.bg(rgb(theme::BG_HOVER))
-                        .text_color(rgb(theme::TEXT_PRIMARY))
-                })
-                .cursor_pointer()
-                .child("\u{e710}")
-                .on_click(cx.listener(|v, _, _, cx| {
-                    if !v.service.view_model().is_picking() {
-                        v.command(ViewerCommand::NewHomeTab, cx);
-                    }
-                })),
-        )
         .child(
             div()
                 .flex_1()

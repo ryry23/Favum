@@ -49,7 +49,7 @@ impl Viewer {
             .flex()
             .items_center()
             .justify_center()
-            .rounded(px(theme::RADIUS_CARD))
+            .rounded(px(theme::RADIUS_SM))
             .text_color(rgb(theme::TEXT_SUBTLE))
             .hover(|s| {
                 s.bg(rgb(theme::BG_ICON_HOVER))
@@ -108,11 +108,11 @@ impl Viewer {
             .id(("tree-row", nav_item::nav_id(row_kind, &origin, &path)))
             .flex()
             .relative()
-            .flex_none()
-            .h(px(NAV_ROW))
-            .w_full()
-            .pl(px(layout::ROOT_INDENT + depth as f32 * 14.))
+            .flex_1()
+            .h_full()
+            .pl(px(depth as f32 * 14.))
             .pr_2()
+            .rounded(px(theme::RADIUS_CARD))
             .bg(rgb(nav_item::nav_bg(active)))
             .hover(|s| {
                 if active {
@@ -147,28 +147,7 @@ impl Viewer {
                 }),
             )
             .items_center();
-        if active {
-            row = row.child(
-                div()
-                    .absolute()
-                    .left_0()
-                    .top_0()
-                    .bottom_0()
-                    .w(px(2.))
-                    .bg(rgb(theme::SAND)),
-            );
-        }
-        row = row
-            .child(
-                div()
-                    .absolute()
-                    .left(px(layout::ROOT_LINE_LEFT))
-                    .top_0()
-                    .bottom_0()
-                    .w(px(1.))
-                    .bg(rgb(theme::RULE)),
-            )
-            .child(self.tree_row_toggle(&origin, &path, sticky, cx));
+        row = row.child(self.tree_row_toggle(&origin, &path, sticky, cx));
         let folder_kind = if sticky { "sticky-folder" } else { "folder" };
         let toggle_origin = origin.clone();
         row = row.child(
@@ -197,7 +176,26 @@ impl Viewer {
                     v.on_tree_folder_click(&toggle_origin, &select, cx);
                 })),
         );
-        row.into_any_element()
+        div()
+            .relative()
+            .flex_none()
+            .h(px(NAV_ROW))
+            .w_full()
+            .px(px(8.))
+            .bg(rgb(theme::BG_NAV_OPENED))
+            .flex()
+            .items_center()
+            .child(
+                div()
+                    .absolute()
+                    .left(px(layout::ROOT_LINE_LEFT))
+                    .top_0()
+                    .bottom_0()
+                    .w(px(1.))
+                    .bg(rgb(theme::RULE)),
+            )
+            .child(row)
+            .into_any_element()
     }
     fn render_nav_row(&self, row: NavRow, sticky: bool, cx: &mut Context<Self>) -> AnyElement {
         match row {

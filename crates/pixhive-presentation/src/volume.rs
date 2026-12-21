@@ -225,7 +225,9 @@ impl Viewer {
                 button = button.cursor_pointer();
             }
             if over {
-                button = button.rounded(px(5.)).bg(rgb(theme::BG_VOLUME_ACTIVE));
+                button = button
+                    .rounded(px(theme::RADIUS_SM))
+                    .bg(rgb(theme::BG_VOLUME_ACTIVE));
             }
             root = root.child(button.child(icon));
         }

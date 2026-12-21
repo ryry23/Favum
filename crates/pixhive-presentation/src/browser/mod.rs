@@ -253,7 +253,7 @@ impl Viewer {
             ))
             .size(px(grid.drawn))
             .border_1()
-            .rounded_sm()
+            .rounded(px(theme::RADIUS_THUMB))
             .bg(rgb(theme::BG_NAV_OPENED))
             .border_color(rgb(if is_selected {
                 theme::SAND
@@ -368,6 +368,7 @@ impl Viewer {
                     .top(px(rect[1]))
                     .w(px(rect[2]))
                     .h(px(rect[3]))
+                    .rounded(px(theme::RADIUS_THUMB))
                     .object_fit(ObjectFit::Contain),
             );
         } else if self.image_cache.read(cx).failed(&r) {

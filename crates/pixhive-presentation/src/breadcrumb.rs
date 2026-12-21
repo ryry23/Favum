@@ -125,7 +125,7 @@ fn bookmark_toggle(
         .w(px(22.))
         .h(px(20.))
         .mr(px(2.))
-        .rounded(px(theme::RADIUS_CARD))
+        .rounded(px(theme::RADIUS_SM))
         .flex()
         .items_center()
         .justify_center()
@@ -166,7 +166,7 @@ pub(super) fn render_breadcrumb(
         .w_full()
         .bg(rgb(theme::BG_HOME_CARD))
         .border_b_1()
-        .border_color(rgb(theme::BORDER_HOME_CARD))
+        .border_color(rgb(theme::BORDER_SUBTLE))
         .px(px(8.))
         .flex()
         .items_center()
@@ -214,7 +214,7 @@ pub(super) fn render_breadcrumb(
                 .id(("breadcrumb", idx))
                 .px(px(4.))
                 .py(px(2.))
-                .rounded(px(3.))
+                .rounded(px(theme::RADIUS_SM))
                 .text_color(rgb(theme::TEXT_SECONDARY))
                 .whitespace_nowrap();
             if !disabled {

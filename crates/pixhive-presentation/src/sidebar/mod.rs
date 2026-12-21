@@ -63,14 +63,13 @@ impl Viewer {
         let mut row = div()
             .id((if sticky { "sticky-library" } else { "library" }, i))
             .relative()
-            .flex_none()
-            .h(px(28.))
-            .w_full()
+            .flex_1()
+            .h_full()
             .flex()
             .items_center()
-            .pl(px(layout::ROOT_INDENT))
-            .pr_2()
+            .px(px(4.))
             .gap_1()
+            .rounded(px(theme::RADIUS_CARD))
             .text_size(px(13.))
             .bg(rgb(nav_item::nav_bg(selected)))
             .hover(|s| {
@@ -112,17 +111,6 @@ impl Viewer {
                     }
                 }),
             );
-        if selected {
-            row = row.child(
-                div()
-                    .absolute()
-                    .left_0()
-                    .top_0()
-                    .bottom_0()
-                    .w(px(2.))
-                    .bg(rgb(theme::SAND)),
-            );
-        }
         if pending {
             row = row.child(div().w(px(23.)).flex().justify_center().child("…"));
         } else if known_empty {
@@ -147,7 +135,7 @@ impl Viewer {
                     .flex()
                     .items_center()
                     .justify_center()
-                    .rounded(px(theme::RADIUS_CARD))
+                    .rounded(px(theme::RADIUS_SM))
                     .text_color(rgb(theme::TEXT_SUBTLE))
                     .hover(|s| {
                         s.bg(rgb(theme::BG_ICON_HOVER))
@@ -204,6 +192,15 @@ impl Viewer {
                         }
                     })),
             );
-        row.into_any_element()
+        div()
+            .flex_none()
+            .h(px(28.))
+            .w_full()
+            .px(px(8.))
+            .bg(rgb(theme::BG_NAV_OPENED))
+            .flex()
+            .items_center()
+            .child(row)
+            .into_any_element()
     }
 }

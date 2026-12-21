@@ -23,7 +23,7 @@ pub(super) fn nav_action_bar(
         .flex()
         .items_center()
         .gap(px(5.))
-        .rounded(px(theme::RADIUS_CARD))
+        .rounded(px(theme::RADIUS_SM))
         .cursor_pointer()
         .text_size(px(11.5))
         .bg(rgb(if is_home {
@@ -54,7 +54,7 @@ pub(super) fn nav_action_bar(
         .flex()
         .items_center()
         .justify_center()
-        .rounded(px(theme::RADIUS_CARD))
+        .rounded(px(theme::RADIUS_SM))
         .text_color(rgb(if can_reveal {
             theme::TEXT_NAV_ROOT
         } else {
@@ -82,7 +82,7 @@ pub(super) fn nav_action_bar(
         .flex_col()
         .items_center()
         .justify_center()
-        .rounded(px(theme::RADIUS_CARD))
+        .rounded(px(theme::RADIUS_SM))
         .cursor_pointer()
         .text_color(rgb(theme::TEXT_NAV_ROOT))
         .hover(|s| {

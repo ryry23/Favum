@@ -294,7 +294,7 @@ impl Viewer {
             .h(px(footer.height));
         root = root.child(if footer.floating {
             panel
-                .rounded(px(8.))
+                .rounded(px(theme::RADIUS_UI))
                 .bg(rgba(theme::BG_FOOTER_FLOATING))
                 .border_1()
                 .border_color(rgb(theme::BORDER_POPUP))

@@ -16,7 +16,7 @@ pub(super) fn tooltip() -> Div {
         .bg(rgb(theme::BG_POPUP))
         .border_1()
         .border_color(rgb(theme::BORDER_POPUP))
-        .rounded(px(theme::RADIUS_CARD))
+        .rounded(px(theme::RADIUS_SM))
         .text_size(px(12.))
         .text_color(rgb(theme::TEXT_PRIMARY))
 }

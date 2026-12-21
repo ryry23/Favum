@@ -45,6 +45,7 @@ pub(super) fn recent_row(
         .items_center()
         .cursor_pointer()
         .whitespace_normal()
+        .rounded(px(theme::RADIUS_CARD))
         .hover(|d| d.bg(rgb(theme::BG_NAV_ACTIVE)))
         .child(label.into())
 }
@@ -59,6 +60,7 @@ pub(super) fn item(id: impl Into<ElementId>, label: impl Into<SharedString>) -> 
         .flex()
         .items_center()
         .cursor_pointer()
+        .rounded(px(theme::RADIUS_CARD))
         .hover(|d| d.bg(rgb(theme::BG_NAV_ACTIVE)))
         .child(label.into())
 }

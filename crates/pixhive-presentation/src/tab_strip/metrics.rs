@@ -1,5 +1,5 @@
 use super::super::*;
-use crate::title_bar::{CONTROLS, DRAG, HEIGHT, PLUS_WIDTH};
+use crate::title_bar::{CONTROLS, DRAG, HEIGHT};
 use std::time::Duration;
 
 pub(super) const TAB_PAD: f32 = 9.;
@@ -36,7 +36,7 @@ pub(crate) fn tab_tip_ready(since: Option<Instant>, now: Instant) -> bool {
 
 pub(crate) fn tab_margin(width: f32, split: f32, count: usize) -> f32 {
     let n = count.max(1) as f32;
-    let available = (width - split - CONTROLS - DRAG - PLUS_WIDTH).max(0.);
+    let available = (width - split - CONTROLS - DRAG).max(0.);
     if available / n >= TAB_MARGIN + 4. {
         TAB_MARGIN
     } else {
@@ -47,7 +47,7 @@ pub(crate) fn tab_margin(width: f32, split: f32, count: usize) -> f32 {
 pub(crate) fn tab_width(width: f32, split: f32, count: usize) -> f32 {
     let n = count.max(1) as f32;
     let margin = tab_margin(width, split, count);
-    ((width - split - CONTROLS - DRAG - PLUS_WIDTH - margin * n).max(0.) / n).min(180.)
+    ((width - split - CONTROLS - DRAG - margin * n).max(0.) / n).min(180.)
 }
 
 #[cfg(test)]
