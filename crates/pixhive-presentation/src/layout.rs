@@ -34,14 +34,9 @@ pub(super) fn view_bound(logical_px: f32, scale: f32) -> u32 {
     px.max(1).div_ceil(256).saturating_mul(256).clamp(256, 4096)
 }
 
-/// Thumbnail decode edge. Stay at 256 until the physical edge exceeds 384.
-pub(super) fn thumbnail_request(edge: f32, scale: f32) -> u32 {
-    let physical = edge.max(0.) * scale.max(0.);
-    if physical <= 384. {
-        256
-    } else {
-        view_bound(edge, scale).min(1024)
-    }
+/// Thumbnail decode edge. Always decode at 256px and let the GPU scale larger cells.
+pub(super) fn thumbnail_request(_edge: f32, _scale: f32) -> u32 {
+    256
 }
 
 /// Keep the first visible item near the top after the cell pitch changes.
@@ -360,12 +355,12 @@ mod tests {
         assert!((ltr[0][0] - (1100. - (ltr[1][0] + ltr[1][2]))).abs() < 0.001);
     }
     #[test]
-    fn thumbnail_request_stays_small_until_the_physical_edge_passes_384() {
+    fn thumbnail_request_stays_at_256() {
         assert_eq!(thumbnail_request(160., 1.), 256);
         assert_eq!(thumbnail_request(160., 2.), 256);
-        assert_eq!(thumbnail_request(224., 2.), 512);
-        assert_eq!(thumbnail_request(320., 2.), 768);
-        assert_eq!(thumbnail_request(320., 4.), 1024);
+        assert_eq!(thumbnail_request(224., 2.), 256);
+        assert_eq!(thumbnail_request(320., 2.), 256);
+        assert_eq!(thumbnail_request(320., 4.), 256);
     }
     #[test]
     fn anchored_offset_keeps_the_first_visible_item_near_the_top() {
