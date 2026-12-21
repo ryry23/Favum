@@ -151,7 +151,7 @@ impl Viewer {
         let image = cover
             .as_ref()
             .and_then(|req| self.image_cache.read(cx).get(req));
-        if let Some(req) = cover.filter(|r| !self.image_cache.read(cx).failed(r)) {
+        if let Some(req) = cover {
             cover_wanted.push(req);
         }
         let home_state = self.home.read(cx);

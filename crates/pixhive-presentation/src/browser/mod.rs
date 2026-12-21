@@ -384,7 +384,7 @@ impl Viewer {
                 show_folder_icon: true,
             },
         );
-        if let Some(request) = cover.filter(|request| !self.image_cache.read(cx).failed(request)) {
+        if let Some(request) = cover {
             image_wanted.push(request);
         }
         body.into_any_element()
