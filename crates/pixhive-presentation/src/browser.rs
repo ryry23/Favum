@@ -137,6 +137,25 @@ impl Viewer {
                     .child(self.render_home(width, height, window, cx)),
             );
         }
+        let breadcrumb = self.breadcrumb_segments();
+        let top = title_bar::HEIGHT
+            + if breadcrumb.is_some() {
+                breadcrumb::HEIGHT
+            } else {
+                0.
+            };
+        if let Some(segments) = breadcrumb.as_deref() {
+            pane = pane.child(
+                div()
+                    .absolute()
+                    .left(px(split))
+                    .top(px(title_bar::HEIGHT))
+                    .right_0()
+                    .h(px(breadcrumb::HEIGHT))
+                    .child(self.render_breadcrumb(segments, width, cx)),
+            );
+        }
+        let height = (h - top).max(0.);
         let edge = self.service.view_model().thumbnail_edge();
         let pitch = pixhive_application::settings::thumbnail_pitch(edge);
         let columns = ((width / pitch).floor() as usize).max(1);
@@ -165,7 +184,7 @@ impl Viewer {
         let mut grid = div()
             .absolute()
             .left(px(split))
-            .top(px(title_bar::HEIGHT))
+            .top(px(top))
             .right_0()
             .bottom_0()
             .overflow_hidden()

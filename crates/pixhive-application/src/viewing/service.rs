@@ -68,9 +68,6 @@ pub struct ViewerService {
 }
 
 impl ViewerService {
-    pub fn set_display_resize(&mut self, opts: crate::loading::DisplayResize) {
-        self.runner.set_display_resize(opts);
-    }
     pub fn new(runner: Box<dyn EffectRunner>, mut store: Box<dyn SettingsStore>) -> Self {
         let (mut settings, error) = match store.load() {
             Ok(s) => (s, None),

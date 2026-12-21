@@ -1,0 +1,269 @@
+use crate::{Viewer, theme};
+use gpui::{
+    Context, Div, InteractiveElement, MouseButton, MouseDownEvent, ParentElement, Styled, div, px,
+    rgb,
+};
+use pixhive_application::viewing::ViewerCommand;
+use std::path::{Component, Path, PathBuf};
+
+pub(super) const HEIGHT: f32 = 28.;
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub(super) struct Segment {
+    pub(super) label: String,
+    pub(super) path: PathBuf,
+    pub(super) current: bool,
+}
+
+fn folder_label(path: &Path) -> String {
+    if let Some(name) = path.file_name().and_then(|n| n.to_str())
+        && !name.is_empty()
+    {
+        return name.to_string();
+    }
+    let text = path.to_string_lossy();
+    let trimmed = text.trim_end_matches(['\\', '/']);
+    if trimmed.is_empty() {
+        text.into_owned()
+    } else {
+        trimmed.to_string()
+    }
+}
+
+pub(super) fn build_segments(root: &Path, current: &Path) -> Vec<Segment> {
+    let Ok(relative) = current.strip_prefix(root) else {
+        return Vec::new();
+    };
+    let mut path = root.to_path_buf();
+    let mut segments = vec![Segment {
+        label: folder_label(root),
+        path: path.clone(),
+        current: false,
+    }];
+    for component in relative.components() {
+        if let Component::Normal(name) = component {
+            path.push(name);
+            segments.push(Segment {
+                label: name.to_string_lossy().into_owned(),
+                path: path.clone(),
+                current: false,
+            });
+        }
+    }
+    if let Some(last) = segments.last_mut() {
+        last.current = true;
+    }
+    segments
+}
+
+/// Drop leading ancestor segments with an ellipsis when the estimated width exceeds `available_width`.
+/// Always keeps the current folder (last segment).
+pub(super) fn visible_segments(segments: &[Segment], available_width: f32) -> (bool, &[Segment]) {
+    if segments.is_empty() {
+        return (false, segments);
+    }
+    const CHAR_WIDTH: f32 = 8.0;
+    const ITEM_PAD: f32 = 12.0;
+    const SEP_WIDTH: f32 = 18.0;
+    const ELLIPSIS_WIDTH: f32 = 24.0;
+    const OUTER_PAD: f32 = 24.0;
+
+    let budget = (available_width - OUTER_PAD).max(0.);
+    let seg_width = |s: &Segment| {
+        let chars = s.label.chars().count() as f32;
+        chars * CHAR_WIDTH + ITEM_PAD
+    };
+    let total: f32 = segments.iter().map(seg_width).sum::<f32>()
+        + (segments.len().saturating_sub(1) as f32) * SEP_WIDTH;
+    if total <= budget {
+        return (false, segments);
+    }
+
+    let mut used = seg_width(&segments[segments.len() - 1]);
+    let mut start = segments.len() - 1;
+    while start > 0 {
+        let next = start - 1;
+        let cost = seg_width(&segments[next]) + SEP_WIDTH;
+        let prefix_cost = if next > 0 {
+            ELLIPSIS_WIDTH + SEP_WIDTH
+        } else {
+            0.
+        };
+        if used + cost + prefix_cost > budget {
+            break;
+        }
+        used += cost;
+        start = next;
+    }
+    (start > 0, &segments[start..])
+}
+
+impl Viewer {
+    pub(super) fn breadcrumb_segments(&self) -> Option<Vec<Segment>> {
+        let vm = self.service.view_model();
+        if vm.state().viewing || vm.is_home() || vm.favorites_list() || vm.opened_list() {
+            return None;
+        }
+        let root = vm.root()?;
+        let current = vm.folder()?;
+        let segments = build_segments(root, current);
+        if segments.is_empty() {
+            None
+        } else {
+            Some(segments)
+        }
+    }
+
+    pub(super) fn render_breadcrumb(
+        &self,
+        segments: &[Segment],
+        width: f32,
+        cx: &mut Context<Self>,
+    ) -> Div {
+        let (truncated, shown) = visible_segments(segments, width);
+        let disabled = self.service.view_model().is_picking();
+        let mut row = div()
+            .h(px(HEIGHT))
+            .w_full()
+            .bg(rgb(theme::BG_HOME_CARD))
+            .border_b_1()
+            .border_color(rgb(theme::BORDER_HOME_CARD))
+            .px(px(12.))
+            .flex()
+            .items_center()
+            .gap(px(2.))
+            .text_xs()
+            .overflow_hidden();
+
+        if truncated {
+            row = row
+                .child(div().text_color(rgb(theme::TEXT_MUTED)).child("…"))
+                .child(
+                    div()
+                        .px(px(3.))
+                        .text_color(rgb(theme::TEXT_MUTED))
+                        .child("›"),
+                );
+        }
+
+        for (idx, seg) in shown.iter().enumerate() {
+            if idx > 0 {
+                row = row.child(
+                    div()
+                        .px(px(3.))
+                        .text_color(rgb(theme::TEXT_MUTED))
+                        .child("›"),
+                );
+            }
+            if seg.current {
+                row = row.child(
+                    div()
+                        .px(px(4.))
+                        .py(px(2.))
+                        .text_color(rgb(theme::TEXT_PRIMARY))
+                        .whitespace_nowrap()
+                        .child(seg.label.clone()),
+                );
+            } else {
+                let target_left = seg.path.clone();
+                let target_mid = seg.path.clone();
+                let mut item = div()
+                    .id(("breadcrumb", idx))
+                    .px(px(4.))
+                    .py(px(2.))
+                    .rounded(px(3.))
+                    .text_color(rgb(theme::TEXT_SECONDARY))
+                    .whitespace_nowrap();
+                if !disabled {
+                    item = item
+                        .cursor_pointer()
+                        .hover(|s| {
+                            s.bg(rgb(theme::BG_NAV_HOVER))
+                                .text_color(rgb(theme::TEXT_PRIMARY))
+                        })
+                        .on_mouse_down(
+                            MouseButton::Left,
+                            cx.listener(move |v, _: &MouseDownEvent, window, cx| {
+                                if v.menu.is_some()
+                                    || v.service.view_model().is_picking()
+                                    || window.is_fullscreen()
+                                {
+                                    return;
+                                }
+                                cx.stop_propagation();
+                                v.browser.update(cx, |b, _| b.set_reveal_tree(true));
+                                v.command(ViewerCommand::OpenFolder(target_left.clone()), cx);
+                            }),
+                        )
+                        .on_mouse_down(
+                            MouseButton::Middle,
+                            cx.listener(move |v, _: &MouseDownEvent, window, cx| {
+                                if v.menu.is_some()
+                                    || v.service.view_model().is_picking()
+                                    || window.is_fullscreen()
+                                {
+                                    return;
+                                }
+                                cx.stop_propagation();
+                                v.command(ViewerCommand::BackgroundFolder(target_mid.clone()), cx);
+                            }),
+                        );
+                }
+                row = row.child(item.child(seg.label.clone()));
+            }
+        }
+        row
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn build_segments_returns_relative_path_from_root() {
+        let root = Path::new(r"D:\写真");
+        let current = Path::new(r"D:\写真\2024\旅行\京都");
+        let segs = build_segments(root, current);
+        assert_eq!(segs.len(), 4);
+        assert_eq!(segs[0].label, "写真");
+        assert_eq!(segs[0].path, PathBuf::from(r"D:\写真"));
+        assert!(!segs[0].current);
+        assert_eq!(segs[1].label, "2024");
+        assert_eq!(segs[2].label, "旅行");
+        assert_eq!(segs[3].label, "京都");
+        assert!(segs[3].current);
+    }
+
+    #[test]
+    fn build_segments_rejects_outside_root() {
+        let root = Path::new(r"D:\写真");
+        let current = Path::new(r"D:\動画\2024");
+        assert!(build_segments(root, current).is_empty());
+    }
+
+    #[test]
+    fn build_segments_for_root_itself_has_single_current_segment() {
+        let root = Path::new(r"D:\写真");
+        let segs = build_segments(root, root);
+        assert_eq!(segs.len(), 1);
+        assert_eq!(segs[0].label, "写真");
+        assert!(segs[0].current);
+    }
+
+    #[test]
+    fn visible_segments_keeps_current_and_truncates_head() {
+        let root = Path::new(r"D:\写真");
+        let current = Path::new(r"D:\写真\2024\旅行\京都");
+        let segs = build_segments(root, current);
+
+        let (trunc_wide, shown_wide) = visible_segments(&segs, 1000.);
+        assert!(!trunc_wide);
+        assert_eq!(shown_wide.len(), 4);
+
+        let (trunc_narrow, shown_narrow) = visible_segments(&segs, 120.);
+        assert!(trunc_narrow);
+        assert_eq!(shown_narrow.last().map(|s| s.label.as_str()), Some("京都"));
+        assert!(shown_narrow.len() < segs.len());
+    }
+}

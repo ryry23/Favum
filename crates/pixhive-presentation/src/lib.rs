@@ -6,6 +6,7 @@ mod theme;
 mod title_bar;
 mod window;
 use pixhive_domain::navigation::Step;
+mod breadcrumb;
 mod browser;
 mod command_reset;
 mod home;
