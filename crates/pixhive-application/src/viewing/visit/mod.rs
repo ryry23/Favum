@@ -137,6 +137,7 @@ impl ViewerService {
         tab.nav.step = None;
         tab.nav.reveal = false;
         tab.browser.pending.clear();
+        tab.browser.pending_covers.clear();
         if let Some(viewer) = self.model.tab.content.viewer_mut() {
             viewer.metadata_pending = false;
         }
@@ -148,6 +149,7 @@ impl ViewerService {
         let generation = self.model.loading.generation();
         self.model.tab.browser.epoch = Epoch::following(generation);
         self.model.tab.browser.pending.clear();
+        self.model.tab.browser.pending_covers.clear();
         let scope = self.model.tab.root.clone().unwrap_or_default();
         self.model
             .effects

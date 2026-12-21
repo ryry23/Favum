@@ -113,6 +113,32 @@ fn cover_scan_runs_up_to_eight_in_flight_without_duplicates() {
 }
 
 #[test]
+fn pending_covers_are_cleared_on_epoch_change() {
+    let (mut s, io, _) = setup();
+    s.execute(ViewerCommand::OpenRoot("r".into()));
+    s.poll();
+    folder(&io, s.generation(), "r", 1);
+    s.poll();
+    for i in 0..8 {
+        s.request_cover(format!("r/f{i}").into());
+    }
+    assert_eq!(io.borrow().cover_scans.len(), 8);
+    let old_epoch = Epoch::new(io.borrow().cover_scans[0].0);
+    s.execute(ViewerCommand::OpenItem(0));
+    s.execute(ViewerCommand::ShowList);
+    for i in 0..8 {
+        io.borrow_mut().events.push(BackgroundEvent::Cover {
+            epoch: old_epoch,
+            path: format!("r/f{i}").into(),
+            image: Some(format!("r/f{i}/1.png").into()),
+        });
+    }
+    s.poll();
+    s.request_cover("r/f0".into());
+    assert_eq!(io.borrow().cover_scans.len(), 9);
+}
+
+#[test]
 fn full_folder_contents_still_supply_the_cover_and_tree() {
     use pixhive_domain::image::Image;
     let (mut s, io, _) = setup();
