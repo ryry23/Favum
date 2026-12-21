@@ -14,10 +14,11 @@ pub struct ViewerState {
 impl ViewerState {
     pub fn current_unit(&self, mode: DisplayMode, count: usize) -> Option<DisplayUnit> {
         let selected = self.selected.filter(|i| *i < count)?;
-        if mode.is_spread()
-            && let Some(units) = &self.units
-        {
-            return unit_index(units, selected).map(|i| units[i].clone());
+        if mode.is_spread() {
+            return self
+                .units
+                .as_ref()
+                .and_then(|units| unit_index(units, selected).map(|i| units[i].clone()));
         }
         Some(DisplayUnit {
             images: selected..selected + 1,
@@ -240,5 +241,32 @@ mod neighbor_tests {
         assert!(state.seek(DisplayMode::Single, 6, 0));
         assert_eq!(state.selected, Some(0));
         assert!(!state.seek_enabled(DisplayMode::Single, 1));
+    }
+    #[test]
+    fn current_unit_waits_for_spread_units() {
+        let mut state = ViewerState {
+            viewing: true,
+            selected: Some(1),
+            units: None,
+            ..Default::default()
+        };
+        assert_eq!(
+            state.current_unit(DisplayMode::Single, 4).map(|u| u.images),
+            Some(1..2)
+        );
+        assert!(state.current_unit(DisplayMode::ToLeft, 4).is_none());
+        assert!(state.current_unit(DisplayMode::ToRight, 4).is_none());
+        state.units = Some(pixhive_domain::viewing::display_units(
+            DisplayMode::ToLeft,
+            true,
+            &[ImageMetadata {
+                width: 2,
+                height: 3,
+            }; 4],
+        ));
+        assert_eq!(
+            state.current_unit(DisplayMode::ToLeft, 4).map(|u| u.images),
+            Some(1..3)
+        );
     }
 }
