@@ -5,11 +5,17 @@ use pixhive_domain::image::ImageMetadata;
 use roxmltree::Document;
 use std::{collections::HashMap, fs::File, io::Read, path::Path};
 
-pub(super) fn outline(path: &Path) -> Result<Vec<ImageMetadata>, DocumentError> {
-    let (stamp, frames) = cached_frames(path, read_spine)?;
+pub(super) fn outline(
+    path: &Path,
+    cancelled: &dyn Fn() -> bool,
+) -> Result<Vec<ImageMetadata>, DocumentError> {
+    let (stamp, frames) = cached_frames(path, |path| read_spine(path, cancelled))?;
     with_zip(path, stamp, open_zip, |archive| {
         let mut sizes = Vec::with_capacity(frames.len());
         for name in &frames {
+            if cancelled() {
+                return Err(DocumentError::Cancelled);
+            }
             let mut file = find_zip_entry(archive, name)?;
             let declared = file.size();
             sizes.push(header_from_reader(&mut file, declared, DocumentError::Io)?);
@@ -24,7 +30,7 @@ pub(super) fn decode_frame(
     frame_w: u32,
     frame_h: u32,
 ) -> Result<DecodedImage, DocumentError> {
-    let (stamp, frames) = cached_frames(path, read_spine)?;
+    let (stamp, frames) = cached_frames(path, |path| read_spine(path, &|| false))?;
     let name = frames.get(frame as usize).ok_or(DocumentError::NoImages)?;
     let bytes = with_zip(path, stamp, open_zip, |archive| read_zip(archive, name))?;
     Ok(imaging::decode_bytes(&bytes, frame_w, frame_h)?)
@@ -43,8 +49,11 @@ fn open_zip(path: &Path) -> Result<zip::ZipArchive<File>, DocumentError> {
     Ok(archive)
 }
 
-fn read_spine(path: &Path) -> Result<Vec<String>, DocumentError> {
+fn read_spine(path: &Path, cancelled: &dyn Fn() -> bool) -> Result<Vec<String>, DocumentError> {
     let mut archive = open_zip(path)?;
+    if cancelled() {
+        return Err(DocumentError::Cancelled);
+    }
     let container = read_zip(&mut archive, "META-INF/container.xml")?;
     let container = String::from_utf8_lossy(&container);
     let opf = Document::parse(&container)
@@ -56,11 +65,17 @@ fn read_spine(path: &Path) -> Result<Vec<String>, DocumentError> {
                 .map(str::to_string)
         })
         .ok_or(DocumentError::OpenFailed)?;
+    if cancelled() {
+        return Err(DocumentError::Cancelled);
+    }
     let package = read_zip(&mut archive, &opf)?;
     let package = String::from_utf8_lossy(&package);
     let doc = Document::parse(&package).map_err(|_| DocumentError::OpenFailed)?;
     let mut manifest = HashMap::new();
     for item in doc.descendants().filter(|n| n.tag_name().name() == "item") {
+        if cancelled() {
+            return Err(DocumentError::Cancelled);
+        }
         let Some(id) = item.attribute("id") else {
             continue;
         };
@@ -80,6 +95,9 @@ fn read_spine(path: &Path) -> Result<Vec<String>, DocumentError> {
         .descendants()
         .filter(|n| n.tag_name().name() == "itemref")
     {
+        if cancelled() {
+            return Err(DocumentError::Cancelled);
+        }
         let Some(id) = itemref.attribute("idref") else {
             continue;
         };

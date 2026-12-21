@@ -1,3 +1,4 @@
+use super::DocumentError;
 use hayro::{
     PixmapSettings, RenderCache, RenderSettings, hayro_interpret::InterpreterSettings,
     hayro_syntax::Pdf, render, vello_cpu::color::palette::css::WHITE,
@@ -6,15 +7,28 @@ use pixhive_application::loading::{DecodedImage, frame_long_side};
 use pixhive_domain::image::ImageMetadata;
 use std::{
     fs,
+    io::Read,
     path::{Path, PathBuf},
-    sync::{Arc, LazyLock, Mutex},
+    sync::{
+        Arc, LazyLock, Mutex,
+        atomic::{AtomicU64, Ordering},
+    },
     time::SystemTime,
 };
 
-pub(super) fn outline(path: &Path) -> Result<Vec<ImageMetadata>, String> {
-    let pdf = open(path)?;
+pub(super) fn outline(
+    path: &Path,
+    cancelled: &dyn Fn() -> bool,
+) -> Result<Vec<ImageMetadata>, DocumentError> {
+    if cancelled() {
+        return Err(DocumentError::Cancelled);
+    }
+    let pdf = open(path, cancelled)?;
     let mut sizes = Vec::new();
     for page in pdf.pages().iter() {
+        if cancelled() {
+            return Err(DocumentError::Cancelled);
+        }
         let (width, height) = page.render_dimensions();
         let width = if width.is_finite() { width } else { 1.0 };
         let height = if height.is_finite() { height } else { 1.0 };
@@ -24,7 +38,9 @@ pub(super) fn outline(path: &Path) -> Result<Vec<ImageMetadata>, String> {
         });
     }
     if sizes.is_empty() {
-        return Err("このファイルには画像がありません".into());
+        return Err(DocumentError::Pdf(
+            "このファイルには画像がありません".into(),
+        ));
     }
     Ok(sizes)
 }
@@ -35,7 +51,7 @@ pub(super) fn decode_frame(
     frame_w: u32,
     frame_h: u32,
 ) -> Result<DecodedImage, String> {
-    let pdf = open(path)?;
+    let pdf = open(path, &|| false).map_err(|e| e.to_string())?;
     let page = pdf
         .pages()
         .get(frame as usize)
@@ -145,13 +161,19 @@ const MAX_PDF_BYTES: u64 = 512 * 1024 * 1024;
 type CachedPdf = (PathBuf, (SystemTime, u64), Arc<Pdf>);
 
 static PDF_CACHE: LazyLock<Mutex<Option<CachedPdf>>> = LazyLock::new(|| Mutex::new(None));
+static PDF_CACHE_GEN: AtomicU64 = AtomicU64::new(0);
 
 pub fn clear_cache() {
+    PDF_CACHE_GEN.fetch_add(1, Ordering::AcqRel);
     *PDF_CACHE.lock().unwrap() = None;
 }
 
-fn open(path: &Path) -> Result<Arc<Pdf>, String> {
-    let meta = fs::metadata(path).map_err(|e| e.to_string())?;
+fn open(path: &Path, cancelled: &dyn Fn() -> bool) -> Result<Arc<Pdf>, DocumentError> {
+    if cancelled() {
+        return Err(DocumentError::Cancelled);
+    }
+    let generation = PDF_CACHE_GEN.load(Ordering::Acquire);
+    let meta = fs::metadata(path).map_err(|e| DocumentError::Pdf(e.to_string()))?;
     let stamp = (
         meta.modified().unwrap_or(SystemTime::UNIX_EPOCH),
         meta.len(),
@@ -162,28 +184,52 @@ fn open(path: &Path) -> Result<Arc<Pdf>, String> {
     {
         return Ok(Arc::clone(pdf));
     }
-    use std::io::Read;
-    if meta.len() > MAX_PDF_BYTES {
-        return Err("ファイルが大きすぎます".into());
+    if cancelled() {
+        return Err(DocumentError::Cancelled);
     }
-    let file = fs::File::open(path).map_err(|e| e.to_string())?;
+    if meta.len() > MAX_PDF_BYTES {
+        return Err(DocumentError::Pdf("ファイルが大きすぎます".into()));
+    }
+    let file = fs::File::open(path).map_err(|e| DocumentError::Pdf(e.to_string()))?;
     let mut bytes = Vec::new();
-    file.take(MAX_PDF_BYTES.saturating_add(1))
-        .read_to_end(&mut bytes)
-        .map_err(|e| e.to_string())?;
-    if bytes.len() as u64 > MAX_PDF_BYTES {
-        return Err("ファイルが大きすぎます".into());
+    let mut chunk = [0u8; 64 * 1024];
+    let mut reader = file.take(MAX_PDF_BYTES.saturating_add(1));
+    loop {
+        if cancelled() {
+            return Err(DocumentError::Cancelled);
+        }
+        let read = reader
+            .read(&mut chunk)
+            .map_err(|e| DocumentError::Pdf(e.to_string()))?;
+        if read == 0 {
+            break;
+        }
+        bytes.extend_from_slice(&chunk[..read]);
+        if bytes.len() as u64 > MAX_PDF_BYTES {
+            return Err(DocumentError::Pdf("ファイルが大きすぎます".into()));
+        }
+    }
+    if cancelled() {
+        return Err(DocumentError::Cancelled);
     }
     let pdf = Arc::new(Pdf::new(bytes).map_err(|error| {
         let text = error.to_string();
         let lower = text.to_ascii_lowercase();
         if lower.contains("encrypt") || lower.contains("password") {
-            "このファイルは保護されています".into()
+            DocumentError::Pdf("このファイルは保護されています".into())
         } else {
-            format!("ファイルを開けません ({text})")
+            DocumentError::Pdf(format!("ファイルを開けません ({text})"))
         }
     })?);
-    *PDF_CACHE.lock().unwrap() = Some((path.to_path_buf(), stamp, Arc::clone(&pdf)));
+    if cancelled() {
+        return Err(DocumentError::Cancelled);
+    }
+    if PDF_CACHE_GEN.load(Ordering::Acquire) == generation {
+        let mut slot = PDF_CACHE.lock().unwrap();
+        if PDF_CACHE_GEN.load(Ordering::Acquire) == generation {
+            *slot = Some((path.to_path_buf(), stamp, Arc::clone(&pdf)));
+        }
+    }
     Ok(pdf)
 }
 
@@ -191,14 +237,32 @@ fn open(path: &Path) -> Result<Arc<Pdf>, String> {
 mod tests {
     use super::*;
 
-    fn sample() -> std::path::PathBuf {
-        let objects = [
-            b"1 0 obj<</Type/Catalog/Pages 2 0 R>>endobj\n".to_vec(),
-            b"2 0 obj<</Type/Pages/Count 1/Kids[3 0 R]>>endobj\n".to_vec(),
-            b"3 0 obj<</Type/Page/Parent 2 0 R/MediaBox[0 0 100 200]/Contents 4 0 R>>endobj\n"
-                .to_vec(),
-            b"4 0 obj<</Length 33>>stream\n0 0 0 rg 0 0 100 200 re f\nendstream\nendobj\n".to_vec(),
-        ];
+    fn write_pdf(tag: &str, pages: usize) -> std::path::PathBuf {
+        let mut objects = vec![b"1 0 obj<</Type/Catalog/Pages 2 0 R>>endobj\n".to_vec()];
+        let kids: Vec<String> = (0..pages).map(|i| format!("{} 0 R", i + 3)).collect();
+        objects.push(
+            format!(
+                "2 0 obj<</Type/Pages/Count {pages}/Kids[{}]>>endobj\n",
+                kids.join(" ")
+            )
+            .into_bytes(),
+        );
+        let content_id = pages + 3;
+        for i in 0..pages {
+            objects.push(
+                format!(
+                    "{} 0 obj<</Type/Page/Parent 2 0 R/MediaBox[0 0 100 200]/Contents {content_id} 0 R>>endobj\n",
+                    i + 3
+                )
+                .into_bytes(),
+            );
+        }
+        objects.push(
+            format!(
+                "{content_id} 0 obj<</Length 33>>stream\n0 0 0 rg 0 0 100 200 re f\nendstream\nendobj\n"
+            )
+            .into_bytes(),
+        );
         let mut body = b"%PDF-1.4\n".to_vec();
         let mut offsets = vec![0];
         for object in &objects {
@@ -218,15 +282,19 @@ mod tests {
             )
             .as_bytes(),
         );
-        let path = std::env::temp_dir().join(format!("pixhive-page-{}.pdf", std::process::id()));
+        let path = std::env::temp_dir().join(format!("pixhive-{tag}-{}.pdf", std::process::id()));
         std::fs::write(&path, body).unwrap();
         path
+    }
+
+    fn sample() -> std::path::PathBuf {
+        write_pdf("page", 1)
     }
 
     #[test]
     fn pdf_renders_one_portrait_frame() {
         let path = sample();
-        let sizes = outline(&path).unwrap();
+        let sizes = outline(&path, &|| false).unwrap();
         assert_eq!(sizes.len(), 1);
         assert!(sizes[0].is_portrait());
         let small = decode_frame(&path, 0, 100, 100).unwrap();
@@ -237,6 +305,23 @@ mod tests {
         assert!(long > 200);
         assert!(long <= 400);
         assert_eq!(sharp.rgba.len(), sharp.size[0] * sharp.size[1] * 4);
+        std::fs::remove_file(path).unwrap();
+    }
+
+    #[test]
+    fn pdf_outline_stops_when_cancelled() {
+        use std::sync::atomic::AtomicUsize;
+
+        let path = write_pdf("cancel", 3);
+        let checks = AtomicUsize::new(0);
+        let err = outline(&path, &|| checks.fetch_add(1, Ordering::Relaxed) >= 1).unwrap_err();
+        assert_eq!(err, DocumentError::Cancelled);
+        assert_eq!(checks.load(Ordering::Relaxed), 2);
+
+        checks.store(0, Ordering::Relaxed);
+        let err = outline(&path, &|| checks.fetch_add(1, Ordering::Relaxed) >= 8).unwrap_err();
+        assert_eq!(err, DocumentError::Cancelled);
+        assert_eq!(checks.load(Ordering::Relaxed), 9);
         std::fs::remove_file(path).unwrap();
     }
 }

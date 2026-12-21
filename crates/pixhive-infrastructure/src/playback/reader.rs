@@ -3,17 +3,27 @@ use std::{collections::VecDeque, path::Path, sync::Arc};
 use windows::{
     Win32::{
         Media::MediaFoundation::{
-            IMFSourceReader, MF_MT_AUDIO_NUM_CHANNELS, MF_MT_AUDIO_SAMPLES_PER_SECOND,
-            MF_MT_DEFAULT_STRIDE, MF_MT_FRAME_RATE, MF_MT_FRAME_SIZE, MF_MT_MAJOR_TYPE,
-            MF_MT_SUBTYPE, MF_PD_DURATION, MF_SOURCE_READER_ANY_STREAM,
-            MF_SOURCE_READER_FIRST_AUDIO_STREAM, MF_SOURCE_READER_FIRST_VIDEO_STREAM,
-            MF_SOURCE_READER_MEDIASOURCE, MF_SOURCE_READERF_ENDOFSTREAM, MFCreateMediaType,
-            MFCreateSourceReaderFromURL, MFMediaType_Video, MFVideoFormat_RGB32,
+            IMFMediaType, IMFSourceReader, MF_MT_AUDIO_NUM_CHANNELS,
+            MF_MT_AUDIO_SAMPLES_PER_SECOND, MF_MT_DEFAULT_STRIDE, MF_MT_FRAME_RATE,
+            MF_MT_FRAME_SIZE, MF_MT_MAJOR_TYPE, MF_MT_SUBTYPE, MF_PD_DURATION,
+            MF_SOURCE_READER_ANY_STREAM, MF_SOURCE_READER_FIRST_AUDIO_STREAM,
+            MF_SOURCE_READER_FIRST_VIDEO_STREAM, MF_SOURCE_READER_MEDIASOURCE,
+            MF_SOURCE_READERF_CURRENTMEDIATYPECHANGED, MF_SOURCE_READERF_ENDOFSTREAM,
+            MF_SOURCE_READERF_ERROR, MFCreateMediaType, MFCreateSourceReaderFromURL,
+            MFMediaType_Video, MFVideoFormat_RGB32,
         },
         System::{Com::StructuredStorage::PROPVARIANT, Variant::VT_I8},
     },
     core::{GUID, HSTRING},
 };
+
+#[derive(Clone, Copy, Debug, PartialEq)]
+struct VideoFormat {
+    width: u32,
+    height: u32,
+    stride: i32,
+    frame_duration: f64,
+}
 
 struct VideoStream {
     width: u32,
@@ -28,18 +38,40 @@ struct VideoStream {
 }
 
 impl VideoStream {
-    fn new(width: u32, height: u32, stride: i32, frame_duration: f64) -> Self {
+    fn new(format: VideoFormat) -> Self {
         Self {
-            width,
-            height,
-            stride,
+            width: format.width,
+            height: format.height,
+            stride: format.stride,
             pending: None,
-            frame_duration,
+            frame_duration: format.frame_duration,
             last_time: 0.,
             started: false,
             first_frame: None,
             eos: false,
         }
+    }
+
+    fn format(&self) -> VideoFormat {
+        VideoFormat {
+            width: self.width,
+            height: self.height,
+            stride: self.stride,
+            frame_duration: self.frame_duration,
+        }
+    }
+
+    fn update_format(&mut self, format: VideoFormat) {
+        if self.width != format.width
+            || self.height != format.height
+            || self.stride != format.stride
+        {
+            self.pending = None;
+        }
+        self.width = format.width;
+        self.height = format.height;
+        self.stride = format.stride;
+        self.frame_duration = format.frame_duration;
     }
 
     fn reset_for_seek(&mut self, seconds: f64) {
@@ -58,13 +90,17 @@ impl VideoStream {
     }
 
     fn pack_frame(&self, bytes: &[u8]) -> Option<Vec<u8>> {
-        let width = self.width as usize;
-        let height = self.height as usize;
+        Self::pack_frame_with(self.format(), bytes)
+    }
+
+    fn pack_frame_with(format: VideoFormat, bytes: &[u8]) -> Option<Vec<u8>> {
+        let width = format.width as usize;
+        let height = format.height as usize;
         let row_bytes = width.checked_mul(4)?;
-        let stride = if self.stride == 0 {
+        let stride = if format.stride == 0 {
             i32::try_from(row_bytes).ok()?
         } else {
-            self.stride
+            format.stride
         };
         let src_stride = stride.unsigned_abs() as usize;
         let needed = src_stride.checked_mul(height)?;
@@ -88,6 +124,7 @@ struct AudioStream {
     pending: VecDeque<u8>,
     sample_rate: u32,
     channels: u16,
+    clock_offset: f64,
     eos: bool,
 }
 
@@ -98,12 +135,26 @@ impl AudioStream {
             pending: VecDeque::new(),
             sample_rate,
             channels,
+            clock_offset: 0.,
             eos: false,
         }
     }
 
+    fn update_format(&mut self, sample_rate: u32, channels: u16) -> bool {
+        let sample_rate = sample_rate.max(1);
+        let channels = channels.max(1);
+        let changed = self.sample_rate != sample_rate || self.channels != channels;
+        if changed {
+            self.sample_rate = sample_rate;
+            self.channels = channels;
+            self.pending.clear();
+        }
+        changed
+    }
+
     fn reset_for_seek(&mut self) {
         self.pending.clear();
+        self.clock_offset = 0.;
         self.eos = false;
     }
 
@@ -130,10 +181,84 @@ struct PendingVideo {
     time: f64,
 }
 
+struct SampleData {
+    bytes: Vec<u8>,
+    time: f64,
+}
+
 enum SampleRead {
     Eos,
     Empty,
-    Data { bytes: Vec<u8>, time: f64 },
+    FormatChanged(Option<SampleData>),
+    Data(SampleData),
+}
+
+fn resolve_video_stride(width: u32, default_stride: Option<u32>) -> Result<i32, PlaybackError> {
+    match default_stride {
+        Some(value) => Ok(value as i32),
+        None => width
+            .checked_mul(4)
+            .and_then(|v| i32::try_from(v).ok())
+            .ok_or(PlaybackError::UnsupportedFile),
+    }
+}
+
+fn video_format_from_attributes(
+    packed_size: u64,
+    default_stride: Option<u32>,
+    frame_rate: Option<u64>,
+) -> Result<VideoFormat, PlaybackError> {
+    let width = (packed_size >> 32) as u32;
+    let height = packed_size as u32;
+    let stride = resolve_video_stride(width, default_stride)?;
+    let mut frame_duration = 1. / 30.;
+    if let Some(rate) = frame_rate {
+        let numerator = (rate >> 32) as u32;
+        let denominator = rate as u32;
+        if numerator > 0 && denominator > 0 {
+            frame_duration = f64::from(denominator) / f64::from(numerator);
+        }
+    }
+    if width == 0 || height == 0 {
+        return Err(PlaybackError::UnsupportedFile);
+    }
+    Ok(VideoFormat {
+        width,
+        height,
+        stride,
+        frame_duration,
+    })
+}
+
+fn read_video_format(media_type: &IMFMediaType) -> Result<VideoFormat, PlaybackError> {
+    // SAFETY: media_type is a valid IMFMediaType on this playback thread.
+    unsafe {
+        let packed = media_type
+            .GetUINT64(&MF_MT_FRAME_SIZE)
+            .map_err(|_| PlaybackError::UnsupportedFile)?;
+        let default_stride = media_type.GetUINT32(&MF_MT_DEFAULT_STRIDE).ok();
+        let frame_rate = media_type.GetUINT64(&MF_MT_FRAME_RATE).ok();
+        video_format_from_attributes(packed, default_stride, frame_rate)
+    }
+}
+
+fn read_audio_format(
+    media_type: &IMFMediaType,
+    fallback_rate: u32,
+    fallback_channels: u16,
+) -> (u32, u16) {
+    // SAFETY: media_type is a valid IMFMediaType on this playback thread.
+    unsafe {
+        let sample_rate = media_type
+            .GetUINT32(&MF_MT_AUDIO_SAMPLES_PER_SECOND)
+            .unwrap_or(fallback_rate)
+            .max(1);
+        let channels = media_type
+            .GetUINT32(&MF_MT_AUDIO_NUM_CHANNELS)
+            .unwrap_or(u32::from(fallback_channels))
+            .max(1) as u16;
+        (sample_rate, channels)
+    }
 }
 
 impl Opened {
@@ -198,27 +323,8 @@ impl Opened {
                     .reader
                     .GetCurrentMediaType(video_idx)
                     .map_err(|_| PlaybackError::UnsupportedFile)?;
-                let packed = current
-                    .GetUINT64(&MF_MT_FRAME_SIZE)
-                    .map_err(|_| PlaybackError::UnsupportedFile)?;
-                let width = (packed >> 32) as u32;
-                let height = packed as u32;
-                let stride = current
-                    .GetUINT32(&MF_MT_DEFAULT_STRIDE)
-                    .map(|value| value as i32)
-                    .unwrap_or((width * 4) as i32);
-                let mut frame_duration = 1. / 30.;
-                if let Ok(rate) = current.GetUINT64(&MF_MT_FRAME_RATE) {
-                    let numerator = (rate >> 32) as u32;
-                    let denominator = rate as u32;
-                    if numerator > 0 && denominator > 0 {
-                        frame_duration = f64::from(denominator) / f64::from(numerator);
-                    }
-                }
-                if width == 0 || height == 0 {
-                    return Err(PlaybackError::UnsupportedFile);
-                }
-                self.video = Some(VideoStream::new(width, height, stride, frame_duration));
+                let format = read_video_format(&current)?;
+                self.video = Some(VideoStream::new(format));
             } else {
                 let _ = self.reader.SetStreamSelection(video_idx, false);
             }
@@ -242,14 +348,7 @@ impl Opened {
                     .reader
                     .GetCurrentMediaType(audio_idx)
                     .map_err(|_| PlaybackError::UnsupportedFile)?;
-                let sample_rate = current
-                    .GetUINT32(&MF_MT_AUDIO_SAMPLES_PER_SECOND)
-                    .unwrap_or(rate)
-                    .max(1);
-                let channels = current
-                    .GetUINT32(&MF_MT_AUDIO_NUM_CHANNELS)
-                    .unwrap_or(u32::from(channels))
-                    .max(1) as u16;
+                let (sample_rate, channels) = read_audio_format(&current, rate, channels);
                 self.audio = Some(AudioStream::new(sample_rate, channels));
             } else {
                 let _ = self.reader.SetStreamSelection(audio_idx, false);
@@ -304,10 +403,12 @@ impl Opened {
     }
 
     pub(super) fn audio_clock_seconds(&self) -> Option<f64> {
-        self.audio
-            .as_ref()
-            .and_then(|a| a.out.as_ref())
-            .and_then(AudioOut::clock_seconds)
+        self.audio.as_ref().and_then(|a| {
+            a.out
+                .as_ref()
+                .and_then(AudioOut::clock_seconds)
+                .map(|seconds| seconds + a.clock_offset)
+        })
     }
 
     pub(super) fn seek(
@@ -365,11 +466,7 @@ impl Opened {
             self.fill_audio()?;
         }
         if self.video.is_some() {
-            self.pull_due_video(position, frame, frame_id)?;
-            if let Some(video) = &self.video {
-                *width = video.width;
-                *height = video.height;
-            }
+            self.pull_due_video(position, frame, frame_id, width, height)?;
         }
         let video_done = self.video.as_ref().is_none_or(|v| v.eos);
         let audio_done = self.audio.as_ref().is_none_or(AudioStream::drained);
@@ -379,17 +476,62 @@ impl Opened {
         Ok(())
     }
 
-    fn fill_audio(&mut self) -> Result<(), PlaybackError> {
-        let Some(target_bytes) = self
-            .audio
-            .as_ref()
-            .and_then(|a| a.out.as_ref())
-            .map(|out| out.bytes_per_second() / 2)
-        else {
+    fn refresh_video_format(&mut self) -> Result<(), PlaybackError> {
+        let video_idx = mf::stream(MF_SOURCE_READER_FIRST_VIDEO_STREAM);
+        // SAFETY: reader was created on this playback thread.
+        let current = unsafe {
+            self.reader
+                .GetCurrentMediaType(video_idx)
+                .map_err(|_| PlaybackError::UnsupportedFile)?
+        };
+        let format = read_video_format(&current)?;
+        if let Some(video) = &mut self.video {
+            video.update_format(format);
+        }
+        Ok(())
+    }
+
+    fn refresh_audio_format(&mut self) -> Result<(), PlaybackError> {
+        let audio_idx = mf::stream(MF_SOURCE_READER_FIRST_AUDIO_STREAM);
+        // SAFETY: reader was created on this playback thread.
+        let current = unsafe {
+            self.reader
+                .GetCurrentMediaType(audio_idx)
+                .map_err(|_| PlaybackError::UnsupportedFile)?
+        };
+        let Some(audio) = &mut self.audio else {
             return Ok(());
         };
+        let (sample_rate, channels) =
+            read_audio_format(&current, audio.sample_rate, audio.channels);
+        if audio.update_format(sample_rate, channels)
+            && let Some(old_out) = audio.out.take()
+        {
+            if let Some(clock) = old_out.clock_seconds() {
+                audio.clock_offset += clock;
+            }
+            old_out.stop();
+            drop(old_out);
+            let mut out = AudioOut::open(audio.sample_rate, audio.channels)?;
+            out.set_volume(self.volume);
+            out.start()?;
+            audio.out = Some(out);
+        }
+        Ok(())
+    }
+
+    fn fill_audio(&mut self) -> Result<(), PlaybackError> {
         let stream = mf::stream(MF_SOURCE_READER_FIRST_AUDIO_STREAM);
+        let mut format_changes = 0u32;
         loop {
+            let Some(target_bytes) = self
+                .audio
+                .as_ref()
+                .and_then(|a| a.out.as_ref())
+                .map(|out| out.bytes_per_second() / 2)
+            else {
+                return Ok(());
+            };
             let need_more = self
                 .audio
                 .as_ref()
@@ -404,7 +546,19 @@ impl Opened {
                     }
                 }
                 SampleRead::Empty => break,
-                SampleRead::Data { bytes, .. } => {
+                SampleRead::FormatChanged(data) => {
+                    self.refresh_audio_format()?;
+                    if let Some(SampleData { bytes, .. }) = data
+                        && let Some(audio) = &mut self.audio
+                    {
+                        audio.pending.extend(bytes);
+                    }
+                    format_changes += 1;
+                    if format_changes >= 8 {
+                        break;
+                    }
+                }
+                SampleRead::Data(SampleData { bytes, .. }) => {
                     if let Some(audio) = &mut self.audio {
                         audio.pending.extend(bytes);
                     }
@@ -427,8 +581,10 @@ impl Opened {
         position: f64,
         frame: &mut Option<Arc<Vec<u8>>>,
         frame_id: &mut u64,
+        width: &mut u32,
+        height: &mut u32,
     ) -> Result<(), PlaybackError> {
-        let mut latest: Option<Vec<u8>> = None;
+        let mut latest: Option<(Vec<u8>, VideoFormat)> = None;
         for _ in 0..32 {
             self.ensure_pending_video()?;
             let Some(video) = &mut self.video else {
@@ -443,17 +599,36 @@ impl Opened {
             let pending = video.pending.take().expect("pending video");
             video.last_time = pending.time;
             video.started = true;
-            latest = Some(pending.bytes);
+            latest = Some((pending.bytes, video.format()));
         }
-        if let Some(bytes) = latest
+        if let Some((bytes, format)) = latest
             && let Some(video) = &mut self.video
-            && let Some(pixels) = video.pack_frame(&bytes)
+            && let Some(pixels) = VideoStream::pack_frame_with(format, &bytes)
         {
             video.first_frame = Some(Arc::new(pixels));
             *frame = video.first_frame.clone();
             *frame_id = frame_id.saturating_add(1);
+            *width = format.width;
+            *height = format.height;
         }
         Ok(())
+    }
+
+    fn store_video_frame(&mut self, bytes: &[u8], time: f64) {
+        if let Some(video) = &mut self.video {
+            video.last_time = video.normalized_time(time);
+            video.started = true;
+            if let Some(pixels) = video.pack_frame(bytes) {
+                video.first_frame = Some(Arc::new(pixels));
+            }
+        }
+    }
+
+    fn store_pending_video(&mut self, bytes: Vec<u8>, time: f64) {
+        if let Some(video) = &mut self.video {
+            let time = video.normalized_time(time);
+            video.pending = Some(PendingVideo { bytes, time });
+        }
     }
 
     fn pull_video_frame(&mut self) -> Result<(), PlaybackError> {
@@ -470,14 +645,15 @@ impl Opened {
                     return Ok(());
                 }
                 SampleRead::Empty => continue,
-                SampleRead::Data { bytes, time } => {
-                    if let Some(video) = &mut self.video {
-                        video.last_time = video.normalized_time(time);
-                        video.started = true;
-                        if let Some(pixels) = video.pack_frame(&bytes) {
-                            video.first_frame = Some(Arc::new(pixels));
-                        }
+                SampleRead::FormatChanged(data) => {
+                    self.refresh_video_format()?;
+                    if let Some(SampleData { bytes, time }) = data {
+                        self.store_video_frame(&bytes, time);
+                        return Ok(());
                     }
+                }
+                SampleRead::Data(SampleData { bytes, time }) => {
+                    self.store_video_frame(&bytes, time);
                     return Ok(());
                 }
             }
@@ -493,17 +669,26 @@ impl Opened {
         if !needs_read {
             return Ok(());
         }
-        match self.read_sample(mf::stream(MF_SOURCE_READER_FIRST_VIDEO_STREAM))? {
-            SampleRead::Eos => {
-                if let Some(video) = &mut self.video {
-                    video.eos = true;
+        let stream = mf::stream(MF_SOURCE_READER_FIRST_VIDEO_STREAM);
+        for _ in 0..8 {
+            match self.read_sample(stream)? {
+                SampleRead::Eos => {
+                    if let Some(video) = &mut self.video {
+                        video.eos = true;
+                    }
+                    break;
                 }
-            }
-            SampleRead::Empty => {}
-            SampleRead::Data { bytes, time } => {
-                if let Some(video) = &mut self.video {
-                    let time = video.normalized_time(time);
-                    video.pending = Some(PendingVideo { bytes, time });
+                SampleRead::Empty => break,
+                SampleRead::FormatChanged(data) => {
+                    self.refresh_video_format()?;
+                    if let Some(SampleData { bytes, time }) = data {
+                        self.store_pending_video(bytes, time);
+                        break;
+                    }
+                }
+                SampleRead::Data(SampleData { bytes, time }) => {
+                    self.store_pending_video(bytes, time);
+                    break;
                 }
             }
         }
@@ -527,25 +712,110 @@ impl Opened {
                 )
                 .map_err(|_| PlaybackError::OpenFailed)?;
         }
-        if flags & windows::Win32::Media::MediaFoundation::MF_SOURCE_READERF_ERROR.0 as u32 != 0 {
+        if flags & MF_SOURCE_READERF_ERROR.0 as u32 != 0 {
             return Err(PlaybackError::OpenFailed);
         }
-        if flags
-            & windows::Win32::Media::MediaFoundation::MF_SOURCE_READERF_CURRENTMEDIATYPECHANGED.0
-                as u32
-            != 0
-        {
-            return Err(PlaybackError::OpenFailed);
-        }
-        if let Some(sample) = sample {
-            return Ok(SampleRead::Data {
+        let data = match sample {
+            Some(sample) => Some(SampleData {
                 bytes: mf::sample_bytes(&sample)?,
                 time: timestamp as f64 / 10_000_000.,
-            });
+            }),
+            None => None,
+        };
+        if flags & MF_SOURCE_READERF_CURRENTMEDIATYPECHANGED.0 as u32 != 0 {
+            return Ok(SampleRead::FormatChanged(data));
+        }
+        if let Some(data) = data {
+            return Ok(SampleRead::Data(data));
         }
         if flags & MF_SOURCE_READERF_ENDOFSTREAM.0 as u32 != 0 {
             return Ok(SampleRead::Eos);
         }
         Ok(SampleRead::Empty)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn resolve_video_stride_rejects_overflow_boundaries() {
+        assert_eq!(resolve_video_stride(640, None), Ok(2560));
+        assert_eq!(resolve_video_stride(0x1FFF_FFFF, None), Ok(0x7FFF_FFFC));
+        assert_eq!(
+            resolve_video_stride(0x2000_0000, None),
+            Err(PlaybackError::UnsupportedFile)
+        );
+        assert_eq!(
+            resolve_video_stride(0x4000_0000, None),
+            Err(PlaybackError::UnsupportedFile)
+        );
+        assert_eq!(
+            resolve_video_stride(u32::MAX, None),
+            Err(PlaybackError::UnsupportedFile)
+        );
+        assert_eq!(
+            resolve_video_stride(640, Some((-2560i32) as u32)),
+            Ok(-2560)
+        );
+    }
+
+    #[test]
+    fn video_format_update_replaces_metadata_and_clears_stale_pending() {
+        let initial =
+            video_format_from_attributes((640u64 << 32) | 360, Some(2560), Some((30u64 << 32) | 1))
+                .unwrap();
+        let mut video = VideoStream::new(initial);
+        video.pending = Some(PendingVideo {
+            bytes: vec![1, 2, 3, 4],
+            time: 0.1,
+        });
+
+        let rate_only =
+            video_format_from_attributes((640u64 << 32) | 360, Some(2560), Some((60u64 << 32) | 1))
+                .unwrap();
+        video.update_format(rate_only);
+        assert!((video.frame_duration - (1. / 60.)).abs() < 1e-9);
+        assert!(video.pending.is_some());
+
+        let resized = video_format_from_attributes((1280u64 << 32) | 720, None, None).unwrap();
+        video.update_format(resized);
+        assert_eq!(video.width, 1280);
+        assert_eq!(video.height, 720);
+        assert_eq!(video.stride, 5120);
+        assert!((video.frame_duration - (1. / 30.)).abs() < 1e-9);
+        assert!(video.pending.is_none());
+
+        assert_eq!(
+            video_format_from_attributes((0x4000_0000u64 << 32) | 1, None, None),
+            Err(PlaybackError::UnsupportedFile)
+        );
+        assert_eq!(
+            video_format_from_attributes(720, None, None),
+            Err(PlaybackError::UnsupportedFile)
+        );
+        assert_eq!(
+            video_format_from_attributes(1280u64 << 32, None, None),
+            Err(PlaybackError::UnsupportedFile)
+        );
+    }
+
+    #[test]
+    fn audio_format_update_detects_change_and_clears_pending() {
+        let mut audio = AudioStream::new(44100, 2);
+        audio.pending.extend([1, 2, 3, 4]);
+
+        assert!(!audio.update_format(44100, 2));
+        assert_eq!(audio.pending.len(), 4);
+
+        assert!(audio.update_format(48000, 6));
+        assert_eq!(audio.sample_rate, 48000);
+        assert_eq!(audio.channels, 6);
+        assert!(audio.pending.is_empty());
+
+        assert!(audio.update_format(48000, 2));
+        assert_eq!(audio.sample_rate, 48000);
+        assert_eq!(audio.channels, 2);
     }
 }

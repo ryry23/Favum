@@ -6,13 +6,15 @@ use crate::imaging;
 use pixhive_application::loading::DecodedImage;
 use pixhive_domain::image::ImageMetadata;
 use std::{
-    cell::RefCell,
     collections::HashMap,
     fmt,
     fs::File,
     io::Read,
     path::{Path, PathBuf},
-    sync::Mutex,
+    sync::{
+        LazyLock, Mutex,
+        atomic::{AtomicU64, Ordering},
+    },
     time::SystemTime,
 };
 
@@ -23,6 +25,7 @@ pub(super) enum DocumentError {
     NoImages,
     Protected,
     SizeLimitExceeded,
+    Cancelled,
     Imaging(imaging::ImagingError),
     Io(String),
     Pdf(String),
@@ -36,6 +39,7 @@ impl fmt::Display for DocumentError {
             Self::NoImages => f.write_str("このファイルには画像がありません"),
             Self::Protected => f.write_str("このファイルは保護されています"),
             Self::SizeLimitExceeded => f.write_str("展開サイズの上限を超えています"),
+            Self::Cancelled => f.write_str("読み込みを中断しました"),
             Self::Imaging(err) => fmt::Display::fmt(err, f),
             Self::Io(detail) => f.write_str(detail),
             Self::Pdf(detail) => f.write_str(detail),
@@ -59,9 +63,8 @@ const HEADER_PROBE_BYTES: u64 = 64 * 1024;
 
 type CachedZip = (PathBuf, (SystemTime, u64), zip::ZipArchive<File>);
 
-thread_local! {
-    static ZIP_CACHE: RefCell<Option<CachedZip>> = const { RefCell::new(None) };
-}
+static ZIP_CACHE: LazyLock<Mutex<Option<CachedZip>>> = LazyLock::new(|| Mutex::new(None));
+static ZIP_CACHE_GEN: AtomicU64 = AtomicU64::new(0);
 
 pub fn clear_caches() {
     clear_zip_cache();
@@ -69,9 +72,8 @@ pub fn clear_caches() {
 }
 
 pub fn clear_zip_cache() {
-    ZIP_CACHE.with(|cell| {
-        *cell.borrow_mut() = None;
-    });
+    ZIP_CACHE_GEN.fetch_add(1, Ordering::AcqRel);
+    *ZIP_CACHE.lock().unwrap() = None;
 }
 
 pub(super) fn with_zip<T>(
@@ -80,21 +82,29 @@ pub(super) fn with_zip<T>(
     open: impl FnOnce(&Path) -> Result<zip::ZipArchive<File>, DocumentError>,
     use_archive: impl FnOnce(&mut zip::ZipArchive<File>) -> Result<T, DocumentError>,
 ) -> Result<T, DocumentError> {
-    ZIP_CACHE.with(|cell| {
-        let mut slot = cell.borrow_mut();
-        let reusable = slot.as_ref().is_some_and(|(cached_path, cached_stamp, _)| {
+    let generation = ZIP_CACHE_GEN.load(Ordering::Acquire);
+    let cached = {
+        let mut slot = ZIP_CACHE.lock().unwrap();
+        if slot.as_ref().is_some_and(|(cached_path, cached_stamp, _)| {
             cached_path == path && *cached_stamp == stamp
-        });
-        if !reusable {
-            *slot = Some((path.to_path_buf(), stamp, open(path)?));
+        }) {
+            slot.take()
+        } else {
+            None
         }
-        let (_, _, archive) = slot.as_mut().expect("zip cache populated");
-        let result = use_archive(archive);
-        if result.is_err() {
-            *slot = None;
+    };
+    let mut archive = match cached {
+        Some((_, _, archive)) => archive,
+        None => open(path)?,
+    };
+    let result = use_archive(&mut archive);
+    if result.is_ok() && ZIP_CACHE_GEN.load(Ordering::Acquire) == generation {
+        let mut slot = ZIP_CACHE.lock().unwrap();
+        if ZIP_CACHE_GEN.load(Ordering::Acquire) == generation && slot.is_none() {
+            *slot = Some((path.to_path_buf(), stamp, archive));
         }
-        result
-    })
+    }
+    result
 }
 
 pub(super) fn header_from_reader(
@@ -153,11 +163,17 @@ pub(super) fn is_document(path: &Path) -> bool {
         })
 }
 
-pub(super) fn outline(path: &Path) -> Result<Vec<ImageMetadata>, DocumentError> {
+pub(super) fn outline(
+    path: &Path,
+    cancelled: &dyn Fn() -> bool,
+) -> Result<Vec<ImageMetadata>, DocumentError> {
+    if cancelled() {
+        return Err(DocumentError::Cancelled);
+    }
     match extension(path).as_deref() {
-        Some("epub") => epub::outline(path),
-        Some("pdf") => pdf::outline(path).map_err(DocumentError::Pdf),
-        Some("zip" | "cbz") => archive::outline(path),
+        Some("epub") => epub::outline(path, cancelled),
+        Some("pdf") => pdf::outline(path, cancelled),
+        Some("zip" | "cbz") => archive::outline(path, cancelled),
         _ => Err(DocumentError::OpenFailed),
     }
 }
@@ -285,7 +301,7 @@ mod tests {
             .write_to(&mut Cursor::new(&mut second), image::ImageFormat::Png)
             .unwrap();
         let path = epub(&[("b.png", second), ("a.png", first)]);
-        let sizes = outline(&path).unwrap();
+        let sizes = outline(&path, &|| false).unwrap();
         assert_eq!(sizes.len(), 2);
         assert!(sizes[0].is_portrait());
         assert!(!sizes[1].is_portrait());
@@ -297,7 +313,7 @@ mod tests {
     #[test]
     fn document_error_messages_cover_unsupported_empty_and_protected_files() {
         assert_eq!(
-            outline(Path::new("unsupported.txt"))
+            outline(Path::new("unsupported.txt"), &|| false)
                 .err()
                 .map(|e| e.to_string())
                 .as_deref(),
@@ -306,7 +322,10 @@ mod tests {
 
         let empty_epub = epub_named("empty", &[]);
         assert_eq!(
-            outline(&empty_epub).err().map(|e| e.to_string()).as_deref(),
+            outline(&empty_epub, &|| false)
+                .err()
+                .map(|e| e.to_string())
+                .as_deref(),
             Some("このファイルには画像がありません")
         );
         std::fs::remove_file(empty_epub).unwrap();
@@ -325,7 +344,10 @@ mod tests {
             zip.finish().unwrap();
         }
         assert_eq!(
-            outline(&protected).err().map(|e| e.to_string()).as_deref(),
+            outline(&protected, &|| false)
+                .err()
+                .map(|e| e.to_string())
+                .as_deref(),
             Some("このファイルは保護されています")
         );
         std::fs::remove_file(protected).unwrap();
@@ -369,7 +391,7 @@ mod tests {
                 ("2.png", tall),
             ],
         );
-        let sizes = outline(&path).unwrap();
+        let sizes = outline(&path, &|| false).unwrap();
         assert_eq!(sizes.len(), 2);
         assert!(sizes[0].is_portrait());
         assert!(!sizes[1].is_portrait());
@@ -382,7 +404,10 @@ mod tests {
     fn zip_error_messages_cover_empty_and_corrupt_files() {
         let empty = plain_zip("empty", "zip", &[("note.txt", b"x".to_vec())]);
         assert_eq!(
-            outline(&empty).err().map(|e| e.to_string()).as_deref(),
+            outline(&empty, &|| false)
+                .err()
+                .map(|e| e.to_string())
+                .as_deref(),
             Some("このファイルには画像がありません")
         );
         std::fs::remove_file(empty).unwrap();
@@ -391,9 +416,156 @@ mod tests {
             std::env::temp_dir().join(format!("pixhive-zip-corrupt-{}.zip", std::process::id()));
         std::fs::write(&corrupt, b"not a zip").unwrap();
         assert_eq!(
-            outline(&corrupt).err().map(|e| e.to_string()).as_deref(),
+            outline(&corrupt, &|| false)
+                .err()
+                .map(|e| e.to_string())
+                .as_deref(),
             Some("このファイルは保護されています")
         );
         std::fs::remove_file(corrupt).unwrap();
+    }
+
+    fn png(width: u32, height: u32) -> Vec<u8> {
+        let mut bytes = Vec::new();
+        image::RgbaImage::new(width, height)
+            .write_to(&mut Cursor::new(&mut bytes), image::ImageFormat::Png)
+            .unwrap();
+        bytes
+    }
+
+    fn assert_zip_released(path: &Path) {
+        assert!(
+            ZIP_CACHE
+                .lock()
+                .unwrap()
+                .as_ref()
+                .is_none_or(|(cached_path, _, _)| cached_path != path)
+        );
+        #[cfg(windows)]
+        {
+            use std::os::windows::fs::OpenOptionsExt;
+            let exclusive = std::fs::OpenOptions::new()
+                .read(true)
+                .share_mode(0)
+                .open(path);
+            assert!(exclusive.is_ok(), "zip handle still open: {exclusive:?}");
+        }
+    }
+
+    #[test]
+    fn clear_caches_releases_zip_opened_on_another_thread() {
+        use std::sync::mpsc;
+
+        let path = plain_zip("cross-thread", "cbz", &[("1.png", png(4, 4))]);
+        let worker_path = path.clone();
+        let file_stamp = stamp(&path).unwrap();
+        let (ready_tx, ready_rx) = mpsc::channel();
+        let (done_tx, done_rx) = mpsc::channel();
+        let handle = std::thread::spawn(move || {
+            with_zip(
+                &worker_path,
+                file_stamp,
+                |p| {
+                    let file = File::open(p).map_err(|e| DocumentError::Io(e.to_string()))?;
+                    zip::ZipArchive::new(file).map_err(|_| DocumentError::Protected)
+                },
+                |_| Ok(()),
+            )
+            .unwrap();
+            ready_tx.send(()).unwrap();
+            done_rx.recv().unwrap();
+        });
+        ready_rx.recv().unwrap();
+        clear_caches();
+        assert_zip_released(&path);
+        done_tx.send(()).unwrap();
+        handle.join().unwrap();
+        std::fs::remove_file(path).unwrap();
+    }
+
+    #[test]
+    fn clear_zip_cache_during_use_prevents_repopulation() {
+        use std::sync::mpsc;
+
+        let path = plain_zip("clear-in-use", "cbz", &[("1.png", png(4, 4))]);
+        let worker_path = path.clone();
+        let file_stamp = stamp(&path).unwrap();
+        let (entered_tx, entered_rx) = mpsc::channel();
+        let (resume_tx, resume_rx) = mpsc::channel();
+        let handle = std::thread::spawn(move || {
+            with_zip(
+                &worker_path,
+                file_stamp,
+                |p| {
+                    let file = File::open(p).map_err(|e| DocumentError::Io(e.to_string()))?;
+                    zip::ZipArchive::new(file).map_err(|_| DocumentError::Protected)
+                },
+                |_| {
+                    entered_tx.send(()).unwrap();
+                    resume_rx.recv().unwrap();
+                    Ok(())
+                },
+            )
+            .unwrap();
+        });
+        entered_rx.recv().unwrap();
+        clear_zip_cache();
+        resume_tx.send(()).unwrap();
+        handle.join().unwrap();
+        assert_zip_released(&path);
+        std::fs::remove_file(path).unwrap();
+    }
+
+    #[test]
+    fn archive_outline_stops_when_cancelled() {
+        use std::sync::atomic::AtomicUsize;
+
+        let img = png(4, 4);
+        let path = plain_zip(
+            "cancel",
+            "cbz",
+            &[
+                ("1.png", img.clone()),
+                ("2.png", img.clone()),
+                ("3.png", img.clone()),
+                ("4.png", img),
+            ],
+        );
+        let checks = AtomicUsize::new(0);
+        let err = outline(&path, &|| checks.fetch_add(1, Ordering::Relaxed) >= 2).unwrap_err();
+        assert_eq!(err, DocumentError::Cancelled);
+        assert_eq!(checks.load(Ordering::Relaxed), 3);
+
+        checks.store(0, Ordering::Relaxed);
+        let err = outline(&path, &|| checks.fetch_add(1, Ordering::Relaxed) >= 7).unwrap_err();
+        assert_eq!(err, DocumentError::Cancelled);
+        assert_eq!(checks.load(Ordering::Relaxed), 8);
+        std::fs::remove_file(path).unwrap();
+    }
+
+    #[test]
+    fn epub_outline_stops_when_cancelled() {
+        use std::sync::atomic::AtomicUsize;
+
+        let img = png(4, 4);
+        let path = epub_named(
+            "cancel",
+            &[
+                ("1.png", img.clone()),
+                ("2.png", img.clone()),
+                ("3.png", img.clone()),
+                ("4.png", img),
+            ],
+        );
+        let checks = AtomicUsize::new(0);
+        let err = outline(&path, &|| checks.fetch_add(1, Ordering::Relaxed) >= 4).unwrap_err();
+        assert_eq!(err, DocumentError::Cancelled);
+        assert_eq!(checks.load(Ordering::Relaxed), 5);
+
+        checks.store(0, Ordering::Relaxed);
+        let err = outline(&path, &|| checks.fetch_add(1, Ordering::Relaxed) >= 12).unwrap_err();
+        assert_eq!(err, DocumentError::Cancelled);
+        assert_eq!(checks.load(Ordering::Relaxed), 13);
+        std::fs::remove_file(path).unwrap();
     }
 }

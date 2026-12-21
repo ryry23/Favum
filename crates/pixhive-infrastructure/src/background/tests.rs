@@ -323,3 +323,46 @@ fn tab_preview_checks_its_own_scope_and_does_not_use_display_queue() {
     }
     assert!(worker.images.queue.0.lock().unwrap().in_flight.is_empty());
 }
+
+#[test]
+fn drop_joins_decoder_threads_even_when_display_channel_is_full() {
+    let (started_tx, started_rx) = mpsc::channel();
+    let (done_tx, done_rx) = mpsc::channel();
+    let gate = Arc::new((Mutex::new(false), Condvar::new()));
+    let open = gate.clone();
+    let marker = Arc::new(());
+    let weak = Arc::downgrade(&marker);
+    let mut worker = WorkerBackend::with_loader(
+        Arc::new(move || {
+            let _ = done_tx.send(());
+        }),
+        PixelOrder::Rgba,
+        1,
+        move |r| {
+            let _keep = &marker;
+            started_tx.send(r.path.clone()).unwrap();
+            if r.path == std::path::Path::new("blocked") {
+                let (lock, ready) = &*open;
+                let mut released = lock.lock().unwrap();
+                while !*released {
+                    released = ready.wait_timeout(released, WAIT).unwrap().0;
+                }
+            }
+            Ok(DecodedImage::rgba([1, 1], vec![255; 4]))
+        },
+    );
+    worker.replace_images(vec![request("a"), request("b"), request("blocked")], vec![]);
+    assert_eq!(receive(&started_rx), PathBuf::from("a"));
+    receive(&done_rx);
+    assert_eq!(receive(&started_rx), PathBuf::from("b"));
+    receive(&done_rx);
+    // Display channel is now full (2 unpolled results); "blocked" will wait in sync_channel::send.
+    assert_eq!(receive(&started_rx), PathBuf::from("blocked"));
+    *gate.0.lock().unwrap() = true;
+    gate.1.notify_all();
+    drop(worker);
+    assert!(
+        weak.upgrade().is_none(),
+        "decoder thread still alive after drop"
+    );
+}

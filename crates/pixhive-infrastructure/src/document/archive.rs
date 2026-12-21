@@ -4,11 +4,17 @@ use pixhive_application::loading::DecodedImage;
 use pixhive_domain::image::ImageMetadata;
 use std::{fs::File, io::Read, path::Path};
 
-pub(super) fn outline(path: &Path) -> Result<Vec<ImageMetadata>, DocumentError> {
-    let (stamp, frames) = cached_frames(path, read_zip_images)?;
+pub(super) fn outline(
+    path: &Path,
+    cancelled: &dyn Fn() -> bool,
+) -> Result<Vec<ImageMetadata>, DocumentError> {
+    let (stamp, frames) = cached_frames(path, |path| read_zip_images(path, cancelled))?;
     with_zip(path, stamp, open_plain_zip, |archive| {
         let mut sizes = Vec::with_capacity(frames.len());
         for name in &frames {
+            if cancelled() {
+                return Err(DocumentError::Cancelled);
+            }
             let mut file = archive
                 .by_name(name)
                 .map_err(|_| DocumentError::Protected)?;
@@ -27,7 +33,7 @@ pub(super) fn decode_frame(
     frame_w: u32,
     frame_h: u32,
 ) -> Result<DecodedImage, DocumentError> {
-    let (stamp, frames) = cached_frames(path, read_zip_images)?;
+    let (stamp, frames) = cached_frames(path, |path| read_zip_images(path, &|| false))?;
     let name = frames.get(frame as usize).ok_or(DocumentError::NoImages)?;
     let bytes = with_zip(path, stamp, open_plain_zip, |archive| {
         read_plain_zip(archive, name)
@@ -40,10 +46,16 @@ fn open_plain_zip(path: &Path) -> Result<zip::ZipArchive<File>, DocumentError> {
     zip::ZipArchive::new(file).map_err(|_| DocumentError::Protected)
 }
 
-fn read_zip_images(path: &Path) -> Result<Vec<String>, DocumentError> {
+fn read_zip_images(
+    path: &Path,
+    cancelled: &dyn Fn() -> bool,
+) -> Result<Vec<String>, DocumentError> {
     let mut archive = open_plain_zip(path)?;
     let mut frames = Vec::new();
     for i in 0..archive.len() {
+        if cancelled() {
+            return Err(DocumentError::Cancelled);
+        }
         let entry = archive
             .by_index_raw(i)
             .map_err(|_| DocumentError::Protected)?;
@@ -58,6 +70,9 @@ fn read_zip_images(path: &Path) -> Result<Vec<String>, DocumentError> {
             return Err(DocumentError::Protected);
         }
         frames.push(name);
+    }
+    if cancelled() {
+        return Err(DocumentError::Cancelled);
     }
     frames.sort_by_cached_key(|name| {
         (

@@ -32,8 +32,8 @@ type Wake = Arc<dyn Fn() + Send + Sync>;
 struct ImagePool {
     queue: Arc<(Mutex<Queue>, Condvar)>,
     timings: ImageTimings,
-    display_rx: mpsc::Receiver<BackgroundEvent>,
-    prefetch_rx: mpsc::Receiver<BackgroundEvent>,
+    display_rx: Option<mpsc::Receiver<BackgroundEvent>>,
+    prefetch_rx: Option<mpsc::Receiver<BackgroundEvent>>,
 }
 
 impl ImagePool {
@@ -70,16 +70,19 @@ impl ImagePool {
         }
     }
 
-    fn close(&self) {
+    fn close(&mut self) {
         let (lock, wake) = &*self.queue;
         lock.lock().unwrap().closed = true;
         wake.notify_all();
+        // Drop receivers so workers blocked in sync_channel::send exit instead of deadlocking on join.
+        self.display_rx.take();
+        self.prefetch_rx.take();
     }
 }
 
 pub struct WorkerBackend {
     preview: async_channel::Sender<Option<TabPreviewRequest>>,
-    cover_tx: mpsc::Sender<CoverJob>,
+    cover_tx: Option<mpsc::Sender<CoverJob>>,
     scope: Arc<Mutex<PathBuf>>,
     images: ImagePool,
     cover_timings: CoverTimings,
@@ -131,6 +134,7 @@ impl WorkerBackend {
         let (display_tx, display_rx) = mpsc::sync_channel(2);
         let (prefetch_tx, prefetch_rx) = mpsc::sync_channel(2);
         let load = Arc::new(load);
+        let mut handles = Vec::new();
         for _ in 0..workers.max(1) {
             let queue = queue.clone();
             let image_timings = image_timings.clone();
@@ -139,7 +143,7 @@ impl WorkerBackend {
             let load = load.clone();
             let display_tx = display_tx.clone();
             let prefetch_tx = prefetch_tx.clone();
-            thread::spawn(move || {
+            handles.push(thread::spawn(move || {
                 loop {
                     let (request, ahead, enqueued_at) = {
                         let (lock, ready) = &*queue;
@@ -208,24 +212,28 @@ impl WorkerBackend {
                     }
                     wake();
                 }
-            });
+            }));
         }
+        let (preview, preview_handle) = preview_worker(tx.clone(), wake.clone(), order);
+        handles.push(preview_handle);
+        let (cover_tx, cover_handles) = cover_pool(tx.clone(), wake.clone(), cover_timings.clone());
+        handles.extend(cover_handles);
         Self {
-            preview: preview_worker(tx.clone(), wake.clone(), order),
-            cover_tx: cover_pool(tx.clone(), wake.clone(), cover_timings.clone()),
+            preview,
+            cover_tx: Some(cover_tx),
             scope: Default::default(),
             images: ImagePool {
                 queue,
                 timings: image_timings,
-                display_rx,
-                prefetch_rx,
+                display_rx: Some(display_rx),
+                prefetch_rx: Some(prefetch_rx),
             },
             cover_timings,
             generation,
             stopped,
             tx,
             rx,
-            handles: Mutex::new(Vec::new()),
+            handles: Mutex::new(handles),
             player: super::playback::MediaPlayer::new(wake.clone()),
             wake,
         }
@@ -261,6 +269,7 @@ impl BackgroundPort for WorkerBackend {
     }
     fn set_scope(&mut self, root: PathBuf) {
         *self.scope.lock().unwrap() = root;
+        super::document::clear_caches();
     }
     fn open_in_explorer(&mut self, scope: PathBuf, path: PathBuf) {
         self.spawn(move || {
@@ -306,12 +315,14 @@ impl BackgroundPort for WorkerBackend {
     }
     fn scan_cover(&mut self, epoch: Epoch, scope: PathBuf, path: PathBuf) {
         let enqueued_at = super::perf::enabled().then(Instant::now);
-        let _ = self.cover_tx.send(CoverJob {
-            epoch,
-            root: scope,
-            path,
-            enqueued_at,
-        });
+        if let Some(cover_tx) = &self.cover_tx {
+            let _ = cover_tx.send(CoverJob {
+                epoch,
+                root: scope,
+                path,
+                enqueued_at,
+            });
+        }
     }
     fn scan_tree(&mut self, epoch: Epoch, scope: PathBuf, path: PathBuf) {
         self.spawn(move || {
@@ -340,12 +351,14 @@ impl BackgroundPort for WorkerBackend {
         let tx = self.tx.clone();
         let wake = self.wake.clone();
         let handle = thread::spawn(move || {
-            if stopped.load(Ordering::Relaxed) || token.load(Ordering::Relaxed) != generation.get()
-            {
+            let cancelled = || {
+                stopped.load(Ordering::Relaxed) || token.load(Ordering::Relaxed) != generation.get()
+            };
+            if cancelled() {
                 return;
             }
             let result = if super::filesystem::valid(&scope, &path) {
-                super::document::outline(&path)
+                super::document::outline(&path, &cancelled)
                     .map_err(|e| e.to_string())
                     .map_err(|e| pixhive_application::error::ViewerError::FileUnavailable(Some(e)))
             } else {
@@ -353,8 +366,7 @@ impl BackgroundPort for WorkerBackend {
                     None,
                 ))
             };
-            if stopped.load(Ordering::Relaxed) || token.load(Ordering::Relaxed) != generation.get()
-            {
+            if cancelled() {
                 return;
             }
             let _ = tx.send(BackgroundEvent::Frames {
@@ -429,8 +441,8 @@ impl BackgroundPort for WorkerBackend {
         let events: Vec<_> = self
             .rx
             .try_iter()
-            .chain(self.images.display_rx.try_iter())
-            .chain(self.images.prefetch_rx.try_iter())
+            .chain(self.images.display_rx.iter().flat_map(|rx| rx.try_iter()))
+            .chain(self.images.prefetch_rx.iter().flat_map(|rx| rx.try_iter()))
             .collect();
         self.images.clear_in_flight(&events);
         if let Some(poll_start) = poll_start {
@@ -448,13 +460,14 @@ impl BackgroundPort for WorkerBackend {
 impl Drop for WorkerBackend {
     fn drop(&mut self) {
         self.preview.close();
+        self.cover_tx.take();
         self.stopped.store(true, Ordering::Relaxed);
         self.player.stop();
         self.images.close();
-        super::document::clear_caches();
         let handles = std::mem::take(&mut *self.handles.lock().unwrap());
         for handle in handles {
             let _ = handle.join();
         }
+        super::document::clear_caches();
     }
 }

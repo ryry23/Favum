@@ -78,6 +78,7 @@ enum Command {
 pub struct MediaPlayer {
     tx: mpsc::Sender<Command>,
     snapshot: Arc<Mutex<MediaSnapshot>>,
+    thread: Option<thread::JoinHandle<()>>,
 }
 
 impl MediaPlayer {
@@ -85,8 +86,12 @@ impl MediaPlayer {
         let (tx, rx) = mpsc::channel();
         let snapshot = Arc::new(Mutex::new(MediaSnapshot::default()));
         let shared = snapshot.clone();
-        thread::spawn(move || run(rx, shared, wake));
-        Self { tx, snapshot }
+        let thread = thread::spawn(move || run(rx, shared, wake));
+        Self {
+            tx,
+            snapshot,
+            thread: Some(thread),
+        }
     }
     pub fn open(&self, generation: u64, root: PathBuf, path: PathBuf) {
         let _ = self.tx.send(Command::Open {
@@ -118,6 +123,9 @@ impl MediaPlayer {
 impl Drop for MediaPlayer {
     fn drop(&mut self) {
         let _ = self.tx.send(Command::Shutdown);
+        if let Some(thread) = self.thread.take() {
+            let _ = thread.join();
+        }
     }
 }
 

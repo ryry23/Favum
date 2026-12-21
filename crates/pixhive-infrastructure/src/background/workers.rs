@@ -94,9 +94,12 @@ pub(super) fn preview_worker(
     tx: mpsc::Sender<BackgroundEvent>,
     wake: Wake,
     order: PixelOrder,
-) -> async_channel::Sender<Option<TabPreviewRequest>> {
+) -> (
+    async_channel::Sender<Option<TabPreviewRequest>>,
+    thread::JoinHandle<()>,
+) {
     let (sender, receiver) = async_channel::bounded::<Option<TabPreviewRequest>>(1);
-    thread::spawn(move || {
+    let handle = thread::spawn(move || {
         while let Ok(job) = receiver.recv_blocking() {
             let Some(request) = job else { continue };
             let target = request.target;
@@ -130,7 +133,7 @@ pub(super) fn preview_worker(
             }
         }
     });
-    sender
+    (sender, handle)
 }
 
 pub(super) struct CoverJob {
@@ -144,15 +147,16 @@ pub(super) fn cover_pool(
     tx: mpsc::Sender<BackgroundEvent>,
     wake: Wake,
     timings: CoverTimings,
-) -> mpsc::Sender<CoverJob> {
+) -> (mpsc::Sender<CoverJob>, Vec<thread::JoinHandle<()>>) {
     let (job_tx, job_rx) = mpsc::channel::<CoverJob>();
     let rx = Arc::new(Mutex::new(job_rx));
+    let mut handles = Vec::with_capacity(COVER_WORKERS);
     for _ in 0..COVER_WORKERS {
         let rx = rx.clone();
         let tx = tx.clone();
         let wake = wake.clone();
         let timings = timings.clone();
-        thread::spawn(move || {
+        handles.push(thread::spawn(move || {
             loop {
                 let Ok(job) = rx.lock().unwrap().recv() else {
                     return;
@@ -189,9 +193,9 @@ pub(super) fn cover_pool(
                 }
                 wake();
             }
-        });
+        }));
     }
-    job_tx
+    (job_tx, handles)
 }
 
 /// Folder scan already rejected links and checked the root, so each image skips canonicalize.
