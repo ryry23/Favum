@@ -57,6 +57,15 @@ pub(super) fn popup(
                 cx.stop_propagation();
                 cx.notify();
             }),
+        )
+        .on_mouse_down(
+            MouseButton::Right,
+            cx.listener(|v, _, _, cx| {
+                v.menu = None;
+                v.submenu_open = false;
+                cx.stop_propagation();
+                cx.notify();
+            }),
         );
     if let Some(target) = popup.target.clone() {
         return overlay.child(target_menu(service, x, y, target, cx));
