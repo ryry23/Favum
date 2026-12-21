@@ -125,7 +125,10 @@ impl TabState {
                 let selected = viewer.selected?;
                 (*frames > 0).then_some((selected + 1, *frames))
             }
-            TabContent::Image(viewer) => Some((viewer.selected? + 1, self.current()?.images.len())),
+            TabContent::Image(viewer) => {
+                let len = self.current()?.images.len();
+                (len > 0).then_some((viewer.selected? + 1, len))
+            }
             TabContent::Folder | TabContent::Home | TabContent::Media { .. } => None,
         }
     }
@@ -153,7 +156,12 @@ impl TabState {
     pub(super) fn preview_target(&self) -> Option<TabPreviewTarget> {
         let frame = match &self.content {
             TabContent::Image(_) if self.image().is_some() => None,
-            TabContent::Document { viewer, .. } => Some(viewer.selected.unwrap_or(0) as u32),
+            TabContent::Document { frames, viewer, .. } => {
+                if *frames == 0 && viewer.frames_settled {
+                    return None;
+                }
+                Some(viewer.selected.unwrap_or(0) as u32)
+            }
             _ => return None,
         };
         Some(TabPreviewTarget {

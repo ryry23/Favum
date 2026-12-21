@@ -133,7 +133,12 @@ impl Playback {
 
     fn sync_clock(&mut self) {
         if let Some(start) = self.clock {
-            self.position = (self.clock_origin + start.elapsed().as_secs_f64()).min(self.duration);
+            let elapsed = self.clock_origin + start.elapsed().as_secs_f64();
+            self.position = if self.duration > 0. {
+                elapsed.min(self.duration)
+            } else {
+                elapsed
+            };
         }
     }
 }

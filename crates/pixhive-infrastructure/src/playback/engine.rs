@@ -6,17 +6,29 @@ use windows::Win32::{
 };
 
 pub struct Engine {
+    com_initialized: bool,
     started: bool,
 }
 
 impl Engine {
     pub fn start() -> Self {
         // SAFETY: playback thread owns COM and Media Foundation for its lifetime.
-        let started = unsafe {
-            let _ = CoInitializeEx(None, COINIT_MULTITHREADED);
-            MFStartup(MF_VERSION, MFSTARTUP_FULL).is_ok()
-        };
-        Self { started }
+        unsafe {
+            let hr = CoInitializeEx(None, COINIT_MULTITHREADED);
+            let com_initialized = hr.is_ok();
+            let started = MFStartup(MF_VERSION, MFSTARTUP_FULL).is_ok();
+            if !started && com_initialized {
+                CoUninitialize();
+                return Self {
+                    com_initialized: false,
+                    started: false,
+                };
+            }
+            Self {
+                com_initialized,
+                started,
+            }
+        }
     }
 
     pub(super) fn open(&mut self, path: &Path) -> Result<Opened, PlaybackError> {
@@ -32,10 +44,12 @@ impl Engine {
 
 impl Drop for Engine {
     fn drop(&mut self) {
-        if self.started {
-            // SAFETY: this thread started Media Foundation and COM.
-            unsafe {
+        // SAFETY: pair MFShutdown and CoUninitialize with successful startup on this thread.
+        unsafe {
+            if self.started {
                 let _ = MFShutdown();
+            }
+            if self.com_initialized {
                 CoUninitialize();
             }
         }

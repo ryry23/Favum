@@ -28,7 +28,7 @@ impl NavExpand {
             self.toggle_root(origin.to_path_buf());
             return;
         }
-        if !contains(origin, path) {
+        if !contains(origin, path) || self.expanded_root.as_deref() != Some(origin) {
             return;
         }
         let open = self.branches.entry(origin.to_path_buf()).or_default();
@@ -122,8 +122,12 @@ impl NavExpand {
             expanded_root,
             branches: HashMap::new(),
         };
-        for (origin, paths) in branches {
-            nav.set_branches(origin, paths);
+        if let Some(root) = nav.expanded_root.clone() {
+            for (origin, paths) in branches {
+                if origin == root {
+                    nav.set_branches(origin, paths);
+                }
+            }
         }
         nav
     }
@@ -209,5 +213,28 @@ mod tests {
         );
         assert_eq!(restored.expanded_root(), Some(&PathBuf::from("photos")));
         assert!(restored.is_expanded(Path::new("photos"), Path::new("photos/2026")));
+    }
+
+    #[test]
+    fn from_saved_drops_branches_outside_expanded_root() {
+        let nav = NavExpand::from_saved(
+            Some(PathBuf::from("photos")),
+            vec![
+                (PathBuf::from("photos"), vec![PathBuf::from("photos/2026")]),
+                (
+                    PathBuf::from("downloads"),
+                    vec![PathBuf::from("downloads/tmp")],
+                ),
+            ],
+        );
+        assert!(nav.is_expanded(Path::new("photos"), Path::new("photos/2026")));
+        assert!(!nav.is_expanded(Path::new("downloads"), Path::new("downloads/tmp")));
+        assert!(nav.branches_of(Path::new("downloads")).is_empty());
+
+        let collapsed = NavExpand::from_saved(
+            None,
+            vec![(PathBuf::from("photos"), vec![PathBuf::from("photos/2026")])],
+        );
+        assert!(collapsed.branches_of(Path::new("photos")).is_empty());
     }
 }

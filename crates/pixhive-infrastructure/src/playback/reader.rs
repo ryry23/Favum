@@ -60,21 +60,24 @@ impl VideoStream {
     fn pack_frame(&self, bytes: &[u8]) -> Option<Vec<u8>> {
         let width = self.width as usize;
         let height = self.height as usize;
+        let row_bytes = width.checked_mul(4)?;
         let stride = if self.stride == 0 {
-            (self.width * 4) as i32
+            i32::try_from(row_bytes).ok()?
         } else {
             self.stride
         };
         let src_stride = stride.unsigned_abs() as usize;
-        if bytes.len() < src_stride.saturating_mul(height) || width == 0 || height == 0 {
+        let needed = src_stride.checked_mul(height)?;
+        if width == 0 || height == 0 || src_stride < row_bytes || bytes.len() < needed {
             return None;
         }
-        let mut out = vec![0u8; width * height * 4];
+        let total = row_bytes.checked_mul(height)?;
+        let mut out = vec![0u8; total];
         for y in 0..height {
             let src_y = if stride < 0 { height - 1 - y } else { y };
             let src = src_y * src_stride;
-            let dst = y * width * 4;
-            out[dst..dst + width * 4].copy_from_slice(&bytes[src..src + width * 4]);
+            let dst = y * row_bytes;
+            out[dst..dst + row_bytes].copy_from_slice(&bytes[src..src + row_bytes]);
         }
         Some(out)
     }

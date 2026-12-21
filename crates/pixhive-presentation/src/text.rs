@@ -35,18 +35,18 @@ pub fn error_text(error: &ViewerError) -> String {
         ViewerError::FileUnavailable(None) => "ファイルを開けません。".into(),
         ViewerError::FileUnavailable(Some(detail)) => format!("ファイルを開けません: {detail}"),
         ViewerError::ImageUnreadable => "画像を読み込めません。".into(),
-        ViewerError::NoImages => "このファイルには画像がありません".into(),
+        ViewerError::NoImages => "このファイルには画像がありません。".into(),
         ViewerError::Protected => "このファイルは保護されています。".into(),
         ViewerError::PlaybackUnavailable => "再生できません。".into(),
         ViewerError::PlaybackUnsupportedEnvironment => "この環境では再生できません。".into(),
         ViewerError::AudioUnavailable => "音声を出力できません。".into(),
         ViewerError::SeekFailed => "再生位置を移動できません。".into(),
-        ViewerError::ExplorerUnavailable(None) => "エクスプローラーを開けません。".into(),
+        ViewerError::ExplorerUnavailable(None) => "エクスプローラを開けません。".into(),
         ViewerError::ExplorerUnavailable(Some(detail)) => {
-            format!("エクスプローラーを開けません: {detail}")
+            format!("エクスプローラを開けません: {detail}")
         }
         ViewerError::ExplorerUnsupportedEnvironment => {
-            "この環境ではエクスプローラーを開けません。".into()
+            "この環境ではエクスプローラを開けません。".into()
         }
         ViewerError::KnownFolderUnavailable => "Windowsの場所を取得できません。".into(),
         ViewerError::SettingsLoad(detail) => format!("設定を読み込めません: {detail}"),

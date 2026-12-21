@@ -143,9 +143,9 @@ impl ImageCache {
             .unwrap_or_else(|| request.clone())
     }
     pub fn ratio(&self, r: &ImageRequest) -> Option<f32> {
-        self.ready.get(r).map(|i| {
+        self.ready.get(r).and_then(|i| {
             let s = i.size(0);
-            s.width.0 as f32 / s.height.0 as f32
+            (s.height.0 > 0).then(|| s.width.0 as f32 / s.height.0 as f32)
         })
     }
     // Ready buffers cost their actual BGRA size. Pending images reserve the
@@ -157,7 +157,7 @@ impl ImageCache {
         self.ready.get(r).map_or_else(
             || max_rgba_bytes(r.width, r.height),
             |image| {
-                let base = image.as_bytes(0).unwrap().len() as u64;
+                let base = image.as_bytes(0).map_or(0, <[u8]>::len) as u64;
                 let extra = self
                     .animations
                     .get(r)

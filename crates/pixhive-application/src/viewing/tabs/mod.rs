@@ -28,7 +28,7 @@ impl ViewerService {
         self.tab_at(i)
             .map_or_else(|| "一覧".into(), TabState::label)
     }
-    fn tab_preview_target(&self, i: usize) -> Option<crate::ports::TabPreviewTarget> {
+    pub(super) fn tab_preview_target(&self, i: usize) -> Option<crate::ports::TabPreviewTarget> {
         self.tab_at(i)?.preview_target()
     }
     pub fn update_tab_preview(&mut self, index: Option<usize>, edge: u32) -> Option<u64> {
@@ -74,6 +74,10 @@ impl ViewerService {
         old
     }
     pub(super) fn move_tab(&mut self, from: usize, to: usize) {
+        let count = self.tab_count();
+        if from >= count || to >= count {
+            return;
+        }
         if self.model.background_tabs.reorder(from, to) {
             self.save();
         }
@@ -154,6 +158,10 @@ impl ViewerService {
                     ..Default::default()
                 },
             };
+            return;
+        }
+        if contents.media.iter().any(|item| item == path) {
+            self.model.tab.content = super::tab_content::TabContent::Media { path: path.clone() };
         }
     }
     pub(super) fn local_step(&mut self, step: Step) {
@@ -287,15 +295,14 @@ impl ViewerService {
         self.insert_beside(tab, !background);
     }
     pub(super) fn show_image_folder(&mut self) {
-        if !matches!(
-            self.model.tab.content,
-            super::tab_content::TabContent::Image(_)
-        ) {
+        if !self.model.tab.content.is_viewing() {
             return;
         }
         let image = self.model.tab.image().cloned();
         let contents = self.current_contents();
+        self.suspend();
         self.model.tab.clear_open();
+        self.model.tab.nav.history.clear_image();
         if let (Some(contents), Some(image)) = (contents, image) {
             self.model.tab.browser.selection = contents.index_of(&image);
         }
@@ -369,13 +376,18 @@ impl ViewerService {
             let accepted = if pending.own_root {
                 visit.root == visit.folder
             } else {
-                (self.root() == Some(&visit.root)
+                let known_root = self.root() == Some(&visit.root)
+                    || self
+                        .model
+                        .background_tabs
+                        .iter_background()
+                        .any(|tab| tab.root.as_ref() == Some(&visit.root))
                     || self
                         .model
                         .shelf
                         .root_origin(&visit.folder)
-                        .is_some_and(|origin| origin == visit.root.as_path()))
-                    && pending.requested == visit.folder
+                        .is_some_and(|origin| origin == visit.root.as_path());
+                known_root && pending.requested == visit.folder
             };
             if !accepted {
                 continue;
@@ -389,7 +401,6 @@ impl ViewerService {
             tab.arrive(visit.folder, visit.contents);
             self.remember_recent(opened);
             self.insert_beside(tab, pending.foreground);
-            self.save();
         }
     }
     pub(super) fn new_home_tab(&mut self) {

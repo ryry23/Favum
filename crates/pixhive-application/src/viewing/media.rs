@@ -190,14 +190,26 @@ impl ViewerService {
         self.viewing_media() && self.media_neighbor(direction).is_some()
     }
     pub(super) fn step_media(&mut self, direction: Direction, autoplay: bool) -> bool {
+        self.step_media_inner(direction, autoplay, true)
+    }
+    fn step_media_inner(
+        &mut self,
+        direction: Direction,
+        autoplay: bool,
+        record_current: bool,
+    ) -> bool {
         let Some(path) = self.media_neighbor(direction).cloned() else {
             return false;
         };
-        if let Some(current) = self.model.tab.content.media_path().cloned() {
+        if record_current && let Some(current) = self.model.tab.content.media_path().cloned() {
             let pos = self.model.media_state.snapshot().position;
             self.model.media_state.record_position(current, pos);
         }
-        self.suspend();
+        if record_current {
+            self.suspend();
+        } else {
+            self.suspend_without_recording();
+        }
         self.model.tab.browser.selection = self.model.tab.current().and_then(|c| c.index_of(&path));
         self.model.tab.show_media(path, false);
         self.activate();
@@ -237,7 +249,7 @@ impl ViewerService {
             }
             Accepted::Ended => {
                 self.model.media_state.remove_position(&ended_path);
-                if !self.step_media(Direction::Next, true) {
+                if !self.step_media_inner(Direction::Next, true, false) {
                     self.save();
                 }
             }

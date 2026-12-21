@@ -94,13 +94,17 @@ impl ViewerService {
             Destination::Restore(..) => false,
         };
         if matches!(destination, Destination::Folder(..)) {
-            let selected = self.model.tab.browser.selection.and_then(|i| {
-                self.current_contents()?
-                    .path_at(i)
-                    .map(std::path::Path::to_path_buf)
-            });
-            let nav = &mut self.model.tab.nav;
-            nav.history.remember(selected, nav.offset);
+            if self.model.tab.root.as_ref() != Some(&root) {
+                self.model.tab.reset_root(root);
+            } else {
+                let selected = self.model.tab.browser.selection.and_then(|i| {
+                    self.current_contents()?
+                        .path_at(i)
+                        .map(std::path::Path::to_path_buf)
+                });
+                let nav = &mut self.model.tab.nav;
+                nav.history.remember(selected, nav.offset);
+            }
         } else if let Destination::Root(requested) = &destination {
             self.align_root(requested, &root);
             self.model.tab.reset_root(root);
@@ -119,6 +123,15 @@ impl ViewerService {
         self.save();
     }
     pub(super) fn suspend(&mut self) {
+        if self.viewing_media() {
+            self.record_current_media_position();
+        }
+        self.suspend_inner();
+    }
+    pub(super) fn suspend_without_recording(&mut self) {
+        self.suspend_inner();
+    }
+    fn suspend_inner(&mut self) {
         let tab = &mut self.model.tab;
         tab.nav.pending = None;
         tab.nav.step = None;
@@ -235,6 +248,9 @@ impl ViewerService {
                 path,
                 contents,
             } => {
+                if epoch != self.model.tab.browser.epoch {
+                    return;
+                }
                 let current = self.folder() == Some(&path);
                 let selected = current
                     .then(|| {
@@ -260,6 +276,7 @@ impl ViewerService {
             {
                 if let Some(viewer) = self.model.tab.content.viewer_mut() {
                     viewer.metadata_pending = false;
+                    viewer.frames_settled = true;
                 }
                 match result {
                     Ok(metadata) => {
@@ -285,7 +302,11 @@ impl ViewerService {
                 }
             }
             BackgroundEvent::Metadata { generation, images }
-                if self.state().viewing && generation == self.model.loading.generation() =>
+                if matches!(
+                    self.model.tab.content,
+                    super::tab_content::TabContent::Image(_)
+                ) && self.state().viewing
+                    && generation == self.model.loading.generation() =>
             {
                 self.state_mut().units = Some(display_units(
                     DisplayMode::ToLeft,
@@ -311,6 +332,9 @@ impl ViewerService {
             if let Some(index) = contents.images.iter().position(|img| img.path == path) {
                 if let Some(viewer) = self.model.tab.content.viewer_mut() {
                     viewer.selected = Some(index);
+                    viewer.units = None;
+                    viewer.metadata.clear();
+                    viewer.metadata_pending = false;
                 }
                 self.model.tab.browser.selection = contents.image_item(index);
             } else if contents.media.iter().any(|item| item == &path) {
@@ -343,8 +367,8 @@ impl ViewerService {
                         path: path.clone(),
                     },
                 ));
-                self.flush_effects();
                 self.model.media_state.mark_opened(generation.get(), path);
+                self.flush_effects();
             }
         }
         if let super::tab_content::TabContent::Document {
@@ -353,6 +377,7 @@ impl ViewerService {
             viewer,
         } = &self.model.tab.content
             && !viewer.metadata_pending
+            && !viewer.frames_settled
         {
             let path = path.clone();
             self.state_mut().metadata_pending = true;
@@ -382,8 +407,8 @@ impl ViewerService {
             self.model.tab.content,
             super::tab_content::TabContent::Image(_)
         ) && self.model.display_mode.is_spread()
-            && self.state_mut().units.is_none()
-            && !self.state_mut().metadata_pending
+            && self.state().units.is_none()
+            && !self.state().metadata_pending
             && let Some(contents) = self.current_contents().filter(|c| !c.images.is_empty())
         {
             self.state_mut().metadata_pending = true;

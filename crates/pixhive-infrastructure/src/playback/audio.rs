@@ -23,7 +23,7 @@ pub(super) struct AudioOut {
 impl AudioOut {
     pub(super) fn open(sample_rate: u32, channels: u16) -> Result<Self, PlaybackError> {
         let channels = channels.max(1);
-        let block_align = channels * 2;
+        let block_align = channels.checked_mul(2).ok_or(PlaybackError::AudioFailed)?;
         let format = WAVEFORMATEX {
             wFormatTag: WAVE_FORMAT_PCM as u16,
             nChannels: channels,
@@ -99,7 +99,7 @@ impl AudioOut {
 
     pub(super) fn drained(&self) -> bool {
         // SAFETY: client was initialized on this playback thread.
-        unsafe { self.client.GetCurrentPadding() }.unwrap_or(0) == 0
+        unsafe { self.client.GetCurrentPadding() }.is_ok_and(|padding| padding == 0)
     }
 
     pub(super) fn write(&self, pending: &mut VecDeque<u8>) -> Result<(), PlaybackError> {
@@ -126,16 +126,48 @@ impl AudioOut {
                 .render
                 .GetBuffer(frames)
                 .map_err(|_| PlaybackError::AudioFailed)?;
+            if ptr.is_null() {
+                let _ = self.render.ReleaseBuffer(0, 0);
+                return Err(PlaybackError::AudioFailed);
+            }
+            struct ReleaseGuard<'a> {
+                render: &'a IAudioRenderClient,
+                frames: u32,
+                released: bool,
+            }
+            impl Drop for ReleaseGuard<'_> {
+                fn drop(&mut self) {
+                    if !self.released {
+                        // SAFETY: ReleaseBuffer pairs with a successful GetBuffer on this thread.
+                        unsafe {
+                            let _ = self.render.ReleaseBuffer(0, 0);
+                        }
+                    }
+                }
+            }
+            let mut guard = ReleaseGuard {
+                render: &self.render,
+                frames,
+                released: false,
+            };
             let bytes = frames as usize * self.block_align as usize;
             let dest = std::slice::from_raw_parts_mut(ptr, bytes);
-            for slot in dest.iter_mut() {
-                *slot = pending.pop_front().unwrap_or(0);
+            let (first, second) = pending.as_slices();
+            let first_len = first.len().min(bytes);
+            dest[..first_len].copy_from_slice(&first[..first_len]);
+            let rest = bytes - first_len;
+            if rest > 0 {
+                let second_len = second.len().min(rest);
+                dest[first_len..first_len + second_len].copy_from_slice(&second[..second_len]);
+                dest[first_len + second_len..].fill(0);
             }
+            pending.drain(..bytes.min(pending.len()));
             if self.session_volume.is_none() {
                 scale_pcm(dest, self.volume);
             }
+            guard.released = true;
             self.render
-                .ReleaseBuffer(frames, 0)
+                .ReleaseBuffer(guard.frames, 0)
                 .map_err(|_| PlaybackError::AudioFailed)?;
         }
         Ok(())

@@ -58,7 +58,10 @@ impl WindowStateStore {
         if let Some(parent) = self.file.parent().filter(|p| !p.as_os_str().is_empty()) {
             let _ = std::fs::create_dir_all(parent);
         }
-        let _ = std::fs::write(&self.file, text);
+        let temp = self.file.with_extension("ron.tmp");
+        if std::fs::write(&temp, text).is_ok() {
+            let _ = std::fs::rename(&temp, &self.file);
+        }
     }
 
     #[cfg(test)]

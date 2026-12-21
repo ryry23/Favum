@@ -90,7 +90,7 @@ fn application_error_messages_match_current_output() {
         s.poll();
         assert_eq!(
             s.error().as_deref(),
-            Some("このファイルには画像がありません"),
+            Some("このファイルには画像がありません。"),
             "empty document frames"
         );
     }
@@ -165,7 +165,7 @@ fn application_error_messages_match_current_output() {
         s.poll();
         assert_eq!(
             s.error().as_deref(),
-            Some("エクスプローラーを開けません。"),
+            Some("エクスプローラを開けません。"),
             "explorer error"
         );
     }

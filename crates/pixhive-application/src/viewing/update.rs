@@ -151,7 +151,7 @@ impl ViewerService {
                 self.queue_own_root(path, false);
             }
             ViewerCommand::Navigate(step) if self.can_navigate(step) => {
-                if step == Step::Up && self.showing_image() {
+                if step == Step::Up && self.model.tab.content.is_viewing() {
                     self.show_image_folder();
                 } else if let Some(path) = self
                     .model
@@ -166,7 +166,7 @@ impl ViewerService {
                 }
             }
             ViewerCommand::OpenInExplorer(path) if self.can_explore(&path) => {
-                let scope = self.model.tab.root.clone().unwrap_or_default();
+                let scope = self.root_for(&path).unwrap_or_default();
                 self.model
                     .effects
                     .push(Effect::OpenInExplorer { scope, path });
@@ -293,7 +293,7 @@ impl ViewerService {
                     self.model.media_state.set_playing(true);
                 }
             }
-            ViewerCommand::SeekMedia(ratio) if self.viewing_media() => {
+            ViewerCommand::SeekMedia(ratio) if self.viewing_media() && ratio.is_finite() => {
                 let seconds =
                     ratio.clamp(0., 1.) * self.model.media_state.snapshot().duration.max(0.);
                 self.model
@@ -303,7 +303,7 @@ impl ViewerService {
                 self.record_current_media_position();
                 self.save();
             }
-            ViewerCommand::SeekMediaBy(delta) if self.viewing_media() => {
+            ViewerCommand::SeekMediaBy(delta) if self.viewing_media() && delta.is_finite() => {
                 let snapshot = self.model.media_state.snapshot();
                 let duration = snapshot.duration.max(0.);
                 let seconds = (snapshot.position + delta).clamp(0., duration);
@@ -320,7 +320,7 @@ impl ViewerService {
             ViewerCommand::StepVolume(delta) if self.viewing_media() => {
                 self.change_volume(self.model.media_state.volume() + delta);
             }
-            ViewerCommand::MoveSelection(delta) => {
+            ViewerCommand::MoveSelection(delta) if !self.state().viewing => {
                 let items = self.current_contents().map_or(0, |c| c.item_count());
                 self.move_selection(delta, items);
             }

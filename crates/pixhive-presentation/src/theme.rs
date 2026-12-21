@@ -98,7 +98,7 @@ const SLATE: Palette = Palette {
     text_warm: 0xcfd5df,
     text_icon: 0x79818f,
     text_dim: 0x8a92a0,
-    text_subtle: 0x6d7582,
+    text_subtle: 0x7d8696,
     text_title_button: 0xd8dde5,
     text_title_button_disabled: 0x525864,
     text_volume_button: 0xe0e4eb,

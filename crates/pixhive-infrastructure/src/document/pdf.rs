@@ -11,6 +11,8 @@ pub(super) fn outline(path: &Path) -> Result<Vec<ImageMetadata>, String> {
     let mut sizes = Vec::new();
     for page in pdf.pages().iter() {
         let (width, height) = page.render_dimensions();
+        let width = if width.is_finite() { width } else { 1.0 };
+        let height = if height.is_finite() { height } else { 1.0 };
         sizes.push(ImageMetadata {
             width: width.max(1.0).round() as u32,
             height: height.max(1.0).round() as u32,
@@ -34,6 +36,8 @@ pub(super) fn decode_frame(
         .get(frame as usize)
         .ok_or("このファイルには画像がありません")?;
     let (width, height) = page.render_dimensions();
+    let width = if width.is_finite() { width } else { 1.0 };
+    let height = if height.is_finite() { height } else { 1.0 };
     let edge = frame_long_side(
         width.max(1.0).round() as u32,
         height.max(1.0).round() as u32,
@@ -56,7 +60,11 @@ pub(super) fn decode_frame(
     let width = pixmap.width() as usize;
     let height = pixmap.height() as usize;
     let rgba = straight_alpha(pixmap.data_as_u8_slice());
-    if rgba.len() < width * height * 4 {
+    let needed = width
+        .checked_mul(height)
+        .and_then(|pixels| pixels.checked_mul(4))
+        .ok_or_else(|| "ファイルを開けません".to_string())?;
+    if rgba.len() < needed {
         return Err("ファイルを開けません".into());
     }
     downsample(width as u32, height as u32, rgba, edge)
@@ -120,14 +128,20 @@ fn straight_alpha(premultiplied: &[u8]) -> Vec<u8> {
             pixel[..3].fill(0);
         } else if alpha < 255 {
             for channel in &mut pixel[..3] {
-                *channel = (u32::from(*channel) * 255 / alpha) as u8;
+                *channel = (u32::from(*channel) * 255 / alpha).min(255) as u8;
             }
         }
     }
     rgba
 }
 
+const MAX_PDF_BYTES: u64 = 512 * 1024 * 1024;
+
 fn open(path: &Path) -> Result<Pdf, String> {
+    let len = fs::metadata(path).map_err(|e| e.to_string())?.len();
+    if len > MAX_PDF_BYTES {
+        return Err("ファイルが大きすぎます".into());
+    }
     let bytes = fs::read(path).map_err(|e| e.to_string())?;
     Pdf::new(bytes).map_err(|error| {
         let text = error.to_string();

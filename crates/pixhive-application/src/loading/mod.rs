@@ -70,10 +70,18 @@ impl DecodedImage {
     /// Swap channels on the calling thread. The composition root asks for BGRA.
     pub fn in_order(mut self, order: PixelOrder) -> Self {
         if self.order != order {
+            debug_assert!(
+                self.rgba.len().is_multiple_of(4),
+                "pixel buffer length must be a multiple of 4"
+            );
             for pixel in self.rgba.as_chunks_mut::<4>().0 {
                 pixel.swap(0, 2);
             }
             for frame in &mut self.frames {
+                debug_assert!(
+                    frame.rgba.len().is_multiple_of(4),
+                    "animation frame buffer length must be a multiple of 4"
+                );
                 for pixel in frame.rgba.as_chunks_mut::<4>().0 {
                     pixel.swap(0, 2);
                 }

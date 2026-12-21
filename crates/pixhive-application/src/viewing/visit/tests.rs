@@ -361,3 +361,86 @@ fn set_spread_cover_recomputes_units_without_reloading_metadata() {
         vec![0..1, 1..3, 3..5, 5..6]
     );
 }
+
+#[test]
+fn empty_or_failed_document_frames_are_not_re_requested() {
+    let (mut s, io, _) = setup();
+    s.execute(ViewerCommand::OpenRoot("r".into()));
+    s.poll();
+    folder(&io, s.generation(), "r", 0);
+    if let BackgroundEvent::Folder { contents, .. } = &mut io.borrow_mut().events[0] {
+        contents.documents.push("r/empty.epub".into());
+    }
+    s.poll();
+    s.execute(ViewerCommand::OpenItem(0));
+    s.poll();
+    assert_eq!(io.borrow().outlines.len(), 1);
+    io.borrow_mut().events.push(BackgroundEvent::Frames {
+        generation: crate::ids::Generation::new(s.generation()),
+        path: "r/empty.epub".into(),
+        result: Ok(vec![]),
+    });
+    s.poll();
+    s.poll();
+    assert_eq!(io.borrow().outlines.len(), 1);
+    assert!(s.tab_preview_target(s.active_index()).is_none());
+}
+
+#[test]
+fn stale_epoch_folder_event_does_not_retarget_current_view() {
+    let (mut s, io, _) = setup();
+    s.execute(ViewerCommand::OpenRoot("r".into()));
+    s.poll();
+    folder(&io, s.generation(), "r", 2);
+    s.poll();
+    s.execute(ViewerCommand::OpenItem(0));
+    let stale_epoch = s.generation().saturating_sub(1);
+    folder(&io, stale_epoch, "r", 0);
+    s.poll();
+    assert!(s.state().viewing);
+    assert_eq!(s.state().selected, Some(0));
+}
+
+#[test]
+fn ended_media_removes_saved_position_and_nan_seek_is_ignored() {
+    let (mut s, io, saved) = setup();
+    s.execute(ViewerCommand::OpenRoot("r".into()));
+    s.poll();
+    folder(&io, s.generation(), "r", 0);
+    if let BackgroundEvent::Folder { contents, .. } = &mut io.borrow_mut().events[0] {
+        contents.media.push("r/a.mp4".into());
+        contents.media.push("r/b.mp4".into());
+    }
+    s.poll();
+    s.execute(ViewerCommand::OpenItem(0));
+    s.poll();
+    s.poll();
+    s.execute(ViewerCommand::SeekMedia(0.5));
+    assert_eq!(s.media().position, 5.);
+    s.execute(ViewerCommand::SeekMedia(f64::NAN));
+    s.execute(ViewerCommand::SeekMediaBy(f64::NAN));
+    assert_eq!(s.media().position, 5.);
+    assert!(
+        saved
+            .borrow()
+            .settings
+            .media_positions
+            .iter()
+            .any(|(p, _)| p == Path::new("r/a.mp4"))
+    );
+    let mut ended = s.media().clone();
+    ended.ended = true;
+    ended.position = ended.duration;
+    ended.playing = true;
+    io.borrow_mut().events.push(BackgroundEvent::Media(ended));
+    s.poll();
+    assert_eq!(s.media_path(), Some(&PathBuf::from("r/b.mp4")));
+    assert!(
+        !saved
+            .borrow()
+            .settings
+            .media_positions
+            .iter()
+            .any(|(p, _)| p == Path::new("r/a.mp4"))
+    );
+}

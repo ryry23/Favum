@@ -44,6 +44,10 @@ impl Tabs {
         self.tabs.get(index - usize::from(index > self.active))
     }
 
+    pub(super) fn iter_background(&self) -> impl Iterator<Item = &TabState> {
+        self.tabs.iter()
+    }
+
     pub(super) fn iter_background_mut(&mut self) -> impl Iterator<Item = &mut TabState> {
         self.tabs.iter_mut()
     }

@@ -1,4 +1,4 @@
-use super::exceeds_alloc;
+use super::{MAX_SIDE, exceeds_alloc};
 use image::metadata::Orientation;
 use pixhive_application::loading::DecodedImage;
 use std::{
@@ -118,6 +118,9 @@ fn downscale_png(file: impl BufRead + Seek, edge: u32) -> Result<Option<DecodedI
     decoder.set_transformations(png::Transformations::EXPAND | png::Transformations::STRIP_16);
     let mut reader = decoder.read_info().map_err(|e| e.to_string())?;
     let (width, height) = reader.info().size();
+    if width == 0 || height == 0 || width > MAX_SIDE || height > MAX_SIDE {
+        return Err("image dimensions exceed limit".into());
+    }
     if reader.info().interlaced {
         return Ok(None);
     }
@@ -162,6 +165,9 @@ fn downscale_bmp(mut file: impl Read + Seek, edge: u32) -> Result<Option<Decoded
     let width = width as u32;
     let top_down = height_raw < 0;
     let height = height_raw.unsigned_abs();
+    if width == 0 || height == 0 || width > MAX_SIDE || height > MAX_SIDE {
+        return Err("image dimensions exceed limit".into());
+    }
     let Some((dst_w, dst_h)) = fitted_size(width, height, edge) else {
         return Ok(None);
     };

@@ -109,10 +109,14 @@ fn write_settings(directory: PathBuf, slot: Arc<(Mutex<SaveSlot>, Condvar)>) {
             break;
         }
         if !guard.hurry && !guard.stop {
+            let deadline = std::time::Instant::now() + Duration::from_millis(1000);
             loop {
-                let (next, timeout) = wake
-                    .wait_timeout(guard, Duration::from_millis(200))
-                    .unwrap();
+                let remaining = deadline.saturating_duration_since(std::time::Instant::now());
+                if remaining.is_zero() {
+                    break;
+                }
+                let wait = remaining.min(Duration::from_millis(200));
+                let (next, timeout) = wake.wait_timeout(guard, wait).unwrap();
                 guard = next;
                 if guard.hurry || guard.stop || timeout.timed_out() {
                     break;

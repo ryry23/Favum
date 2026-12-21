@@ -7,7 +7,7 @@ use crate::{
     settings::{AppSettings, thumbnail_edge, volume},
 };
 use pixhive_domain::{
-    navigation::{Step, contains},
+    navigation::Step,
     shelf::Shelf,
     viewing::{Direction, DisplayMode},
 };
@@ -177,16 +177,9 @@ impl ViewerService {
             .can_explore(self.root().map(PathBuf::as_path), path)
     }
     pub(super) fn root_for(&self, path: &Path) -> Option<PathBuf> {
-        let mut best = self.root().filter(|root| contains(root, path));
-        for root in self.model.shelf.roots() {
-            if contains(root, path)
-                && best
-                    .is_none_or(|current| root.components().count() > current.components().count())
-            {
-                best = Some(root);
-            }
-        }
-        best.cloned()
+        self.model
+            .shelf
+            .root_for(self.root().map(PathBuf::as_path), path)
     }
     pub(super) fn remember_recent(&mut self, path: PathBuf) {
         self.model.shelf.remember_recent(path);
@@ -237,7 +230,6 @@ impl ViewerService {
             if origin == path {
                 self.start(Destination::Root(path), None);
             } else {
-                self.model.tab.root = Some(origin.clone());
                 self.start(Destination::Folder(origin, path), None);
             }
         } else {
@@ -312,9 +304,12 @@ impl ViewerService {
 
 impl Drop for ViewerService {
     fn drop(&mut self) {
+        // Panic-time persistence suppression is enforced by SettingsStore in Infrastructure.
         if self.root().is_some()
             || !self.model.shelf.roots().is_empty()
             || !self.model.shelf.bookmarks().is_empty()
+            || !self.model.shelf.recent().is_empty()
+            || !self.model.media_state.positions().is_empty()
         {
             self.save();
         }

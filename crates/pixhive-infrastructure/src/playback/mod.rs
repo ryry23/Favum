@@ -195,10 +195,8 @@ fn run(rx: mpsc::Receiver<Command>, snapshot: Arc<Mutex<MediaSnapshot>>, wake: W
                 if let Some(playback) = playback.as_mut()
                     && playback.error().is_none()
                 {
-                    if playback.ended() {
-                        let _ = playback.seek(0.);
-                    }
-                    if let Err(error) = playback.play() {
+                    let seek_err = playback.ended().then(|| playback.seek(0.).err()).flatten();
+                    if let Some(error) = seek_err.or_else(|| playback.play().err()) {
                         playback.set_error(error);
                     }
                     publish(&snapshot, playback.snapshot(volume), &wake);

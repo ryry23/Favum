@@ -103,7 +103,6 @@ impl ViewerService {
         {
             state.contents.insert(v.folder, Arc::new(v.contents));
         }
-        let _root = state.root.as_ref().unwrap().clone();
         if let Some((scan_root, path)) = state.pending.pop() {
             self.model.restoring = Some(state);
             let id = self.model.visit_id;

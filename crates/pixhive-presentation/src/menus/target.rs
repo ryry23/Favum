@@ -24,16 +24,16 @@ pub(crate) enum MenuTarget {
 impl MenuTarget {
     pub(super) fn reserve_height(&self) -> f32 {
         match self {
-            Self::TreeFolder(_) => 84.,
-            Self::Library(_) => 152.,
-            Self::Bookmark(_) => 84.,
-            Self::ListFolder { .. } => 112.,
-            Self::ListFile { .. } => 80.,
+            Self::TreeFolder(_) => 108.,
+            Self::Library(_) => 180.,
+            Self::Bookmark(_) => 108.,
+            Self::ListFolder { .. } => 140.,
+            Self::ListFile { .. } => 108.,
             Self::Tab { path, .. } => {
                 if path.is_some() {
-                    80.
+                    84.
                 } else {
-                    44.
+                    48.
                 }
             }
         }

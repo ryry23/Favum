@@ -154,8 +154,15 @@ impl WorkerBackend {
                         }
                     };
                     let started_at = enqueued_at.map(|_| Instant::now());
-                    let result = (request.generation.get() == token.load(Ordering::Relaxed))
-                        .then(|| load(&request).map(|image| image.in_order(order)));
+                    let result =
+                        (request.generation.get() == token.load(Ordering::Relaxed)).then(|| {
+                            match std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+                                load(&request).map(|image| image.in_order(order))
+                            })) {
+                                Ok(res) => res,
+                                Err(_) => Err("画像の読み込み中に内部エラーが発生しました".into()),
+                            }
+                        });
                     let done_at = started_at.map(|_| Instant::now());
                     if ahead || result.is_none() {
                         let mut q = queue.0.lock().unwrap();

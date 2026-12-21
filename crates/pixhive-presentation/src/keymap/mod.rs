@@ -145,7 +145,7 @@ pub(super) fn resolve_key(
         let i = ctx.active_index;
         let n = ctx.tab_count;
         match key {
-            "w" => {
+            "w" if mods.control_only() => {
                 return Some(KeyAction::Command {
                     command: ViewerCommand::CloseTab(i),
                     reveal_list: false,
@@ -160,7 +160,7 @@ pub(super) fn resolve_key(
             "0" if !ctx.viewing && mods.control_only() => {
                 return Some(KeyAction::ApplyThumbnailEdge(THUMBNAIL_EDGE));
             }
-            "tab" => {
+            "tab" if mods.control && !mods.alt && !mods.platform => {
                 let target = if mods.shift {
                     (i + n - 1) % n
                 } else {
@@ -194,7 +194,7 @@ pub(super) fn resolve_key(
         });
     }
     let command = match key {
-        "o" if mods.control => Some(ViewerCommand::PickFolder),
+        "o" if mods.control_only() => Some(ViewerCommand::PickFolder),
         "d" if mods.control_only() && !ctx.is_home && !ctx.viewing && !ctx.fullscreen => {
             ctx.current_folder.map(ViewerCommand::ToggleBookmark)
         }

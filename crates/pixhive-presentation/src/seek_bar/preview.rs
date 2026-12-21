@@ -70,6 +70,10 @@ pub(super) fn attach_seek_preview(
             .top(px(top - 2.))
             .w(px(total + 4.))
             .h(px(preview_h + 4.))
+            .rounded(px(theme::RADIUS_CARD))
+            .border_1()
+            .border_color(rgb(theme::border_popup()))
+            .overflow_hidden()
             .bg(rgb(theme::bg_seek_rail())),
     );
     for i in order {

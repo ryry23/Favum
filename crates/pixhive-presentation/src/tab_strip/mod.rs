@@ -128,7 +128,7 @@ fn render_tab_tip_card(props: TabTipCardProps) -> Div {
             .w(px(w))
             .h(px(h))
             .overflow_hidden()
-            .rounded(px(theme::RADIUS_THUMB))
+            .rounded(px(10.))
             .bg(rgb(theme::bg_sidebar()))
             .children(image.map(|data| {
                 img(data)

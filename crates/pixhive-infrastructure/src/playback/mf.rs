@@ -50,6 +50,15 @@ pub(super) fn pcm_type(rate: u32, channels: u16) -> Result<IMFMediaType, Playbac
 }
 
 pub(super) fn sample_bytes(sample: &IMFSample) -> Result<Vec<u8>, PlaybackError> {
+    struct UnlockGuard<'a>(&'a windows::Win32::Media::MediaFoundation::IMFMediaBuffer);
+    impl Drop for UnlockGuard<'_> {
+        fn drop(&mut self) {
+            // SAFETY: Unlock pairs with a successful Lock on this buffer.
+            unsafe {
+                let _ = self.0.Unlock();
+            }
+        }
+    }
     // SAFETY: sample was returned by ReadSample on this playback thread.
     unsafe {
         let buffer = sample
@@ -60,8 +69,11 @@ pub(super) fn sample_bytes(sample: &IMFSample) -> Result<Vec<u8>, PlaybackError>
         buffer
             .Lock(&mut ptr, None, Some(&mut length))
             .map_err(|_| PlaybackError::OpenFailed)?;
+        let _guard = UnlockGuard(&buffer);
+        if ptr.is_null() {
+            return Err(PlaybackError::OpenFailed);
+        }
         let bytes = std::slice::from_raw_parts(ptr, length as usize).to_vec();
-        let _ = buffer.Unlock();
         Ok(bytes)
     }
 }
@@ -73,7 +85,7 @@ pub(super) fn variant_u64(value: &PROPVARIANT) -> Option<u64> {
         if vt == VT_UI8 {
             Some(value.Anonymous.Anonymous.Anonymous.uhVal)
         } else if vt == VT_I8 {
-            Some(value.Anonymous.Anonymous.Anonymous.hVal as u64)
+            u64::try_from(value.Anonymous.Anonymous.Anonymous.hVal).ok()
         } else {
             None
         }

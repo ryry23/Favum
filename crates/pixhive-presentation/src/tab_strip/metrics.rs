@@ -55,30 +55,14 @@ pub(super) fn tab_step(width: f32, split: f32, count: usize) -> f32 {
     tab_width(width, split, count) + tab_margin(width, split, count)
 }
 
-pub(super) fn tab_label_truncated(width: f32, label: &str) -> bool {
-    let compact = width < 60.;
-    let pad = if compact { 2. } else { TAB_PAD };
-    let gap = if compact { 2. } else { TAB_GAP };
-    let icon = if compact {
-        12f32.min((width - 4.).max(1.))
-    } else {
-        TAB_ICON
-    };
-    let available = (width - pad - icon - gap - 6.).max(0.);
-    let estimated: f32 = label
-        .chars()
-        .map(|c| if c.is_ascii() { 7. } else { 13. })
-        .sum();
-    estimated > available
-}
-
 pub(super) fn should_show_tab_tip(
     has_preview: bool,
     has_progress: bool,
     width: f32,
     label: &str,
 ) -> bool {
-    has_preview || has_progress || tab_label_truncated(width, label)
+    let _ = (has_preview, has_progress, width, label);
+    true
 }
 
 pub(crate) struct TabDrag {
@@ -132,8 +116,8 @@ mod tests {
         ));
     }
     #[test]
-    fn tab_tip_skips_plain_untruncated_labels() {
-        assert!(!should_show_tab_tip(false, false, 180., "folder"));
+    fn tab_tip_shows_card_for_non_home_tabs() {
+        assert!(should_show_tab_tip(false, false, 180., "folder"));
         assert!(should_show_tab_tip(true, false, 180., "folder"));
         assert!(should_show_tab_tip(false, true, 180., "folder"));
         assert!(should_show_tab_tip(

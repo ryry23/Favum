@@ -229,7 +229,7 @@ impl Viewer {
         split: f32,
         width: f32,
         height: f32,
-        window: &Window,
+        window: &mut Window,
         cx: &mut Context<Self>,
     ) -> AnyElement {
         let bookmarks: Vec<_> = self.service.view_model().bookmarks().cloned().collect();
@@ -241,7 +241,7 @@ impl Viewer {
             request_edge: layout::thumbnail_request(edge, scale),
         };
 
-        let content_w = (width - SIDE_PAD * 2.).clamp(edge, MAX_CONTENT_W);
+        let content_w = (width - SIDE_PAD * 2.).clamp(0., MAX_CONTENT_W);
         let top_pad = 36.;
         let bottom_pad = 36.;
 
@@ -281,14 +281,13 @@ impl Viewer {
             est_h += heading_h + rows as f32 * edge + rows.saturating_sub(1) as f32 * CARD_GAP;
             column = column.child(section);
         }
-        if !cover_wanted.is_empty() {
-            let missing: Vec<_> = cover_wanted
-                .iter()
-                .filter(|r| self.image_cache.read(cx).get(r).is_none())
-                .cloned()
-                .collect();
-            self.service
-                .request_images(&cover_wanted, &cover_wanted, missing);
+        let (keep, missing) = self.image_cache.update(cx, |cache, _| {
+            cache.prepare(&cover_wanted, &[], |image| {
+                let _ = window.drop_image(image);
+            })
+        });
+        if !keep.is_empty() || !missing.is_empty() {
+            self.service.request_images(&keep, &cover_wanted, missing);
         }
 
         let max_scroll = (est_h - height).max(0.);

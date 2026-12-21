@@ -36,9 +36,13 @@ fn tile_shell(index: usize, grid: &GridLayout, is_selected: bool) -> Stateful<Di
         } else {
             theme::border_thumb_idle()
         }))
-        .hover(|d| {
+        .hover(move |d| {
             d.bg(rgb(theme::bg_sidebar()))
-                .border_color(rgb(theme::border_thumb_hover()))
+                .border_color(rgb(if is_selected {
+                    theme::sand()
+                } else {
+                    theme::border_thumb_hover()
+                }))
         })
         .cursor_pointer()
 }
@@ -398,7 +402,16 @@ impl Viewer {
                     .object_fit(ObjectFit::Contain),
             );
         } else if self.image_cache.read(cx).failed(&r) {
-            tile = tile.child("×");
+            tile = tile.child(
+                div()
+                    .size_full()
+                    .flex()
+                    .items_center()
+                    .justify_center()
+                    .text_size(px(18.))
+                    .text_color(rgb(theme::text_muted()))
+                    .child("×"),
+            );
         }
         image_wanted.push(r);
         Some(tile.into_any_element())

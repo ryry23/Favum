@@ -9,6 +9,7 @@ pub struct ViewerState {
     pub viewing: bool,
     pub units: Option<Vec<DisplayUnit>>,
     pub metadata_pending: bool,
+    pub frames_settled: bool,
     pub metadata: Vec<ImageMetadata>,
 }
 impl ViewerState {

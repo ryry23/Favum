@@ -16,9 +16,9 @@ fn sources(path: &Path) -> Vec<PathBuf> {
 fn forbidden(layer: &str) -> &'static [&'static str] {
     match layer {
         "domain" => &[
-            "crate::application",
-            "crate::infrastructure",
-            "crate::presentation",
+            "pixhive_application",
+            "pixhive_infrastructure",
+            "pixhive_presentation",
             "gpui::",
             "gpui",
             "image::ImageReader",
@@ -28,8 +28,8 @@ fn forbidden(layer: &str) -> &'static [&'static str] {
             "std::thread",
         ],
         "application" => &[
-            "crate::infrastructure",
-            "crate::presentation",
+            "pixhive_infrastructure",
+            "pixhive_presentation",
             "gpui::",
             "gpui",
             "image::ImageReader",
@@ -38,9 +38,9 @@ fn forbidden(layer: &str) -> &'static [&'static str] {
             "std::fs",
             "std::thread",
         ],
-        "infrastructure" => &["crate::presentation", "gpui::", "gpui"],
+        "infrastructure" => &["pixhive_presentation", "gpui::", "gpui"],
         _ => &[
-            "crate::infrastructure",
+            "pixhive_infrastructure",
             "std::fs",
             "rfd::",
             "rfd",
@@ -405,14 +405,14 @@ fn detector_catches_grouped_use_super_chains_and_direct_paths() {
         (
             "grouped crate use",
             &app_mod,
-            "use crate::{domain::image::Image, infrastructure::filesystem};",
-            "crate::infrastructure",
+            "use pixhive_infrastructure::filesystem;",
+            "pixhive_infrastructure",
         ),
         (
             "nested grouped crate use",
             &app_mod,
-            "use crate::{application::ports, presentation::{theme, layout}};",
-            "crate::presentation",
+            "use pixhive_presentation::{theme, layout};",
+            "pixhive_presentation",
         ),
         (
             "grouped std use",
@@ -421,28 +421,22 @@ fn detector_catches_grouped_use_super_chains_and_direct_paths() {
             "std::fs",
         ),
         (
-            "super chain escaping application",
+            "grouped std thread use",
             &app_mod,
-            "use super::super::super::infrastructure::persistence;",
-            "crate::infrastructure",
-        ),
-        (
-            "super chain inside inline tests mod",
-            &app_mod,
-            "mod tests { use super::super::super::super::infrastructure::x; }",
-            "crate::infrastructure",
+            "use std::{path::PathBuf, thread};",
+            "std::thread",
         ),
         (
             "direct path without use",
             &pres_mod,
-            "fn f() { let _ = crate::infrastructure::filesystem::scan; }",
-            "crate::infrastructure",
+            "fn f() { let _ = pixhive_infrastructure::filesystem::scan; }",
+            "pixhive_infrastructure",
         ),
         (
-            "super direct path without use",
+            "domain importing application",
             &domain_mod,
-            "fn f() { let _ = super::super::application::viewing::ViewerState; }",
-            "crate::application",
+            "fn f() { let _ = pixhive_application::viewing::ViewerState; }",
+            "pixhive_application",
         ),
         (
             "bare crate import of gpui in infrastructure",

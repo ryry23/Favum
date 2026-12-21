@@ -33,7 +33,7 @@ impl From<String> for ImagingError {
 }
 
 pub(super) const MAX_ALLOC: u64 = 256 * 1024 * 1024;
-const MAX_SIDE: u32 = 32768;
+pub(super) const MAX_SIDE: u32 = 32768;
 
 pub(super) fn supported(path: &Path) -> bool {
     extension_is(

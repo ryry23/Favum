@@ -265,7 +265,7 @@ fn document_stays_out_of_the_image_list() {
     assert_eq!(s.document_path(), Some(&PathBuf::from("r/story.epub")));
 }
 #[test]
-fn media_opens_in_the_same_tab_and_stays_stopped() {
+fn media_opens_in_the_same_tab_and_autoplays() {
     use ViewerCommand::*;
     let (mut s, io, saved) = setup();
     s.execute(OpenRoot("r".into()));
@@ -798,17 +798,17 @@ fn tab_kind_operation_table_covers_all_five_kinds() {
             },
         ),
         (
-            "Document: Up navigates to parent folder",
+            "Document: Up returns to folder list in the same tab",
             TabKind::Document,
             Op::Up,
             Expected {
                 kind: TabKind::Folder,
                 viewing: false,
                 selected: None,
-                list_selection: None,
+                list_selection: Some(1),
                 tab_count: 2,
                 can_back: true,
-                can_up: false,
+                can_up: true,
             },
         ),
         (
@@ -911,17 +911,17 @@ fn tab_kind_operation_table_covers_all_five_kinds() {
             },
         ),
         (
-            "Media: Up navigates to parent folder",
+            "Media: Up returns to folder list in the same tab",
             TabKind::Media,
             Op::Up,
             Expected {
                 kind: TabKind::Folder,
                 viewing: false,
                 selected: None,
-                list_selection: None,
+                list_selection: Some(2),
                 tab_count: 2,
                 can_back: true,
-                can_up: false,
+                can_up: true,
             },
         ),
         (

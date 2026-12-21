@@ -85,15 +85,25 @@ impl NavigationHistory {
     }
     pub fn commit(&mut self, folder: PathBuf, step: Option<Step>) {
         match step {
-            Some(Step::Back) => self.cursor -= 1,
-            Some(Step::Forward) => self.cursor += 1,
+            Some(Step::Back) => {
+                if let Some(prev) = self.cursor.checked_sub(1) {
+                    self.cursor = prev;
+                }
+            }
+            Some(Step::Forward) => {
+                if self.cursor + 1 < self.entries.len() {
+                    self.cursor += 1;
+                }
+            }
             _ => {
                 let selected = if step == Some(Step::Up) {
                     self.current().map(|e| e.folder.clone())
                 } else {
                     None
                 };
-                self.entries.truncate(self.cursor + 1);
+                if !self.entries.is_empty() {
+                    self.entries.truncate(self.cursor + 1);
+                }
                 self.entries.push(HistoryEntry {
                     folder,
                     selected,

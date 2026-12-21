@@ -129,13 +129,22 @@ fn extract_exif_thumb_tiff(tiff: &[u8]) -> Option<(&[u8], Orientation)> {
     for i in 0..ifd1_count {
         let entry = ifd1_off + 2 + i * 12;
         let tag = read_u16(tiff, entry, le)?;
+        let field_type = read_u16(tiff, entry + 2, le)?;
+        let value = match field_type {
+            3 => u32::from(read_u16(tiff, entry + 8, le)?) as usize,
+            4 => read_u32(tiff, entry + 8, le)? as usize,
+            _ => continue,
+        };
         match tag {
-            0x0201 => thumb_off = Some(read_u32(tiff, entry + 8, le)? as usize),
-            0x0202 => thumb_len = Some(read_u32(tiff, entry + 8, le)? as usize),
+            0x0201 => thumb_off = Some(value),
+            0x0202 => thumb_len = Some(value),
             _ => {}
         }
     }
     let (off, len) = (thumb_off?, thumb_len?);
+    if len as u64 > super::MAX_ALLOC {
+        return None;
+    }
     let thumb = tiff.get(off..off.checked_add(len)?)?;
     if thumb.len() < 4 || thumb[0..2] != [0xFF, 0xD8] {
         return None;

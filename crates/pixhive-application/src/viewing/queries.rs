@@ -11,6 +11,7 @@ static EMPTY_VIEWER: ViewerState = ViewerState {
     viewing: false,
     units: None,
     metadata_pending: false,
+    frames_settled: false,
     metadata: Vec::new(),
 };
 static MEDIA_VIEWER: ViewerState = ViewerState {
@@ -18,6 +19,7 @@ static MEDIA_VIEWER: ViewerState = ViewerState {
     viewing: true,
     units: None,
     metadata_pending: false,
+    frames_settled: false,
     metadata: Vec::new(),
 };
 
@@ -174,14 +176,11 @@ impl ViewerService {
     pub fn restore_position(&self) -> (f32, bool) {
         (self.model.tab.nav.offset, self.model.tab.nav.reveal)
     }
-    pub(super) fn showing_image(&self) -> bool {
-        matches!(self.model.tab.content, TabContent::Image(_))
-    }
     pub fn can_navigate(&self, step: Step) -> bool {
         if self.model.picking {
             return false;
         }
-        if step == Step::Up && self.showing_image() && self.folder().is_some() {
+        if step == Step::Up && self.model.tab.content.is_viewing() && self.folder().is_some() {
             return true;
         }
         if step == Step::Back && self.model.tab.from_home && !self.model.tab.content.is_home() {

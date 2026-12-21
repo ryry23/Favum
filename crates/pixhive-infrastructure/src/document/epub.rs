@@ -123,6 +123,7 @@ fn read_spine(path: &Path) -> Result<Vec<String>, DocumentError> {
                 node.attribute("src")
             } else if node.tag_name().name() == "image" {
                 node.attribute("href")
+                    .or_else(|| node.attribute(("http://www.w3.org/1999/xlink", "href")))
             } else {
                 None
             };
@@ -190,6 +191,9 @@ fn read_zip(archive: &mut zip::ZipArchive<File>, name: &str) -> Result<Vec<u8>, 
         }
         return Err(DocumentError::OpenFailedDetail(name.to_string()));
     };
+    if file.size() > imaging::MAX_ALLOC {
+        return Err(DocumentError::SizeLimitExceeded);
+    }
     let mut bytes = Vec::new();
     file.take(imaging::MAX_ALLOC + 1)
         .read_to_end(&mut bytes)

@@ -264,6 +264,7 @@ impl Viewer {
                     .top(px(m.popup_top()))
                     .w(px(28.))
                     .h(px(f.top - m.popup_top()))
+                    .rounded(px(theme::RADIUS_CARD))
                     .cursor_pointer(),
             );
             for (w, height, ty, color) in [

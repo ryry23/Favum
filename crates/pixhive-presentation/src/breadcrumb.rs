@@ -61,7 +61,8 @@ pub(super) fn visible_segments(segments: &[Segment], available_width: f32) -> (b
     if segments.is_empty() {
         return (false, segments);
     }
-    const CHAR_WIDTH: f32 = 8.0;
+    const ASCII_CHAR_WIDTH: f32 = 7.5;
+    const WIDE_CHAR_WIDTH: f32 = 13.0;
     const ITEM_PAD: f32 = 12.0;
     const SEP_WIDTH: f32 = 18.0;
     const ELLIPSIS_WIDTH: f32 = 24.0;
@@ -69,8 +70,18 @@ pub(super) fn visible_segments(segments: &[Segment], available_width: f32) -> (b
 
     let budget = (available_width - OUTER_PAD).max(0.);
     let seg_width = |s: &Segment| {
-        let chars = s.label.chars().count() as f32;
-        chars * CHAR_WIDTH + ITEM_PAD
+        let chars: f32 = s
+            .label
+            .chars()
+            .map(|c| {
+                if c.is_ascii() {
+                    ASCII_CHAR_WIDTH
+                } else {
+                    WIDE_CHAR_WIDTH
+                }
+            })
+            .sum();
+        chars + ITEM_PAD
     };
     let total: f32 = segments.iter().map(seg_width).sum::<f32>()
         + (segments.len().saturating_sub(1) as f32) * SEP_WIDTH;
@@ -132,7 +143,7 @@ fn bookmark_toggle(
     if !disabled {
         toggle = toggle
             .cursor_pointer()
-            .hover(|s| s.bg(rgb(theme::bg_active())))
+            .hover(|s| s.bg(rgb(theme::bg_hover())))
             .on_mouse_down(MouseButton::Left, move |_, window, cx| {
                 on_toggle(target_path.clone(), window, cx);
             });

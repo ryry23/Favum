@@ -94,6 +94,7 @@ fn window_controls(window: &Window) -> [Stateful<Div>; 3] {
             .justify_center()
             .font_family("Segoe MDL2 Assets")
             .text_size(px(10.))
+            .text_color(rgb(theme::text_title_button()))
             .hover(move |b| b.bg(rgb(color)))
             .child(icon)
             .window_control_area(area)

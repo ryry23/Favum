@@ -70,19 +70,20 @@ impl Shelf {
         if requested == canonical {
             return;
         }
-        for entry in &mut self.roots {
-            if entry.as_path() == requested {
-                *entry = canonical.to_path_buf();
+        for list in [&mut self.roots, &mut self.bookmarks, &mut self.recent] {
+            for entry in list.iter_mut() {
+                if entry.as_path() == requested {
+                    *entry = canonical.to_path_buf();
+                }
             }
-        }
-        // Deduplicate while preserving order
-        let mut unique = Vec::with_capacity(self.roots.len());
-        for entry in self.roots.drain(..) {
-            if !unique.iter().any(|p| p == &entry) {
-                unique.push(entry);
+            let mut unique = Vec::with_capacity(list.len());
+            for entry in list.drain(..) {
+                if !unique.iter().any(|p| p == &entry) {
+                    unique.push(entry);
+                }
             }
+            *list = unique;
         }
-        self.roots = unique;
     }
 
     pub fn remember_recent(&mut self, path: PathBuf) {
