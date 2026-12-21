@@ -24,7 +24,14 @@ pub(super) fn popup(
         None if viewing => 188.,
         None => 80.,
     };
-    let x = f32::from(pos.x).min((w - if viewing { 360. } else { 182. }).max(0.));
+    let width = if viewing {
+        360.
+    } else if popup.main_menu && submenu_open {
+        180. + RECENT_MENU + 4.
+    } else {
+        182.
+    };
+    let x = f32::from(pos.x).min((w - width).max(0.));
     let y = f32::from(pos.y).min((h - reserve).max(0.));
     let overlay = div()
         .absolute()

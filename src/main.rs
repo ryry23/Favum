@@ -13,6 +13,12 @@ use infrastructure::{
 use std::sync::Arc;
 
 fn main() {
+    #[cfg(not(debug_assertions))]
+    std::panic::set_hook(Box::new(|info| {
+        let dir = data_dir();
+        let _ = std::fs::create_dir_all(&dir);
+        let _ = std::fs::write(dir.join("crash.log"), format!("{info}\n"));
+    }));
     if infrastructure::perf::enabled() {
         presentation::install_perf_sink(Arc::new(|fields| {
             infrastructure::perf::write_line(|ts_ms| format!(r#"{{"ts_ms":{ts_ms:.3},{fields}}}"#));

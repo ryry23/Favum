@@ -239,8 +239,14 @@ impl Viewer {
             grid = grid.child(
                 div()
                     .absolute()
-                    .bottom_0()
+                    .bottom(px(8.))
+                    .left(px(8.))
+                    .px_3()
+                    .py_1()
+                    .rounded(px(theme::RADIUS_CARD))
                     .bg(rgb(theme::bg_error()))
+                    .text_color(rgb(theme::text_white()))
+                    .text_sm()
                     .child(e),
             );
         }

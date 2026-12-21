@@ -16,7 +16,11 @@ fn epub_frames(path: &Path) -> Result<Vec<String>, DocumentError> {
     if frames.is_empty() {
         return Err(DocumentError::NoImages);
     }
-    cache().lock().unwrap().insert(
+    let mut map = cache().lock().unwrap();
+    if map.len() >= 64 && !map.contains_key(path) {
+        map.clear();
+    }
+    map.insert(
         path.to_path_buf(),
         EpubIndex {
             stamp,
