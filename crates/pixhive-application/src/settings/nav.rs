@@ -59,13 +59,14 @@ impl NavExpand {
         self.branches.clear();
     }
     /// Open the origin and every ancestor of `path`. Sibling branches stay as they were.
-    pub fn reveal(&mut self, origin: &Path, path: &Path) {
+    pub fn reveal(&mut self, origin: &Path, path: &Path) -> bool {
         if !contains(origin, path) {
-            return;
+            return false;
         }
+        let mut changed = self.expanded_root.as_deref() != Some(origin);
         self.expand_root(origin.to_path_buf());
         if path == origin {
-            return;
+            return changed;
         }
         let open = self.branches.entry(origin.to_path_buf()).or_default();
         for ancestor in path.ancestors().skip(1) {
@@ -73,9 +74,10 @@ impl NavExpand {
                 break;
             }
             if contains(origin, ancestor) {
-                open.insert(ancestor.to_path_buf());
+                changed |= open.insert(ancestor.to_path_buf());
             }
         }
+        changed
     }
     pub fn forget_origin(&mut self, origin: &Path) {
         if self.expanded_root.as_deref() == Some(origin) {

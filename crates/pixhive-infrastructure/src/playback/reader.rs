@@ -291,6 +291,12 @@ impl Opened {
         }
     }
 
+    pub(super) fn pause_audio(&mut self) {
+        if let Some(out) = self.audio.as_ref().and_then(|a| a.out.as_ref()) {
+            out.pause();
+        }
+    }
+
     pub(super) fn stop_audio(&mut self) {
         if let Some(out) = self.audio.as_ref().and_then(|a| a.out.as_ref()) {
             out.stop();
@@ -334,6 +340,9 @@ impl Opened {
                 .map_err(|_| PlaybackError::SeekFailed)?;
         }
         if self.video.is_some() {
+            if let Some(video) = &mut self.video {
+                video.first_frame = None;
+            }
             self.pull_video_frame()?;
             let video = self.video.as_ref().expect("video stream");
             *frame = video.first_frame.clone();

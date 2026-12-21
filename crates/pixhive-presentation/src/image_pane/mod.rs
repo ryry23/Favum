@@ -115,7 +115,7 @@ impl Viewer {
         cx: &mut Context<Self>,
     ) -> Option<String> {
         let preview = self.seek_preview_requests(window.scale_factor(), cx);
-        let frame_w = layout::view_bound(placement.width, window.scale_factor());
+        let frame_w = layout::view_bound(placement.width - placement.left, window.scale_factor());
         let frame_h = layout::view_bound(placement.height - placement.top, window.scale_factor());
         let state = self.service.view_model().state();
         let count = self.service.view_model().view_count();

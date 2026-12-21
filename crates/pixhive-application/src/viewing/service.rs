@@ -256,16 +256,17 @@ impl ViewerService {
     pub(super) fn origin_in(&self, path: &Path) -> Option<PathBuf> {
         self.model.shelf.root_origin(path).map(Path::to_path_buf)
     }
-    pub(super) fn reveal_current(&mut self) {
+    pub(super) fn reveal_current(&mut self) -> bool {
         let Some(folder) = self.folder().cloned() else {
-            return;
+            return false;
         };
         let Some(root) = self.model.tab.root.clone() else {
-            return;
+            return false;
         };
         if self.model.shelf.roots().iter().any(|r| r == &root) {
-            self.model.nav.reveal(&root, &folder);
+            return self.model.nav.reveal(&root, &folder);
         }
+        false
     }
     pub(super) fn reset_to_home(&mut self) {
         self.suspend();
@@ -301,7 +302,7 @@ impl ViewerService {
     pub(super) fn open_registered(&mut self, path: PathBuf) {
         self.model.shelf.register_root(path.clone());
         if self.root() == Some(&path) {
-            if self.folder() != Some(&path) {
+            if self.folder() != Some(&path) || self.model.tab.content.is_viewing() {
                 self.go_to(path, None);
             } else {
                 self.remember_recent(path);
@@ -317,6 +318,7 @@ impl ViewerService {
 impl Drop for ViewerService {
     fn drop(&mut self) {
         // Panic-time persistence suppression is enforced by SettingsStore in Infrastructure.
+        self.record_current_media_position();
         if self.root().is_some()
             || !self.model.shelf.roots().is_empty()
             || !self.model.shelf.bookmarks().is_empty()

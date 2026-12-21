@@ -151,13 +151,13 @@ pub(super) fn resolve_key(
                     reveal_list: false,
                 });
             }
-            "=" | "+" if !ctx.viewing && mods.control_only() => {
+            "=" | "+" if !ctx.is_home && !ctx.viewing && mods.control_only() => {
                 return Some(KeyAction::StepThumbnails(1));
             }
-            "-" if !ctx.viewing && mods.control_only() => {
+            "-" if !ctx.is_home && !ctx.viewing && mods.control_only() => {
                 return Some(KeyAction::StepThumbnails(-1));
             }
-            "0" if !ctx.viewing && mods.control_only() => {
+            "0" if !ctx.is_home && !ctx.viewing && mods.control_only() => {
                 return Some(KeyAction::ApplyThumbnailEdge(THUMBNAIL_EDGE));
             }
             "tab" if mods.control && !mods.alt && !mods.platform => {
@@ -187,17 +187,38 @@ pub(super) fn resolve_key(
             reveal_list: false,
         });
     }
-    if key == "f5" && !ctx.fullscreen && !ctx.picking {
+    if key == "f5" && mods.is_none() && !ctx.fullscreen && !ctx.picking {
         return Some(KeyAction::Command {
             command: ViewerCommand::RefreshFolder,
             reveal_list: false,
         });
     }
-    let command = match key {
-        "o" if mods.control_only() => Some(ViewerCommand::PickFolder),
-        "d" if mods.control_only() && !ctx.is_home && !ctx.viewing && !ctx.fullscreen => {
-            ctx.current_folder.map(ViewerCommand::ToggleBookmark)
+    let command = if mods.control_only() {
+        match key {
+            "o" => Some(ViewerCommand::PickFolder),
+            "d" if !ctx.is_home && !ctx.viewing && !ctx.fullscreen => {
+                ctx.current_folder.map(ViewerCommand::ToggleBookmark)
+            }
+            _ => None,
         }
+    } else if mods.is_none() {
+        plain_command(key, &ctx)
+    } else {
+        None
+    };
+    let reveal_list = !ctx.viewing && matches!(key, "left" | "right" | "up" | "down");
+    match (command, reveal_list) {
+        (Some(command), reveal) => Some(KeyAction::Command {
+            command,
+            reveal_list: reveal,
+        }),
+        (None, true) => Some(KeyAction::RevealListOnly),
+        (None, false) => None,
+    }
+}
+
+fn plain_command(key: &str, ctx: &KeyContext) -> Option<ViewerCommand> {
+    match key {
         "enter" if !ctx.viewing => Some(ViewerCommand::OpenItem(ctx.list_selection.unwrap_or(0))),
         "left" if ctx.viewing && ctx.viewing_media => Some(ViewerCommand::SeekMediaBy(-10.0)),
         "right" if ctx.viewing && ctx.viewing_media => Some(ViewerCommand::SeekMediaBy(10.0)),
@@ -220,15 +241,6 @@ pub(super) fn resolve_key(
             Some(ViewerCommand::SetDisplayMode(DisplayMode::ToRight))
         }
         _ => None,
-    };
-    let reveal_list = !ctx.viewing && matches!(key, "left" | "right" | "up" | "down");
-    match (command, reveal_list) {
-        (Some(command), reveal) => Some(KeyAction::Command {
-            command,
-            reveal_list: reveal,
-        }),
-        (None, true) => Some(KeyAction::RevealListOnly),
-        (None, false) => None,
     }
 }
 

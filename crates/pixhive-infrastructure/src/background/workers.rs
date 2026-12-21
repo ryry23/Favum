@@ -100,15 +100,18 @@ pub(super) fn preview_worker(
         while let Ok(job) = receiver.recv_blocking() {
             let Some(request) = job else { continue };
             let target = request.target;
-            let result = decode_scoped(
-                &target.root,
-                &target.path,
-                target.frame,
-                request.edge,
-                request.edge,
-                false,
-            )
-            .map(|image| image.in_order(order));
+            let result = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+                decode_scoped(
+                    &target.root,
+                    &target.path,
+                    target.frame,
+                    request.edge,
+                    request.edge,
+                    false,
+                )
+                .map(|image| image.in_order(order))
+            }))
+            .unwrap_or_else(|_| Err("画像を開けません".into()));
             if receiver.is_closed() {
                 break;
             }

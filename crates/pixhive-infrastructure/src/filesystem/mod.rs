@@ -123,12 +123,7 @@ pub(super) fn scan(root: &Path, path: &Path) -> FolderContents {
             for entry in entries {
                 let entry = match entry {
                     Ok(entry) => entry,
-                    Err(err) => {
-                        if contents.error.is_none() {
-                            contents.error = Some(err.to_string());
-                        }
-                        continue;
-                    }
+                    Err(_) => continue,
                 };
                 let Ok(kind) = entry.metadata() else {
                     continue;

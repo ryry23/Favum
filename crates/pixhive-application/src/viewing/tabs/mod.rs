@@ -205,6 +205,7 @@ impl ViewerService {
             self.model.tab.browser.selection = c.image_item(i);
         }
         self.activate();
+        self.save();
     }
     pub(super) fn open_item(&mut self, i: usize, background: bool) {
         let Some(c) = self.current_contents() else {

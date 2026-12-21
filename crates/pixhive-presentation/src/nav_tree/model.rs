@@ -125,6 +125,7 @@ pub(super) fn sticky_nav_items(
                 && let Some(act) = active_idx
                 && pinned.last() != Some(&act)
                 && !pinned.is_empty()
+                && ancestors.iter().any(|(_, idx)| *idx == act)
             {
                 pinned.push(act);
             }

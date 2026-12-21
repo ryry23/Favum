@@ -36,7 +36,7 @@ impl ViewerService {
             return;
         }
         if self.state().viewing && self.folder() == Some(&path) && step.is_none() {
-            if self.can_navigate(Step::Back) {
+            if !self.viewing_media() && self.can_navigate(Step::Back) {
                 self.local_step(Step::Back);
             } else {
                 // Explicitly selecting the folder is a new visit, not Back.
@@ -79,6 +79,7 @@ impl ViewerService {
             contents,
         } = visit;
         if !contains(&root, &folder) {
+            self.model.tab.nav.step = None;
             return;
         }
         if let Destination::Folder(expected, path) = &destination
@@ -86,6 +87,7 @@ impl ViewerService {
                 || path != &folder
                 || (self.model.tab.nav.step.is_none() && self.folder() == Some(&folder)))
         {
+            self.model.tab.nav.step = None;
             return;
         }
         let record = match &destination {
@@ -353,8 +355,20 @@ impl ViewerService {
                         .push(crate::effect::Effect::Activate { generation, scope });
                 }
             } else if contents.media.iter().any(|item| item == &path) {
+                if !matches!(
+                    self.model.tab.content,
+                    super::tab_content::TabContent::Media { .. }
+                ) {
+                    self.model.tab.clear_open();
+                }
                 self.model.tab.browser.selection = contents.index_of(&path);
             } else if let Some(index) = contents.index_of(&path) {
+                if !matches!(
+                    self.model.tab.content,
+                    super::tab_content::TabContent::Document { .. }
+                ) {
+                    self.model.tab.clear_open();
+                }
                 self.model.tab.browser.selection = Some(index);
             } else {
                 self.model.tab.clear_open();

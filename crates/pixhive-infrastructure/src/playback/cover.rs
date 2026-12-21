@@ -14,8 +14,13 @@ pub(super) fn is_audio(path: &Path) -> bool {
         })
 }
 
+const MAX_COVER_FILE_BYTES: u64 = 256 * 1024 * 1024;
+
 pub(super) fn extract_cover(path: &Path) -> Option<(u32, u32, Vec<u8>)> {
     if !is_audio(path) {
+        return None;
+    }
+    if std::fs::metadata(path).ok()?.len() > MAX_COVER_FILE_BYTES {
         return None;
     }
     let tagged_file = Probe::open(path).ok()?.read().ok()?;

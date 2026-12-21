@@ -203,6 +203,7 @@ impl ImageCache {
         let next_set: HashSet<&ImageRequest> = next.iter().collect();
         for r in &self.previous_frame {
             if !displayed_set.contains(r)
+                && !current.contains(r)
                 && next_set.contains(r)
                 && let Some(image) = self.get(r)
             {

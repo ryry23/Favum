@@ -112,7 +112,7 @@ impl Playback {
         #[cfg(windows)]
         {
             self.audio_clock_origin = None;
-            self.inner.stop_audio();
+            self.inner.pause_audio();
         }
     }
 

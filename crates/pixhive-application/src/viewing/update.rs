@@ -202,10 +202,10 @@ impl ViewerService {
                 let seconds = (snapshot.position + delta).clamp(0., duration);
                 self.seek_media_to(seconds);
             }
-            ViewerCommand::SetVolume(next) if self.viewing_media() => {
+            ViewerCommand::SetVolume(next) if self.viewing_media() && next.is_finite() => {
                 self.change_volume(next);
             }
-            ViewerCommand::StepVolume(delta) if self.viewing_media() => {
+            ViewerCommand::StepVolume(delta) if self.viewing_media() && delta.is_finite() => {
                 self.change_volume(self.model.media_state.volume() + delta);
             }
             _ => {}
@@ -278,8 +278,9 @@ impl ViewerService {
                 self.save();
             }
             ViewerCommand::RevealCurrentFolder => {
-                self.reveal_current();
-                self.save();
+                if self.reveal_current() {
+                    self.save();
+                }
             }
             ViewerCommand::OpenHome => self.open_home(),
             ViewerCommand::ToggleBookmark(path)

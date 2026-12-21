@@ -21,7 +21,7 @@ impl Sidebar {
     pub(crate) fn drag_width(&mut self, x: f32, still_resizing: bool) -> bool {
         self.resizing = still_resizing;
         if still_resizing {
-            self.width = x;
+            self.width = x.max(152.);
         }
         still_resizing
     }

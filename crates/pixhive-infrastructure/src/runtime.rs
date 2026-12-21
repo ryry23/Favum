@@ -28,7 +28,13 @@ fn media_changed(prev: Option<&MediaSnapshot>, next: &MediaSnapshot) -> bool {
     prev.generation != next.generation
         || prev.frame_id != next.frame_id
         || (prev.position - next.position).abs() > f64::EPSILON
+        || prev.duration != next.duration
+        || prev.path != next.path
+        || prev.has_video != next.has_video
+        || prev.width != next.width
+        || prev.height != next.height
         || prev.playing != next.playing
+        || prev.ended != next.ended
         || prev.ready != next.ready
         || prev.error != next.error
         || (prev.volume - next.volume).abs() > f32::EPSILON
@@ -100,5 +106,42 @@ impl EffectRunner for Runtime {
             events.push(BackgroundEvent::Media(snapshot));
         }
         events
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::path::PathBuf;
+
+    #[test]
+    fn media_changed_detects_all_snapshot_fields() {
+        let base = MediaSnapshot::default();
+        assert!(media_changed(None, &base));
+        assert!(!media_changed(Some(&base), &base));
+
+        let mut ended = base.clone();
+        ended.ended = true;
+        assert!(media_changed(Some(&base), &ended));
+
+        let mut duration = base.clone();
+        duration.duration = 12.5;
+        assert!(media_changed(Some(&base), &duration));
+
+        let mut path = base.clone();
+        path.path = PathBuf::from("a.mp4");
+        assert!(media_changed(Some(&base), &path));
+
+        let mut has_video = base.clone();
+        has_video.has_video = true;
+        assert!(media_changed(Some(&base), &has_video));
+
+        let mut width = base.clone();
+        width.width = 640;
+        assert!(media_changed(Some(&base), &width));
+
+        let mut height = base.clone();
+        height.height = 480;
+        assert!(media_changed(Some(&base), &height));
     }
 }

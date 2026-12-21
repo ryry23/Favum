@@ -39,8 +39,8 @@ fn main() {
                     size(px(state.width), px(state.height)),
                 );
                 if !cx.displays().iter().any(|d| {
-                    d.bounds()
-                        .contains(&point(px(state.x + state.width / 2.), px(state.y + 14.)))
+                    d.visible_bounds()
+                        .contains(&point(px(state.x + state.width / 2.), px(state.y + 18.)))
                 }) {
                     return None;
                 }

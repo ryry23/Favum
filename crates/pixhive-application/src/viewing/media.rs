@@ -95,6 +95,7 @@ impl MediaState {
     }
 
     pub(super) fn set_position(&mut self, position: f64) {
+        self.pending_seek = None;
         self.snapshot.position = position;
     }
 

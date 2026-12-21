@@ -72,8 +72,12 @@ impl Shelf {
         }
         for list in [&mut self.roots, &mut self.bookmarks, &mut self.recent] {
             for entry in list.iter_mut() {
-                if entry.as_path() == requested {
-                    *entry = canonical.to_path_buf();
+                if let Ok(rel) = entry.strip_prefix(requested) {
+                    *entry = if rel.as_os_str().is_empty() {
+                        canonical.to_path_buf()
+                    } else {
+                        canonical.join(rel)
+                    };
                 }
             }
             let mut unique = Vec::with_capacity(list.len());
@@ -203,5 +207,18 @@ mod tests {
         );
         assert!(lib.can_explore(None, Path::new("x/y/z")));
         assert!(!lib.can_explore(None, Path::new("other")));
+    }
+
+    #[test]
+    fn align_root_updates_descendant_bookmarks_and_recent() {
+        let mut lib = Shelf::default();
+        lib.register_root(PathBuf::from("old"));
+        lib.add_bookmark(PathBuf::from("old/sub/book"));
+        lib.remember_recent(PathBuf::from("old/sub"));
+        lib.align_root(Path::new("old"), Path::new("new"));
+
+        assert_eq!(lib.roots(), &[PathBuf::from("new")]);
+        assert_eq!(lib.bookmarks(), &[PathBuf::from("new/sub/book")]);
+        assert_eq!(lib.recent(), &[PathBuf::from("new/sub")]);
     }
 }

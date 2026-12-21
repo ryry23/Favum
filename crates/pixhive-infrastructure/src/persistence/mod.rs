@@ -119,9 +119,9 @@ fn write_settings(directory: PathBuf, slot: Arc<(Mutex<SaveSlot>, Condvar)>) {
                     break;
                 }
                 let wait = remaining.min(Duration::from_millis(200));
-                let (next, timeout) = wake.wait_timeout(guard, wait).unwrap();
+                let (next, _timeout) = wake.wait_timeout(guard, wait).unwrap();
                 guard = next;
-                if guard.hurry || guard.stop || timeout.timed_out() {
+                if guard.hurry || guard.stop {
                     break;
                 }
             }
@@ -131,7 +131,9 @@ fn write_settings(directory: PathBuf, slot: Arc<(Mutex<SaveSlot>, Condvar)>) {
         };
         let mark = guard.queued;
         drop(guard);
-        let _ = write_file(&directory, &settings);
+        if let Err(err) = write_file(&directory, &settings) {
+            eprintln!("設定の保存に失敗しました: {err}");
+        }
         let mut guard = lock.lock().unwrap();
         #[cfg(test)]
         {
@@ -153,8 +155,13 @@ fn write_file(directory: &Path, settings: &AppSettings) -> Result<(), String> {
     }
     std::fs::create_dir_all(directory).map_err(|e| e.to_string())?;
     let text = ron::to_string(&SettingsDto::from(settings)).map_err(|e| e.to_string())?;
-    let temp = directory.join("app-settings.ron.tmp");
-    std::fs::write(&temp, text).map_err(|e| e.to_string())?;
+    use std::io::Write;
+    let temp = directory.join(format!("app-settings.{}.ron.tmp", std::process::id()));
+    {
+        let mut file = std::fs::File::create(&temp).map_err(|e| e.to_string())?;
+        file.write_all(text.as_bytes()).map_err(|e| e.to_string())?;
+        file.sync_all().map_err(|e| e.to_string())?;
+    }
     std::fs::rename(temp, directory.join("app-settings.ron")).map_err(|e| e.to_string())
 }
 

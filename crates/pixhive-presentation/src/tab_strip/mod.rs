@@ -85,7 +85,7 @@ impl Viewer {
             t.hover_tab
                 .filter(|_| tab_tip_ready(t.tip_at, Instant::now()))
         });
-        let edge = layout::thumbnail_request(PREVIEW_WIDTH, window.scale_factor()).min(512);
+        let edge = layout::view_bound(PREVIEW_WIDTH, window.scale_factor()).min(512);
         let id = self.service.update_tab_preview(index, edge);
         self.title_bar.update(cx, |t, _| {
             if t.preview.id != id {
@@ -99,6 +99,9 @@ impl Viewer {
                 image::RgbaImage::from_raw(image.size[0] as u32, image.size[1] as u32, image.rgba)
         {
             self.title_bar.update(cx, |t, _| {
+                if let Some(old) = t.preview.image.take() {
+                    let _ = window.drop_image(old);
+                }
                 t.preview.image = Some(Arc::new(RenderImage::new(vec![image::Frame::new(buffer)])));
             });
         }

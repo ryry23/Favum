@@ -146,6 +146,11 @@ type CachedPdf = (PathBuf, (SystemTime, u64), Arc<Pdf>);
 
 static PDF_CACHE: LazyLock<Mutex<Option<CachedPdf>>> = LazyLock::new(|| Mutex::new(None));
 
+#[expect(dead_code, reason = "helper for clearing PDF cache when tabs close")]
+pub fn clear_cache() {
+    *PDF_CACHE.lock().unwrap() = None;
+}
+
 fn open(path: &Path) -> Result<Arc<Pdf>, String> {
     let meta = fs::metadata(path).map_err(|e| e.to_string())?;
     let stamp = (
@@ -158,10 +163,18 @@ fn open(path: &Path) -> Result<Arc<Pdf>, String> {
     {
         return Ok(Arc::clone(pdf));
     }
+    use std::io::Read;
     if meta.len() > MAX_PDF_BYTES {
         return Err("ファイルが大きすぎます".into());
     }
-    let bytes = fs::read(path).map_err(|e| e.to_string())?;
+    let file = fs::File::open(path).map_err(|e| e.to_string())?;
+    let mut bytes = Vec::new();
+    file.take(MAX_PDF_BYTES.saturating_add(1))
+        .read_to_end(&mut bytes)
+        .map_err(|e| e.to_string())?;
+    if bytes.len() as u64 > MAX_PDF_BYTES {
+        return Err("ファイルが大きすぎます".into());
+    }
     let pdf = Arc::new(Pdf::new(bytes).map_err(|error| {
         let text = error.to_string();
         let lower = text.to_ascii_lowercase();

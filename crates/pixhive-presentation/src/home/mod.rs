@@ -257,6 +257,12 @@ impl Viewer {
         let bottom_pad = 36.;
 
         if bookmarks.is_empty() && roots.is_empty() {
+            let _ = self.image_cache.update(cx, |cache, _| {
+                cache.prepare(&[], &[], |image| {
+                    let _ = window.drop_image(image);
+                })
+            });
+            self.service.request_images(&[], &[], Vec::new());
             return div()
                 .size_full()
                 .flex()
@@ -297,9 +303,7 @@ impl Viewer {
                 let _ = window.drop_image(image);
             })
         });
-        if !keep.is_empty() || !missing.is_empty() {
-            self.service.request_images(&keep, &cover_wanted, missing);
-        }
+        self.service.request_images(&keep, &cover_wanted, missing);
 
         let max_scroll = (est_h - height).max(0.);
         let content_left = split + ((width - content_w) / 2.).max(SIDE_PAD);

@@ -63,6 +63,13 @@ thread_local! {
     static ZIP_CACHE: RefCell<Option<CachedZip>> = const { RefCell::new(None) };
 }
 
+#[expect(dead_code, reason = "helper for clearing ZIP cache when tabs close")]
+pub fn clear_zip_cache() {
+    ZIP_CACHE.with(|cell| {
+        *cell.borrow_mut() = None;
+    });
+}
+
 pub(super) fn with_zip<T>(
     path: &Path,
     stamp: (SystemTime, u64),

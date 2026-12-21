@@ -432,7 +432,7 @@ fn recent_submenu(
     y: f32,
     w: f32,
     cx: &mut Context<Viewer>,
-) -> Option<Div> {
+) -> Option<Stateful<Div>> {
     if recent.is_empty() {
         return None;
     }
@@ -443,7 +443,10 @@ fn recent_submenu(
         let sub_w = x.clamp(180., 640.);
         ((x - sub_w).max(0.), sub_w)
     };
-    let mut sub = panel_width(left, y + 36., sub_w);
+    let mut sub = panel_width(left, y + 36., sub_w)
+        .id("recent-submenu")
+        .max_h(px(360.))
+        .overflow_y_scroll();
     for (index, path) in recent.into_iter().enumerate() {
         let open = path.clone();
         sub = sub.child(recent_row(("recent", index), wrapped_path(&path)).on_click(

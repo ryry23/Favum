@@ -89,7 +89,8 @@ impl TabDrag {
     }
     pub(crate) fn destination(&self) -> Option<usize> {
         let slot = self.slot?;
-        Some(slot - usize::from(slot > self.from))
+        let target = slot - usize::from(slot > self.from);
+        (target != self.from).then_some(target)
     }
 }
 
@@ -161,5 +162,22 @@ mod tests {
             }
         }
         assert_eq!(split_width(900., 280.), 280.);
+    }
+    #[test]
+    fn destination_returns_none_when_dragging_onto_self() {
+        let d = super::TabDrag {
+            from: 1,
+            start: 420.,
+            moving: true,
+            slot: Some(1),
+        };
+        assert_eq!(d.destination(), None);
+        let d2 = super::TabDrag {
+            from: 1,
+            start: 420.,
+            moving: true,
+            slot: Some(2),
+        };
+        assert_eq!(d2.destination(), None);
     }
 }

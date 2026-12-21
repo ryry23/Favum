@@ -170,20 +170,22 @@ fn decode_with_options(
         if format == Some(ImageFormat::Jpeg) {
             return decode_jpeg_file(path, frame_w, frame_h).map_err(|e| e.to_string().into());
         }
-        full(ImageReader::open(path)?, edge)
+        full(ImageReader::open(path)?.with_guessed_format()?, edge)
     })();
     result.map_err(|e| ImagingError::Message(e.to_string()))
 }
 fn decode_jpeg_file(path: &Path, frame_w: u32, frame_h: u32) -> Result<DecodedImage, ImagingError> {
-    let len = std::fs::metadata(path)
-        .map_err(|e| ImagingError::Message(e.to_string()))?
-        .len();
-    if len > MAX_ALLOC {
+    use std::io::Read;
+    let file = std::fs::File::open(path).map_err(|e| ImagingError::Message(e.to_string()))?;
+    let mut bytes = Vec::new();
+    file.take(MAX_ALLOC.saturating_add(1))
+        .read_to_end(&mut bytes)
+        .map_err(|e| ImagingError::Message(e.to_string()))?;
+    if bytes.len() as u64 > MAX_ALLOC {
         return Err(ImagingError::Message(
             "size of image file exceeds maximum allowed size".into(),
         ));
     }
-    let bytes = std::fs::read(path).map_err(|e| ImagingError::Message(e.to_string()))?;
     decode_bytes(&bytes, frame_w, frame_h)
 }
 fn normalize_gif_delay_ms(numer: u32, denom: u32) -> u32 {
@@ -359,8 +361,7 @@ fn scaled_jpeg(bytes: &[u8], edge: u32) -> ScaledJpeg {
     };
     let (width, height) = (u32::from(info.width), u32::from(info.height));
     let channels = match info.pixel_format {
-        PixelFormat::L8 => 1,
-        PixelFormat::RGB24 => 3,
+        PixelFormat::L8 | PixelFormat::RGB24 => 4,
         _ => return ScaledJpeg::Full,
     };
     if width > MAX_SIDE || height > MAX_SIDE {

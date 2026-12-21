@@ -29,7 +29,10 @@ impl AudioOut {
             wFormatTag: WAVE_FORMAT_PCM as u16,
             nChannels: channels,
             nSamplesPerSec: sample_rate.max(1),
-            nAvgBytesPerSec: sample_rate.max(1) * u32::from(block_align),
+            nAvgBytesPerSec: sample_rate
+                .max(1)
+                .checked_mul(u32::from(block_align))
+                .ok_or(PlaybackError::AudioFailed)?,
             nBlockAlign: block_align,
             wBitsPerSample: 16,
             cbSize: 0,
@@ -90,6 +93,13 @@ impl AudioOut {
     pub(super) fn start(&self) -> Result<(), PlaybackError> {
         // SAFETY: client was initialized on this playback thread.
         unsafe { self.client.Start() }.map_err(|_| PlaybackError::AudioFailed)
+    }
+
+    pub(super) fn pause(&self) {
+        // SAFETY: client was initialized on this playback thread.
+        unsafe {
+            let _ = self.client.Stop();
+        }
     }
 
     pub(super) fn stop(&self) {
