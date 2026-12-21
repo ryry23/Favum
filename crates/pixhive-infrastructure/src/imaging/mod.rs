@@ -80,13 +80,31 @@ fn read_header(path: &Path) -> Option<FileHeader> {
         format,
     })
 }
+fn swaps_axes(orientation: Orientation) -> bool {
+    matches!(
+        orientation,
+        Orientation::Rotate90
+            | Orientation::Rotate270
+            | Orientation::Rotate90FlipH
+            | Orientation::Rotate270FlipH
+    )
+}
+fn raw_fallback_orientation(jpeg_orientation: Orientation, raw_orient: Option<u16>) -> Orientation {
+    if jpeg_orientation != Orientation::NoTransforms {
+        return Orientation::NoTransforms;
+    }
+    raw_orient
+        .and_then(|v| u8::try_from(v).ok())
+        .and_then(Orientation::from_exif)
+        .unwrap_or(Orientation::NoTransforms)
+}
 pub(super) fn metadata(path: &Path) -> ImageMetadata {
     if raw_preview::is_raw(path) {
         return raw_preview::read_file(path)
             .ok()
             .and_then(|(bytes, orientation)| {
-                let mut meta = bytes_metadata(&bytes)?;
-                if matches!(orientation, Some(5..=8)) {
+                let (mut meta, jpeg_orientation) = bytes_header(&bytes)?;
+                if swaps_axes(raw_fallback_orientation(jpeg_orientation, orientation)) {
                     std::mem::swap(&mut meta.width, &mut meta.height);
                 }
                 Some(meta)
@@ -117,12 +135,12 @@ fn decode_with_options(
 ) -> Result<DecodedImage, ImagingError> {
     if raw_preview::is_raw(path) {
         let (bytes, raw_orient) = raw_preview::read_file(path).map_err(ImagingError::from)?;
-        let decoded = decode_bytes(&bytes, frame_w, frame_h)?;
-        let orientation = raw_orient
-            .and_then(|v| u8::try_from(v).ok())
-            .and_then(Orientation::from_exif)
+        let jpeg_orientation = bytes_header(&bytes)
+            .map(|(_, orientation)| orientation)
             .unwrap_or(Orientation::NoTransforms);
-        return Ok(raster::orient(decoded, orientation));
+        let decoded = decode_bytes(&bytes, frame_w, frame_h)?;
+        let fallback = raw_fallback_orientation(jpeg_orientation, raw_orient);
+        return Ok(raster::orient(decoded, fallback));
     }
     if extension_is(path, &["jpg", "jpeg", "jpe", "jfif"]) {
         let max_frame = frame_w.max(frame_h);
@@ -545,5 +563,18 @@ mod tests {
         assert_eq!(decode(&tall, 2048, 256).unwrap().size, [128, 256]);
         std::fs::remove_file(wide).unwrap();
         std::fs::remove_file(tall).unwrap();
+    }
+    #[test]
+    fn raw_orientation_is_skipped_when_preview_already_has_orientation() {
+        assert_eq!(
+            raw_fallback_orientation(Orientation::Rotate90, Some(6)),
+            Orientation::NoTransforms
+        );
+        assert_eq!(
+            raw_fallback_orientation(Orientation::NoTransforms, Some(6)),
+            Orientation::Rotate90
+        );
+        assert!(swaps_axes(Orientation::Rotate90));
+        assert!(!swaps_axes(Orientation::Rotate180));
     }
 }
