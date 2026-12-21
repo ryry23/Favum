@@ -1,12 +1,13 @@
-use image::{DynamicImage, ImageFormat, metadata::Orientation};
+use image::{DynamicImage, ImageFormat, ImageReader, Limits, metadata::Orientation};
 use std::{
     fs::File,
-    io::{Read, Seek, SeekFrom},
+    io::{Cursor, Read, Seek, SeekFrom},
     path::Path,
 };
 
 fn read_u16(bytes: &[u8], offset: usize, le: bool) -> Option<u16> {
-    let slice: [u8; 2] = bytes.get(offset..offset + 2)?.try_into().ok()?;
+    let end = offset.checked_add(2)?;
+    let slice: [u8; 2] = bytes.get(offset..end)?.try_into().ok()?;
     Some(if le {
         u16::from_le_bytes(slice)
     } else {
@@ -15,7 +16,8 @@ fn read_u16(bytes: &[u8], offset: usize, le: bool) -> Option<u16> {
 }
 
 fn read_u32(bytes: &[u8], offset: usize, le: bool) -> Option<u32> {
-    let slice: [u8; 4] = bytes.get(offset..offset + 4)?.try_into().ok()?;
+    let end = offset.checked_add(4)?;
+    let slice: [u8; 4] = bytes.get(offset..end)?.try_into().ok()?;
     Some(if le {
         u32::from_le_bytes(slice)
     } else {
@@ -111,14 +113,21 @@ fn extract_exif_thumb_tiff(tiff: &[u8]) -> Option<(&[u8], Orientation)> {
     let ifd0_count = usize::from(read_u16(tiff, ifd0_off, le)?);
     let mut orientation = Orientation::NoTransforms;
     for i in 0..ifd0_count {
-        let entry = ifd0_off + 2 + i * 12;
+        let entry = ifd0_off.checked_add(2)?.checked_add(i.checked_mul(12)?)?;
         if read_u16(tiff, entry, le)? == 0x0112 {
-            let value = read_u16(tiff, entry + 8, le)?;
-            orientation = Orientation::from_exif(value as u8).unwrap_or(Orientation::NoTransforms);
+            let field_type = read_u16(tiff, entry.checked_add(2)?, le)?;
+            let field_count = read_u32(tiff, entry.checked_add(4)?, le)?;
+            if field_type == 3 && field_count == 1 {
+                let value = read_u16(tiff, entry.checked_add(8)?, le)?;
+                orientation =
+                    Orientation::from_exif(value as u8).unwrap_or(Orientation::NoTransforms);
+            }
             break;
         }
     }
-    let ifd1_ptr = ifd0_off + 2 + ifd0_count * 12;
+    let ifd1_ptr = ifd0_off
+        .checked_add(2)?
+        .checked_add(ifd0_count.checked_mul(12)?)?;
     let ifd1_off = read_u32(tiff, ifd1_ptr, le)? as usize;
     if ifd1_off == 0 {
         return None;
@@ -127,12 +136,12 @@ fn extract_exif_thumb_tiff(tiff: &[u8]) -> Option<(&[u8], Orientation)> {
     let mut thumb_off = None;
     let mut thumb_len = None;
     for i in 0..ifd1_count {
-        let entry = ifd1_off + 2 + i * 12;
+        let entry = ifd1_off.checked_add(2)?.checked_add(i.checked_mul(12)?)?;
         let tag = read_u16(tiff, entry, le)?;
-        let field_type = read_u16(tiff, entry + 2, le)?;
+        let field_type = read_u16(tiff, entry.checked_add(2)?, le)?;
         let value = match field_type {
-            3 => u32::from(read_u16(tiff, entry + 8, le)?) as usize,
-            4 => read_u32(tiff, entry + 8, le)? as usize,
+            3 => u32::from(read_u16(tiff, entry.checked_add(8)?, le)?) as usize,
+            4 => read_u32(tiff, entry.checked_add(8)?, le)? as usize,
             _ => continue,
         };
         match tag {
@@ -157,7 +166,13 @@ fn decode_exif_thumb_bytes(
     orientation: Orientation,
     edge: u32,
 ) -> Option<DynamicImage> {
-    let mut img = image::load_from_memory_with_format(thumb, ImageFormat::Jpeg).ok()?;
+    let mut limits = Limits::default();
+    limits.max_alloc = Some(super::MAX_ALLOC);
+    limits.max_image_width = Some(super::MAX_SIDE);
+    limits.max_image_height = Some(super::MAX_SIDE);
+    let mut reader = ImageReader::with_format(Cursor::new(thumb), ImageFormat::Jpeg);
+    reader.limits(limits);
+    let mut img = reader.decode().ok()?;
     let long = img.width().max(img.height());
     if long < edge / 2 {
         return None;
@@ -184,4 +199,59 @@ pub(super) fn decode_exif_thumbnail_file(path: &Path, edge: u32) -> Option<Dynam
     let tiff = read_exif_tiff_file(path)?;
     let (thumb, orientation) = extract_exif_thumb_tiff(&tiff)?;
     decode_exif_thumb_bytes(thumb, orientation, edge)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn read_helpers_handle_offset_overflow() {
+        assert_eq!(read_u16(&[1, 2], usize::MAX, true), None);
+        assert_eq!(read_u32(&[1, 2, 3, 4], usize::MAX - 1, true), None);
+    }
+
+    #[test]
+    fn orientation_tag_ignores_non_short_field() {
+        let mut tiff = Vec::new();
+        // Big-endian TIFF header with IFD0 at 8
+        tiff.extend_from_slice(b"MM");
+        tiff.extend_from_slice(&42u16.to_be_bytes());
+        tiff.extend_from_slice(&8u32.to_be_bytes());
+        // IFD0: 1 entry (0x0112 as LONG instead of SHORT)
+        tiff.extend_from_slice(&1u16.to_be_bytes());
+        tiff.extend_from_slice(&0x0112u16.to_be_bytes());
+        tiff.extend_from_slice(&4u16.to_be_bytes());
+        tiff.extend_from_slice(&1u32.to_be_bytes());
+        tiff.extend_from_slice(&6u32.to_be_bytes());
+        // IFD1 offset = 26
+        tiff.extend_from_slice(&26u32.to_be_bytes());
+        // IFD1: 2 entries (thumb offset and length)
+        tiff.extend_from_slice(&2u16.to_be_bytes());
+        tiff.extend_from_slice(&0x0201u16.to_be_bytes());
+        tiff.extend_from_slice(&4u16.to_be_bytes());
+        tiff.extend_from_slice(&1u32.to_be_bytes());
+        tiff.extend_from_slice(&56u32.to_be_bytes());
+        tiff.extend_from_slice(&0x0202u16.to_be_bytes());
+        tiff.extend_from_slice(&4u16.to_be_bytes());
+        tiff.extend_from_slice(&1u32.to_be_bytes());
+        tiff.extend_from_slice(&4u32.to_be_bytes());
+        tiff.extend_from_slice(&0u32.to_be_bytes());
+        tiff.extend_from_slice(&[0xFF, 0xD8, 0xFF, 0xD9]);
+        let (_, orientation) = extract_exif_thumb_tiff(&tiff).expect("thumb extracted");
+        assert_eq!(orientation, Orientation::NoTransforms);
+    }
+
+    #[test]
+    fn decode_exif_thumb_rejects_oversized_dimensions() {
+        // Minimal grayscale baseline JPEG SOF0 header claiming 32769 x 1 (exceeds MAX_SIDE).
+        let mut jpeg = vec![0xFF, 0xD8];
+        // SOF0 marker with 1 component
+        jpeg.extend_from_slice(&[0xFF, 0xC0, 0x00, 0x0B, 0x08]);
+        jpeg.extend_from_slice(&1u16.to_be_bytes());
+        jpeg.extend_from_slice(&32769u16.to_be_bytes());
+        jpeg.extend_from_slice(&[0x01, 0x01, 0x11, 0x00]);
+        jpeg.extend_from_slice(&[0xFF, 0xD9]);
+        assert!(decode_exif_thumb_bytes(&jpeg, Orientation::NoTransforms, 256).is_none());
+    }
 }
