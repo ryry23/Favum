@@ -513,7 +513,17 @@ impl Viewer {
                 .cursor_pointer()
                 .child(label)
                 .on_click(cx.listener(move |v, _, _, cx| {
+                    let expand = {
+                        let vm = v.service.view_model();
+                        let expanded = vm.is_expanded(group, &path, &path);
+                        let known = vm.tree_known(&path);
+                        let empty = known && vm.tree_folders(&path).is_empty();
+                        nav_tree::should_expand_on_tree_click(expanded, known, empty)
+                    };
                     v.command(nav_name_command(spec.open_with, path.clone()), cx);
+                    if expand {
+                        v.command(nav_toggle_command(group, path.clone()), cx);
+                    }
                 })),
         )
         .into_any_element()

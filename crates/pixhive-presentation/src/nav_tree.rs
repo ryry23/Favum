@@ -61,6 +61,13 @@ fn tree_name_command(path: PathBuf) -> ViewerCommand {
 fn tree_toggle_command(group: NavGroup, path: PathBuf) -> ViewerCommand {
     ViewerCommand::ToggleBranch { group, path }
 }
+pub(super) fn should_expand_on_tree_click(
+    expanded: bool,
+    tree_known: bool,
+    known_empty: bool,
+) -> bool {
+    !expanded && !(tree_known && known_empty)
+}
 
 #[derive(Clone)]
 enum NavRow {
@@ -377,6 +384,28 @@ impl Viewer {
             }))
             .into_any_element()
     }
+    fn on_tree_folder_click(
+        &mut self,
+        group: NavGroup,
+        origin: &Path,
+        path: &Path,
+        cx: &mut Context<Self>,
+    ) {
+        if self.service.view_model().is_picking() {
+            return;
+        }
+        let expand = {
+            let vm = self.service.view_model();
+            let expanded = vm.is_expanded(group, origin, path);
+            let known = vm.tree_known(path);
+            let empty = known && vm.tree_folders(&path.to_path_buf()).is_empty();
+            should_expand_on_tree_click(expanded, known, empty)
+        };
+        self.command(tree_name_command(path.to_path_buf()), cx);
+        if expand {
+            self.command(tree_toggle_command(group, path.to_path_buf()), cx);
+        }
+    }
     fn tree_row(
         &self,
         group: NavGroup,
@@ -468,6 +497,7 @@ impl Viewer {
             )
             .child(self.tree_row_toggle(group, &origin, &path, sticky, cx));
         let folder_kind = if sticky { "sticky-folder" } else { "folder" };
+        let toggle_origin = origin.clone();
         row.child(
             div()
                 .id((
@@ -494,9 +524,7 @@ impl Viewer {
                 .min_w_0()
                 .child(div().min_w_0().truncate().child(display_name))
                 .on_click(cx.listener(move |v, _, _, cx| {
-                    if !v.service.view_model().is_picking() {
-                        v.command(tree_name_command(select.clone()), cx);
-                    }
+                    v.on_tree_folder_click(group, &toggle_origin, &select, cx);
                 })),
         )
         .into_any_element()
@@ -782,6 +810,14 @@ mod tests {
                 path
             }
         );
+    }
+    #[test]
+    fn should_expand_on_tree_click_only_when_closed_and_not_known_empty() {
+        assert!(super::should_expand_on_tree_click(false, false, false));
+        assert!(super::should_expand_on_tree_click(false, true, false));
+        assert!(!super::should_expand_on_tree_click(false, true, true));
+        assert!(!super::should_expand_on_tree_click(true, false, false));
+        assert!(!super::should_expand_on_tree_click(true, true, false));
     }
     #[test]
     fn reveal_nav_offset_pins_active_below_sticky_header() {
