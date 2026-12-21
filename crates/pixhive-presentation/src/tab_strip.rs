@@ -250,7 +250,7 @@ impl Viewer {
                 .h(px(h))
                 .overflow_hidden()
                 .rounded(px(4.))
-                .bg(rgb(0x181818))
+                .bg(rgb(theme::BG_TAB_IDLE))
                 .children(preview_image.map(|data| {
                     img(data.clone())
                         .absolute()
@@ -272,10 +272,15 @@ impl Viewer {
                 div()
                     .min_w_0()
                     .truncate()
-                    .text_color(rgb(0xffffff))
+                    .text_color(rgb(theme::TEXT_WHITE))
                     .child(name),
             )
-            .children(progress.map(|text| div().flex_none().text_color(rgb(0x9fa3aa)).child(text)));
+            .children(progress.map(|text| {
+                div()
+                    .flex_none()
+                    .text_color(rgb(theme::TEXT_DIM))
+                    .child(text)
+            }));
         let card_width = if preview.is_some() {
             PREVIEW_WIDTH.min((limit - 16.).max(1.)) + 12.
         } else {
@@ -288,9 +293,9 @@ impl Viewer {
                 .left(px(left))
                 .max_w(px(card_width))
                 .p(px(6.))
-                .bg(rgb(0x202226))
+                .bg(rgb(theme::BG_TAB_PREVIEW))
                 .border_1()
-                .border_color(rgb(0x3a3d45))
+                .border_color(rgb(theme::BORDER_TAB_PREVIEW))
                 .rounded(px(6.))
                 .flex()
                 .flex_col()
@@ -490,7 +495,7 @@ fn tab_close_button(
             theme::BG_HOVER
         }))
         .cursor_pointer()
-        .hover(|s| s.bg(rgb(0x51565e)))
+        .hover(|s| s.bg(rgb(theme::BG_TAB_CLOSE_HOVER)))
         .font_family("Segoe MDL2 Assets")
         .text_size(px(9.))
         .child("\u{e8bb}")

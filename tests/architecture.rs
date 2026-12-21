@@ -514,3 +514,31 @@ fn viewer_service_does_not_implement_deref() {
         );
     }
 }
+
+fn strip_test_mod(source: &str) -> &str {
+    source
+        .split_once("#[cfg(test)]")
+        .map_or(source, |(head, _)| head)
+}
+
+#[test]
+fn presentation_uses_theme_constants_for_hex_colors() {
+    let manifest_dir = Path::new(env!("CARGO_MANIFEST_DIR"));
+    let pres_src = manifest_dir
+        .join("crates")
+        .join("pixhive-presentation")
+        .join("src");
+    for path in sources(&pres_src) {
+        if path.file_name().is_some_and(|n| n == "theme.rs") {
+            continue;
+        }
+        let source = std::fs::read_to_string(&path).unwrap();
+        let body = strip_test_mod(&source);
+        let clean = strip_comments_and_literals(body);
+        assert!(
+            !clean.contains("rgb(0x") && !clean.contains("rgba(0x"),
+            "{} must use theme.rs constants instead of hardcoded rgb(0x...)/rgba(0x...)",
+            path.display()
+        );
+    }
+}

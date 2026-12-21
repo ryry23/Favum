@@ -80,7 +80,7 @@ fn submenu(label: &'static str, cx: &mut Context<Viewer>) -> Stateful<Div> {
 }
 
 fn separator() -> Div {
-    div().h(px(1.)).bg(rgb(0x48494c))
+    div().h(px(1.)).bg(rgb(theme::BG_MENU_SEPARATOR))
 }
 
 fn wrapped_path(path: &std::path::Path) -> String {
@@ -103,7 +103,7 @@ fn recent_row(id: impl Into<ElementId>, label: impl Into<SharedString>) -> State
         .items_center()
         .cursor_pointer()
         .whitespace_normal()
-        .hover(|d| d.bg(rgb(0x36312d)))
+        .hover(|d| d.bg(rgb(theme::BG_NAV_ACTIVE)))
         .child(label.into())
 }
 
@@ -117,7 +117,7 @@ fn item(id: impl Into<ElementId>, label: impl Into<SharedString>) -> Stateful<Di
         .flex()
         .items_center()
         .cursor_pointer()
-        .hover(|d| d.bg(rgb(0x36312d)))
+        .hover(|d| d.bg(rgb(theme::BG_NAV_ACTIVE)))
         .child(label.into())
 }
 
@@ -132,12 +132,12 @@ fn panel_width(x: f32, y: f32, width: f32) -> Div {
         .top(px(y))
         .w(px(width))
         .p_1()
-        .bg(rgb(0x28292c))
-        .bg(rgb(0x202020))
+        .bg(rgb(theme::BG_MENU))
+        .bg(rgb(theme::BG_MENU_SUB))
         .rounded_md()
         .text_size(px(13.))
         .border_1()
-        .border_color(rgb(0x47494c))
+        .border_color(rgb(theme::BORDER_MENU))
         .occlude()
         .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
         .on_mouse_down(MouseButton::Right, |_, _, cx| cx.stop_propagation())

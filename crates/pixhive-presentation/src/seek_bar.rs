@@ -293,14 +293,14 @@ impl Viewer {
         root = root.child(if footer.floating {
             panel
                 .rounded(px(8.))
-                .bg(rgba(0x141414e0))
+                .bg(rgba(theme::BG_FOOTER_FLOATING))
                 .border_1()
-                .border_color(rgb(0x3e3e3e))
+                .border_color(rgb(theme::BORDER_FOOTER_FLOATING))
         } else {
             panel
-                .bg(rgb(0x141414))
+                .bg(rgb(theme::BG_FOOTER))
                 .border_t_1()
-                .border_color(rgb(0x303030))
+                .border_color(rgb(theme::BORDER_SUBTLE))
         });
         if track.width <= 0. || (media && !enabled) {
             return root;
@@ -420,7 +420,7 @@ impl Viewer {
                 .top(px(top - 2.))
                 .w(px(total + 4.))
                 .h(px(preview_h + 4.))
-                .bg(rgb(0x111111)),
+                .bg(rgb(theme::BG_SEEK_RAIL)),
         );
         for i in order {
             let w = widths[i];
@@ -431,7 +431,7 @@ impl Viewer {
                     .top(px(top))
                     .w(px(w))
                     .h(px(preview_h))
-                    .bg(rgb(0x1c1c1c)),
+                    .bg(rgb(theme::BG_SEEK_PREVIEW)),
             );
             if let Some(request) = requests.get(i) {
                 let cache = self.image_cache.read(cx);

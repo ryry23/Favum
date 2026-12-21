@@ -119,7 +119,7 @@ fn section_break() -> Div {
         .flex_none()
         .w_full()
         .py(px(8.))
-        .child(div().h(px(2.)).w_full().bg(rgb(0x8a7d72)))
+        .child(div().h(px(2.)).w_full().bg(rgb(theme::BG_DROP_INDICATOR)))
 }
 
 impl Viewer {
@@ -236,8 +236,11 @@ impl Viewer {
             .items_center()
             .justify_center()
             .rounded(px(4.))
-            .text_color(rgb(0x999999))
-            .hover(|s| s.bg(rgb(0x3a3a3d)).text_color(rgb(theme::TEXT_PRIMARY)))
+            .text_color(rgb(theme::TEXT_SUBTLE))
+            .hover(|s| {
+                s.bg(rgb(theme::BG_ICON_HOVER))
+                    .text_color(rgb(theme::TEXT_PRIMARY))
+            })
             .cursor_pointer()
             .child(if open { "▾" } else { "▸" })
             .on_click(cx.listener(move |v, _, _, cx| {
@@ -434,7 +437,7 @@ impl Viewer {
             .top(px(title_bar::HEIGHT))
             .bottom_0()
             .w(px(split))
-            .bg(rgb(0x171717))
+            .bg(rgb(theme::BG_NAV_OPENED))
             .text_size(px(13.))
             .overflow_hidden()
             .on_scroll(cx.listener(|v, e: &ScrollEvent, _, cx| {
@@ -453,10 +456,10 @@ impl Viewer {
             .top(px(title_bar::HEIGHT))
             .bottom_0()
             .w(px(5.))
-            .bg(rgb(0x353639))
-            .bg(rgb(0x101010))
+            .bg(rgb(theme::BG_TREE_BADGE))
+            .bg(rgb(theme::BG_LIST))
             .border_l_1()
-            .border_color(rgb(0x303030))
+            .border_color(rgb(theme::BORDER_SUBTLE))
             .cursor_col_resize()
             .on_mouse_down(
                 MouseButton::Left,

@@ -128,7 +128,7 @@ impl Viewer {
         if enabled {
             button = button
                 .cursor_pointer()
-                .hover(|b| b.bg(rgb(0x404248)))
+                .hover(|b| b.bg(rgb(theme::BG_TITLE_BUTTON_HOVER)))
                 .on_hover(cx.listener(move |v, over: &bool, _, cx| {
                     v.title_bar.update(cx, |t, _| {
                         if *over {
@@ -158,7 +158,7 @@ impl Viewer {
                         .text_sm()
                         .px_2()
                         .py_1()
-                        .bg(rgb(0x34363b))
+                        .bg(rgb(theme::BG_TITLE_BUTTON_ACTIVE))
                         .child(label),
                 );
             }

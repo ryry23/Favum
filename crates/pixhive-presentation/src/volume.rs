@@ -221,7 +221,7 @@ impl Viewer {
                 button = button.cursor_pointer();
             }
             if over {
-                button = button.rounded(px(5.)).bg(rgb(0x373431));
+                button = button.rounded(px(5.)).bg(rgb(theme::BG_VOLUME_ACTIVE));
             }
             root = root.child(button.child(icon));
         }
@@ -242,7 +242,7 @@ impl Viewer {
                     .items_center()
                     .justify_center()
                     .text_size(px(12.))
-                    .text_color(rgb(0x9fa3aa))
+                    .text_color(rgb(theme::TEXT_DIM))
                     .whitespace_nowrap()
                     .child(label),
             );
@@ -259,9 +259,9 @@ impl Viewer {
                     .w(px(28.))
                     .h(px(f.top - m.popup_top()))
                     .rounded(px(6.))
-                    .bg(rgb(0x1e1e1e))
+                    .bg(rgb(theme::BG_POPUP))
                     .border_1()
-                    .border_color(rgb(0x3a3a3a))
+                    .border_color(rgb(theme::BORDER_POPUP))
                     .cursor_pointer(),
             );
             for (w, height, ty, color) in [
@@ -304,7 +304,7 @@ impl Viewer {
                 .top(px(bottom))
                 .w(px(1.))
                 .h(px(track.center - bottom))
-                .bg(rgb(0xe5dcd2)),
+                .bg(rgb(theme::BG_VOLUME_FILL)),
         )
         .child(
             div()
@@ -313,7 +313,7 @@ impl Viewer {
                 .top(px(track.center - 3.))
                 .size(px(6.))
                 .rounded_full()
-                .bg(rgba(0xf5f5f5c0)),
+                .bg(rgba(theme::BG_VOLUME_TRACK)),
         )
         .child(
             div()
@@ -323,9 +323,9 @@ impl Viewer {
                 .w(px(width))
                 .h(px(24.))
                 .rounded(px(5.))
-                .bg(rgb(0x1e1e1e))
+                .bg(rgb(theme::BG_POPUP))
                 .border_1()
-                .border_color(rgb(0x4a4a4a))
+                .border_color(rgb(theme::BORDER_POPUP_STRONG))
                 .flex()
                 .items_center()
                 .justify_center()

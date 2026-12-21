@@ -576,8 +576,8 @@ impl Viewer {
             .id("viewer")
             .track_focus(&self.focus)
             .size_full()
-            .bg(rgb(0x000000))
-            .text_color(rgb(0xffffff))
+            .bg(rgb(theme::BG_BLACK))
+            .text_color(rgb(theme::TEXT_WHITE))
             .font_family("Meiryo")
             .relative();
         let mut root = self.bind_root_events(root, width, height, fullscreen, frame, cx);

@@ -55,7 +55,7 @@ fn section_heading(title: &'static str) -> Div {
     div()
         .text_sm()
         .font_weight(FontWeight::SEMIBOLD)
-        .text_color(rgb(0xe8e2dc))
+        .text_color(rgb(theme::TEXT_HOME_HEADING))
         .mb(px(12.))
         .child(title)
 }
@@ -125,9 +125,9 @@ impl Viewer {
             .h(px(CARD_H))
             .rounded(px(6.))
             .overflow_hidden()
-            .bg(rgb(0x1a1a1a))
+            .bg(rgb(theme::BG_HOME_CARD))
             .border_1()
-            .border_color(rgb(0x2a2a2a))
+            .border_color(rgb(theme::BORDER_HOME_CARD))
             .hover(|d| d.border_color(rgb(sidebar::SAND)))
             .cursor_pointer()
             .on_mouse_down(
@@ -179,8 +179,8 @@ impl Viewer {
                     .h(px(44.))
                     .bg(gpui::linear_gradient(
                         180.,
-                        gpui::linear_color_stop(rgba(0x00000000), 0.),
-                        gpui::linear_color_stop(rgba(0x000000d8), 1.),
+                        gpui::linear_color_stop(rgba(theme::BG_SCRIM_CLEAR), 0.),
+                        gpui::linear_color_stop(rgba(theme::BG_SCRIM_DARK), 1.),
                     )),
             )
             .child(
@@ -190,7 +190,7 @@ impl Viewer {
                     .right(px(10.))
                     .bottom(px(8.))
                     .text_sm()
-                    .text_color(rgb(0xf2efe9))
+                    .text_color(rgb(theme::TEXT_HOME_TITLE))
                     .truncate()
                     .child(label),
             )
@@ -204,16 +204,19 @@ impl Viewer {
             .w(px(CARD_W))
             .h(px(CARD_H))
             .rounded(px(6.))
-            .bg(rgb(0x161616))
+            .bg(rgb(theme::BG_HOME_ACTION))
             .border_1()
-            .border_color(rgb(0x2a2a2a))
-            .hover(|d| d.border_color(rgb(sidebar::SAND)).bg(rgb(0x1f1d1b)))
+            .border_color(rgb(theme::BORDER_HOME_CARD))
+            .hover(|d| {
+                d.border_color(rgb(sidebar::SAND))
+                    .bg(rgb(theme::BG_HOME_ACTION_HOVER))
+            })
             .cursor_pointer()
             .flex()
             .items_center()
             .justify_center()
             .text_sm()
-            .text_color(rgb(0xd8d2cc))
+            .text_color(rgb(theme::TEXT_WARM))
             .child("もっと見る")
             .on_click(cx.listener(move |v, e: &ClickEvent, _, cx| {
                 cx.stop_propagation();
@@ -275,7 +278,7 @@ impl Viewer {
                             .w(px(INDICATOR_W))
                             .h(px(INDICATOR_H))
                             .rounded(px(2.))
-                            .bg(rgb(0x2c2a28))
+                            .bg(rgb(theme::BG_HOME_PLACEHOLDER))
                             .child(
                                 div()
                                     .absolute()
@@ -406,7 +409,7 @@ impl Viewer {
             ));
         }
         if has_favorites && has_opened {
-            column = column.child(div().w_full().h(px(1.)).bg(rgb(0x2a2724)));
+            column = column.child(div().w_full().h(px(1.)).bg(rgb(theme::BG_HOME_DIVIDER)));
         }
         if has_opened {
             column = column.child(self.home_section(

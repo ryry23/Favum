@@ -98,7 +98,7 @@ impl Viewer {
     ) -> Div {
         let mut pane = div().size_full().text_sm();
         if !self.service.view_model().state().viewing {
-            pane = pane.bg(rgb(0x101010));
+            pane = pane.bg(rgb(theme::BG_LIST));
         }
         let generation = self.service.view_model().generation();
         let (restore_offset, restore_reveal) = self.service.view_model().restore_position();
@@ -210,7 +210,13 @@ impl Viewer {
         if let Some(e) = self.service.view_model().error()
             && self.service.view_model().tab_count() > 0
         {
-            grid = grid.child(div().absolute().bottom_0().bg(rgb(0x422020)).child(e));
+            grid = grid.child(
+                div()
+                    .absolute()
+                    .bottom_0()
+                    .bg(rgb(theme::BG_ERROR))
+                    .child(e),
+            );
         }
         pane = pane.child(grid);
         self.service.remember_offset(self.browser.read(cx).offset);
@@ -220,7 +226,7 @@ impl Viewer {
         let message = if let Some(error) = error {
             div()
                 .text_size(px(14.))
-                .text_color(rgb(0xd8d2cc))
+                .text_color(rgb(theme::TEXT_WARM))
                 .child(error)
         } else if self.service.view_model().favorites_list() {
             div()
@@ -231,7 +237,7 @@ impl Viewer {
                 .child(
                     div()
                         .text_size(px(14.))
-                        .text_color(rgb(0xd8d2cc))
+                        .text_color(rgb(theme::TEXT_WARM))
                         .child("お気に入りはありません"),
                 )
                 .child(
@@ -243,12 +249,12 @@ impl Viewer {
         } else if self.service.view_model().opened_list() {
             div()
                 .text_size(px(14.))
-                .text_color(rgb(0xd8d2cc))
+                .text_color(rgb(theme::TEXT_WARM))
                 .child("フォルダはありません")
         } else {
             div()
                 .text_size(px(14.))
-                .text_color(rgb(0xd8d2cc))
+                .text_color(rgb(theme::TEXT_WARM))
                 .child("空のフォルダ")
         };
         div()
@@ -298,9 +304,9 @@ impl Viewer {
             .size(px(grid.drawn))
             .border_1()
             .rounded_sm()
-            .bg(rgb(0x171717))
+            .bg(rgb(theme::BG_NAV_OPENED))
             .border_color(rgb(if is_selected { 0xc9b8a8 } else { 0x242424 }))
-            .hover(|d| d.border_color(rgb(0x949494)))
+            .hover(|d| d.border_color(rgb(theme::BORDER_THUMB_HOVER)))
             .cursor_pointer()
             .on_click(cx.listener(move |v, e: &ClickEvent, _, cx| {
                 cx.stop_propagation();

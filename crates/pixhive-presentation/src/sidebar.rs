@@ -185,7 +185,10 @@ impl Viewer {
                     .items_center()
                     .justify_center()
                     .rounded(px(4.))
-                    .hover(|s| s.bg(rgb(0x3a3a3d)).text_color(rgb(theme::TEXT_PRIMARY)))
+                    .hover(|s| {
+                        s.bg(rgb(theme::BG_ICON_HOVER))
+                            .text_color(rgb(theme::TEXT_PRIMARY))
+                    })
                     .cursor_pointer()
                     .child(if open { "▾" } else { "▸" })
                     .on_click(cx.listener(move |v, _, _, cx| {
@@ -227,7 +230,7 @@ impl Viewer {
                     .cursor_pointer()
                     .p_1()
                     .text_color(rgb(if marked { SAND } else { 0xb2b2b2 }))
-                    .hover(|s| s.text_color(rgb(0xffffff)))
+                    .hover(|s| s.text_color(rgb(theme::TEXT_WHITE)))
                     .child(glyph(if marked { "\u{e735}" } else { "\u{e734}" }, 15.))
                     .on_click(cx.listener(move |v, _, _, cx| {
                         cx.stop_propagation();
@@ -416,8 +419,11 @@ impl Viewer {
                     .items_center()
                     .justify_center()
                     .rounded(px(4.))
-                    .text_color(rgb(0x999999))
-                    .hover(|s| s.bg(rgb(0x3a3a3d)).text_color(rgb(theme::TEXT_PRIMARY)))
+                    .text_color(rgb(theme::TEXT_SUBTLE))
+                    .hover(|s| {
+                        s.bg(rgb(theme::BG_ICON_HOVER))
+                            .text_color(rgb(theme::TEXT_PRIMARY))
+                    })
                     .cursor_pointer()
                     .child(if open { "▾" } else { "▸" })
                     .on_click(cx.listener(move |v, _, _, cx| {
@@ -462,16 +468,16 @@ impl Render for FullPathTip {
             .px_2()
             .py_1()
             .rounded(px(4.))
-            .bg(rgb(0x232326))
+            .bg(rgb(theme::BG_TOOLTIP))
             .border_1()
-            .border_color(rgb(0x3f3f46))
+            .border_color(rgb(theme::BORDER_TOOLTIP))
             .text_size(px(12.))
             .text_color(rgb(theme::TEXT_PRIMARY))
             .child(self.0.clone())
     }
 }
 pub(super) fn media_icon() -> Div {
-    let ink = rgb(0xa7a7a7);
+    let ink = rgb(theme::TEXT_ICON);
     div()
         .relative()
         .flex_none()
@@ -499,7 +505,7 @@ pub(super) fn media_icon() -> Div {
         )
 }
 pub(super) fn document_icon() -> Div {
-    let ink = rgb(0xa7a7a7);
+    let ink = rgb(theme::TEXT_ICON);
     div()
         .relative()
         .flex_none()
@@ -523,7 +529,7 @@ pub(super) fn document_icon() -> Div {
                 .w(px(36.))
                 .h(px(48.))
                 .border_1()
-                .bg(rgb(0x171717))
+                .bg(rgb(theme::BG_NAV_OPENED))
                 .border_color(ink),
         )
 }
@@ -565,7 +571,7 @@ pub(super) fn folder_icon(large: bool, selected: bool) -> Div {
                 .border(px(stroke))
                 .rounded(px(stroke))
                 .border_color(ink)
-                .bg(rgb(0x282522)),
+                .bg(rgb(theme::BG_NAV_DIVIDER)),
         )
 }
 
