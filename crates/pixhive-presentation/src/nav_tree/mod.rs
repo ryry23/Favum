@@ -1,115 +1,18 @@
+mod chrome;
 mod model;
 
 use super::*;
+use chrome::{nav_action_bar, section_break, sidebar_rule};
 pub(super) use model::should_expand_on_tree_click;
 use model::{
     NAV_ACTION_BAR, NAV_ROW, NAV_STICKY_ELLIPSIS, NAV_STICKY_MAX, NavRow, StickyNavItem,
-    find_active_nav_index, reveal_nav_offset, sticky_nav_items, tree_name_command,
+    find_active_nav_index, nav_rows, reveal_nav_offset, sticky_nav_items, tree_name_command,
     tree_toggle_command, visible_nav,
 };
 use pixhive_application::viewing::NavGroup;
 use std::path::{Path, PathBuf};
 
-fn sidebar_rule() -> Div {
-    div()
-        .flex_none()
-        .ml(px(8. + layout::ROOT_INDENT))
-        .mr_3()
-        .my_1()
-        .h(px(1.))
-        .bg(rgb(theme::RULE))
-}
-fn section_break() -> Div {
-    div()
-        .flex_none()
-        .w_full()
-        .py(px(8.))
-        .child(div().h(px(2.)).w_full().bg(rgb(theme::BG_DROP_INDICATOR)))
-}
-
 impl Viewer {
-    fn collect_tree(
-        &mut self,
-        group: NavGroup,
-        origin: &PathBuf,
-        path: PathBuf,
-        depth: usize,
-        rows: &mut Vec<NavRow>,
-    ) {
-        if depth > 64 {
-            return;
-        }
-        rows.push(NavRow::Folder {
-            group,
-            origin: origin.clone(),
-            path: path.clone(),
-            depth,
-        });
-        if self.service.view_model().is_expanded(group, origin, &path) {
-            self.service.ensure_tree(path.clone());
-            for child in self.service.view_model().tree_folders(&path) {
-                self.collect_tree(group, origin, child, depth + 1, rows);
-            }
-        }
-    }
-    fn nav_rows(&mut self) -> Vec<NavRow> {
-        let mut rows = Vec::new();
-        let opened: Vec<_> = self.service.view_model().opened().cloned().collect();
-        let favorites: Vec<_> = self.service.view_model().favorites().cloned().collect();
-        if opened.is_empty() && favorites.is_empty() {
-            return rows;
-        }
-        rows.push(NavRow::Heading(NavGroup::Favorites));
-        if self.service.view_model().group_open(NavGroup::Favorites) {
-            for (index, path) in favorites.iter().enumerate() {
-                rows.push(NavRow::Root {
-                    group: NavGroup::Favorites,
-                    index,
-                    path: path.clone(),
-                });
-                if self
-                    .service
-                    .view_model()
-                    .is_expanded(NavGroup::Favorites, path, path)
-                {
-                    self.service.ensure_tree(path.clone());
-                    for child in self.service.view_model().tree_folders(path) {
-                        self.collect_tree(NavGroup::Favorites, path, child, 1, &mut rows);
-                    }
-                }
-            }
-        }
-        if !favorites.is_empty() && !opened.is_empty() {
-            rows.push(NavRow::Break);
-        }
-        if !opened.is_empty() {
-            rows.push(NavRow::Heading(NavGroup::Opened));
-            if self.service.view_model().group_open(NavGroup::Opened) {
-                let several = opened.len() > 1;
-                for (index, path) in opened.iter().enumerate() {
-                    rows.push(NavRow::Root {
-                        group: NavGroup::Opened,
-                        index,
-                        path: path.clone(),
-                    });
-                    if self
-                        .service
-                        .view_model()
-                        .is_expanded(NavGroup::Opened, path, path)
-                    {
-                        self.service.ensure_tree(path.clone());
-                        for child in self.service.view_model().tree_folders(path) {
-                            self.collect_tree(NavGroup::Opened, path, child, 1, &mut rows);
-                        }
-                    }
-                    if several && index + 1 < opened.len() {
-                        rows.push(NavRow::Rule);
-                    }
-                }
-            }
-        }
-        rows
-    }
     fn tree_row_toggle(
         &self,
         group: NavGroup,
@@ -330,83 +233,6 @@ impl Viewer {
             NavRow::Rule => sidebar_rule().into_any_element(),
         }
     }
-    fn nav_action_bar(&self, cx: &mut Context<Self>) -> AnyElement {
-        let can_reveal = self.active_nav_target().is_some();
-        let mut reveal_btn = div()
-            .id("nav-reveal-current")
-            .w(px(24.))
-            .h(px(20.))
-            .flex()
-            .items_center()
-            .justify_center()
-            .rounded(px(4.))
-            .text_color(rgb(if can_reveal {
-                theme::TEXT_NAV_ROOT
-            } else {
-                theme::TEXT_SUBTLE
-            }))
-            .child(icons::glyph("\u{e81d}", 13.));
-        if can_reveal {
-            reveal_btn = reveal_btn
-                .cursor_pointer()
-                .hover(|s| {
-                    s.bg(rgb(theme::BG_ICON_HOVER))
-                        .text_color(rgb(theme::TEXT_PRIMARY))
-                })
-                .on_click(cx.listener(|v, _, _, cx| {
-                    cx.stop_propagation();
-                    v.browser.update(cx, |b, _| b.set_reveal_tree(true));
-                    v.command(ViewerCommand::RevealCurrentFolder, cx);
-                }));
-        }
-        let collapse_btn = div()
-            .id("nav-collapse-all")
-            .w(px(24.))
-            .h(px(20.))
-            .flex()
-            .flex_col()
-            .items_center()
-            .justify_center()
-            .rounded(px(4.))
-            .cursor_pointer()
-            .text_color(rgb(theme::TEXT_NAV_ROOT))
-            .hover(|s| {
-                s.bg(rgb(theme::BG_ICON_HOVER))
-                    .text_color(rgb(theme::TEXT_PRIMARY))
-            })
-            .child(div().text_size(px(8.)).line_height(px(6.)).child("⌄"))
-            .child(div().w(px(12.)).h(px(1.)).bg(rgb(theme::TEXT_NAV_ROOT)))
-            .child(div().text_size(px(8.)).line_height(px(6.)).child("⌃"))
-            .on_click(cx.listener(|v, _, _, cx| {
-                cx.stop_propagation();
-                v.browser.update(cx, |b, _| b.set_tree_offset(0.));
-                v.command(ViewerCommand::CollapseAllBranches, cx);
-            }));
-        div()
-            .id("nav-action-bar")
-            .flex_none()
-            .h(px(NAV_ACTION_BAR))
-            .w_full()
-            .px_2()
-            .flex()
-            .items_center()
-            .justify_between()
-            .bg(rgb(theme::BG_SIDEBAR))
-            .border_b_1()
-            .border_color(rgb(theme::BORDER_SUBTLE))
-            .text_size(px(11.5))
-            .text_color(rgb(theme::TEXT_SUBTLE))
-            .child("ナビ")
-            .child(
-                div()
-                    .flex()
-                    .items_center()
-                    .gap_1()
-                    .child(reveal_btn)
-                    .child(collapse_btn),
-            )
-            .into_any_element()
-    }
     fn render_sticky_nav(
         &self,
         nav: &[NavRow],
@@ -451,7 +277,7 @@ impl Viewer {
         h: f32,
         cx: &mut Context<Self>,
     ) -> Option<(AnyElement, AnyElement, f32)> {
-        let nav = self.nav_rows();
+        let nav = nav_rows(&mut self.service);
         if nav.is_empty() {
             return None;
         }
@@ -537,7 +363,7 @@ impl Viewer {
             .flex()
             .flex_col()
             .bg(rgb(theme::BG_NAV_OPENED))
-            .child(self.nav_action_bar(cx))
+            .child(nav_action_bar(self.active_nav_target().is_some(), cx))
             .child(tree)
             .into_any_element();
         let divider = div()

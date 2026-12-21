@@ -83,24 +83,35 @@ lib.rs (Viewer)       （子 Entity 接続・コマンド振り分け・poll・�
 4. `sidebar.rs` のナビ共通計算（`nav_id`, `nav_bg`, `is_nav_selected`, `rule_color`, `split_bracket_prefix`）と単体テスト → 新規 `nav_item.rs` へ分離し、`sidebar.rs` と `nav_tree.rs` の相互依存を解消。
    - `lib.rs` 以外から `sidebar::` への参照は 0 件になった。
 
-### Phase 2: 肥大パネルの「純粋モデル / 描画」分離（一部完了: 2026-12-21）
+### Phase 2: 肥大パネルの「純粋モデル / 描画」分離（完了: 2026-12-21）
 
-1. **`nav_tree.rs`（完了: 2026-12-21）**
-   - `nav_tree/model.rs`: `NavRow`、`StickyNavItem`、`sticky_nav_items`、`sticky_nav_height`、`reveal_nav_offset`、`find_active_nav_index`、`visible_nav`、`should_expand_on_tree_click`、`NAV_*` 定数＋単体テスト。
-   - `nav_tree/mod.rs`: ツリー収集・GPUI 描画・イベント登録のみ。
-2. **`menus.rs`（完了: 2026-12-21）**
+1. **`nav_tree`（完了: 2026-12-21）**
+   - `nav_tree/model.rs`: `NavRow`、`StickyNavItem`、`sticky_nav_items`、`sticky_nav_height`、`reveal_nav_offset`、`find_active_nav_index`、`visible_nav`、`should_expand_on_tree_click`、`collect_tree`、`nav_rows`、`NAV_*` 定数＋単体テスト。
+   - `nav_tree/chrome.rs`: `sidebar_rule`、`section_break`、`nav_action_bar` を分離。
+   - `nav_tree/mod.rs`: 389 行。行描画・sticky 描画・パネル組み立てのみ。
+2. **`menus`（完了: 2026-12-21）**
    - `menus/parts.rs`: 共通パーツ（`panel` / `panel_width` / `item` / `submenu` / `separator` / `recent_row` / `wrapped_path`）。
-   - `menus/mod.rs`: `MenuTarget::reserve_height` で高さ見積もりを型に寄せ、`list_menu` の各分岐を個別関数へ分離（`#[expect(clippy::too_many_lines)]` 解消）。
-3. **`seek_bar.rs`（456 行） / `browser.rs`（524 行） / `image_pane.rs`（466 行） / `home/mod.rs`（437 行）（未着手）**
-   - 同様に GPUI 非依存の計算・レイアウト・判定を切り出し、描画関数は「計算 → 組み立て → イベント登録」で 400 行以下に収める。
-4. **長大テストの外出し（完了: 2026-12-21）**
+   - `menus/target.rs`: `MenuTarget` / `Popup`（`reserve_height` を型に集約）。
+   - `menus/mod.rs`: 366 行。`list_menu` の分岐を個別関数へ分離（`#[expect(clippy::too_many_lines)]` 解消）。
+3. **`browser`（完了: 2026-12-21）**
+   - `browser/state.rs`: `Browser` Entity・`visible`・`GridLayout`・`empty_list_message`＋単体テストを分離（`pub(crate)` で公開）。
+   - `browser/mod.rs`: 396 行。スクロール完了タスクとグリッド描画・イベント登録のみ。
+4. **`sidebar`（完了: 2026-12-21）**
+   - `sidebar/state.rs`: `Sidebar` Entity・`NavSpec`・`FullPathTip`・コマンド補助＋単体テストを分離。
+   - `sidebar/mod.rs`: 411 行（元 647 行）。
+5. **`seek_bar` / `image_pane` / `home`（完了: 2026-12-21）**
+   - `seek_bar/preview.rs`: `attach_seek_preview` を `&mut Viewer` に依存しない自由関数へ分離（`seek_bar/mod.rs`: 377 行）。
+   - `image_pane/state.rs`: `ImagePane`・`SlotAnimation`・`Placement`・純粋判定と単体テストを分離（`image_pane/mod.rs`: 322 行）。
+   - `home/state.rs`: `HomeState`・定数・`section_heading` を分離（`home/mod.rs`: 385 行）。
+6. **長大テストの外出し（完了: 2026-12-21）**
    - `keymap/tests.rs`（747 行）、`image_cache/tests.rs`（306 行）へ分離済み。
    - ※ `tab_strip.rs` は `#[cfg(test)]` 付きの 3 行関数が途中にあったための誤計測で、実際のテスト本体は約 70 行のため対象外。
 
-### Phase 3: `lib.rs`（647 行）と `impl Viewer` 分散の整理
+### Phase 3: `lib.rs`（647 行）と `impl Viewer` 分散の整理（一部完了: 2026-12-21）
 
-- `lib.rs` のルート入力ハンドラ（`handle_mouse_move` / `handle_mouse_up` / `handle_key_down` / `handle_left_down` / `handle_scroll`）を分離し、`Viewer` 本体は「子 Entity 接続・コマンド振り分け・`poll_and_sync`・ルート組み立て」に集中させる。
-- 各パネルの描画メソッドで `&mut Viewer` を不要にできるものを「必要な読み取り値 + `cx`（またはコールバック）」へ切り替え、`impl Viewer` が置かれるファイル数を削減する。
+- **`lib.rs` のルート入力ハンドラ分離（完了: 2026-12-21）**
+  - `bind_root_events` / `handle_mouse_move` / `handle_mouse_up` / `handle_key_down` / `handle_left_down` / `handle_scroll` → 新規 `input.rs` へ分離（`lib.rs` は 649 → 362 行）。
+- 各パネルの描画メソッドで `&mut Viewer` を不要にできるものを「必要な読み取り値 + `cx`（またはコールバック）」へ切り替え、`impl Viewer` が置かれるファイル数を削減する（未着手）。
 
 ---
 

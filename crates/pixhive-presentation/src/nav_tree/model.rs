@@ -1,4 +1,4 @@
-use pixhive_application::viewing::{NavGroup, ViewerCommand};
+use pixhive_application::viewing::{NavGroup, ViewerCommand, ViewerService};
 use std::path::{Path, PathBuf};
 
 pub(super) const NAV_ACTION_BAR: f32 = 28.;
@@ -227,6 +227,88 @@ pub(super) fn visible_nav(heights: &[f32], view: f32, offset: &mut f32) -> std::
         }
     }
     start.min(heights.len())..end.min(heights.len())
+}
+
+fn collect_tree(
+    service: &mut ViewerService,
+    group: NavGroup,
+    origin: &PathBuf,
+    path: PathBuf,
+    depth: usize,
+    rows: &mut Vec<NavRow>,
+) {
+    if depth > 64 {
+        return;
+    }
+    rows.push(NavRow::Folder {
+        group,
+        origin: origin.clone(),
+        path: path.clone(),
+        depth,
+    });
+    if service.view_model().is_expanded(group, origin, &path) {
+        service.ensure_tree(path.clone());
+        for child in service.view_model().tree_folders(&path) {
+            collect_tree(service, group, origin, child, depth + 1, rows);
+        }
+    }
+}
+
+pub(super) fn nav_rows(service: &mut ViewerService) -> Vec<NavRow> {
+    let mut rows = Vec::new();
+    let opened: Vec<_> = service.view_model().opened().cloned().collect();
+    let favorites: Vec<_> = service.view_model().favorites().cloned().collect();
+    if opened.is_empty() && favorites.is_empty() {
+        return rows;
+    }
+    rows.push(NavRow::Heading(NavGroup::Favorites));
+    if service.view_model().group_open(NavGroup::Favorites) {
+        for (index, path) in favorites.iter().enumerate() {
+            rows.push(NavRow::Root {
+                group: NavGroup::Favorites,
+                index,
+                path: path.clone(),
+            });
+            if service
+                .view_model()
+                .is_expanded(NavGroup::Favorites, path, path)
+            {
+                service.ensure_tree(path.clone());
+                for child in service.view_model().tree_folders(path) {
+                    collect_tree(service, NavGroup::Favorites, path, child, 1, &mut rows);
+                }
+            }
+        }
+    }
+    if !favorites.is_empty() && !opened.is_empty() {
+        rows.push(NavRow::Break);
+    }
+    if !opened.is_empty() {
+        rows.push(NavRow::Heading(NavGroup::Opened));
+        if service.view_model().group_open(NavGroup::Opened) {
+            let several = opened.len() > 1;
+            for (index, path) in opened.iter().enumerate() {
+                rows.push(NavRow::Root {
+                    group: NavGroup::Opened,
+                    index,
+                    path: path.clone(),
+                });
+                if service
+                    .view_model()
+                    .is_expanded(NavGroup::Opened, path, path)
+                {
+                    service.ensure_tree(path.clone());
+                    for child in service.view_model().tree_folders(path) {
+                        collect_tree(service, NavGroup::Opened, path, child, 1, &mut rows);
+                    }
+                }
+                if several && index + 1 < opened.len() {
+                    rows.push(NavRow::Rule);
+                }
+            }
+        }
+    }
+    rows
 }
 
 #[cfg(test)]

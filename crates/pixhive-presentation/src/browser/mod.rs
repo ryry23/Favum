@@ -1,100 +1,11 @@
-// サムネイル一覧（グリッド計算・スクロール・選択・描画）が Browser の状態を共有するため1ファイルにまとめている。
-// フォルダツリーは nav_tree.rs へ分離済み。
+mod state;
+
 use super::*;
 use pixhive_application::{browsing::FolderContents, loading::ImageRequest};
+pub(crate) use state::Browser;
+use state::{GridLayout, empty_list_message, visible};
 
 const SCROLL_SETTLE_MS: u64 = 50;
-
-pub(super) struct Browser {
-    columns: usize,
-    reveal: bool,
-    tree_offset: f32,
-    reveal_tree: bool,
-    offset: f32,
-    list_width: f32,
-    thumbnail_wheel: f32,
-    generation: Option<u64>,
-    scroll_active: bool,
-    scroll_token: u64,
-}
-impl Browser {
-    pub(super) fn columns(&self) -> usize {
-        self.columns
-    }
-    pub(super) fn set_reveal(&mut self, reveal: bool) {
-        self.reveal = reveal;
-    }
-    pub(super) fn tree_offset(&self) -> f32 {
-        self.tree_offset
-    }
-    pub(super) fn set_tree_offset(&mut self, offset: f32) {
-        self.tree_offset = offset;
-    }
-    pub(super) fn reveal_tree(&self) -> bool {
-        self.reveal_tree
-    }
-    pub(super) fn set_reveal_tree(&mut self, reveal: bool) {
-        self.reveal_tree = reveal;
-    }
-    pub(super) fn scroll_tree(&mut self, delta: f32) {
-        self.tree_offset -= delta;
-    }
-    pub(super) fn anchor_offset(&mut self, old_pitch: f32, new_pitch: f32) {
-        self.offset = layout::anchored_offset(
-            self.offset,
-            self.columns,
-            old_pitch,
-            new_pitch,
-            self.list_width,
-        );
-    }
-    pub(super) fn thumbnail_wheel_steps(&mut self, y: f32, precise: bool) -> i32 {
-        layout::thumbnail_scroll_steps(&mut self.thumbnail_wheel, y, precise)
-    }
-}
-impl Default for Browser {
-    fn default() -> Self {
-        Self {
-            columns: 1,
-            reveal: false,
-            tree_offset: 0.,
-            reveal_tree: false,
-            offset: 0.,
-            list_width: 0.,
-            thumbnail_wheel: 0.,
-            generation: None,
-            scroll_active: false,
-            scroll_token: 0,
-        }
-    }
-}
-impl EventEmitter<ViewerCommand> for Browser {}
-
-fn visible(
-    count: usize,
-    columns: usize,
-    height: f32,
-    pitch: f32,
-    offset: &mut f32,
-) -> std::ops::Range<usize> {
-    let pitch = pitch.max(1.);
-    *offset = offset.clamp(
-        0.,
-        (count.div_ceil(columns) as f32 * pitch - height).max(0.),
-    );
-    ((*offset / pitch).floor() as usize * columns).min(count)
-        ..(((height + *offset) / pitch).ceil() as usize * columns).min(count)
-}
-
-struct GridLayout {
-    columns: usize,
-    pitch: f32,
-    drawn: f32,
-    request_edge: u32,
-    gutter: f32,
-    inset: f32,
-    offset: f32,
-}
 
 impl Viewer {
     fn mark_scroll_active(&mut self, cx: &mut Context<Self>) {
@@ -244,7 +155,11 @@ impl Viewer {
         let mut image_wanted = Vec::new();
         if let Some(c) = contents {
             if count == 0 {
-                grid = grid.child(self.empty_list_message(c.error.clone()));
+                grid = grid.child(empty_list_message(
+                    c.error.clone(),
+                    self.service.view_model().favorites_list(),
+                    self.service.view_model().opened_list(),
+                ));
             }
             for i in range {
                 if let Some(tile) = self.thumbnail_tile(
@@ -282,48 +197,6 @@ impl Viewer {
         pane = pane.child(grid);
         self.service.remember_offset(self.browser.read(cx).offset);
         pane
-    }
-    fn empty_list_message(&self, error: Option<String>) -> Div {
-        let message = if let Some(error) = error {
-            div()
-                .text_size(px(14.))
-                .text_color(rgb(theme::TEXT_WARM))
-                .child(error)
-        } else if self.service.view_model().favorites_list() {
-            div()
-                .flex()
-                .flex_col()
-                .items_center()
-                .gap(px(6.))
-                .child(
-                    div()
-                        .text_size(px(14.))
-                        .text_color(rgb(theme::TEXT_WARM))
-                        .child("お気に入りはありません"),
-                )
-                .child(
-                    div()
-                        .text_size(px(12.))
-                        .text_color(rgb(theme::TEXT_MUTED))
-                        .child("左上の ☆ またはフォルダの右クリックで追加"),
-                )
-        } else if self.service.view_model().opened_list() {
-            div()
-                .text_size(px(14.))
-                .text_color(rgb(theme::TEXT_WARM))
-                .child("フォルダはありません")
-        } else {
-            div()
-                .text_size(px(14.))
-                .text_color(rgb(theme::TEXT_WARM))
-                .child("空のフォルダ")
-        };
-        div()
-            .size_full()
-            .flex()
-            .items_center()
-            .justify_center()
-            .child(message)
     }
     #[expect(
         clippy::too_many_arguments,
@@ -519,21 +392,5 @@ impl Viewer {
         self.menu = Some(menus::Popup::list(position, index, path, file));
         self.submenu_open = false;
         cx.notify();
-    }
-}
-
-#[cfg(test)]
-mod tests {
-    use super::visible;
-    #[test]
-    fn visible_rows_include_partial_edges_and_clamp_after_resize() {
-        let mut y = 170.;
-        assert_eq!(visible(100, 4, 180., 172., &mut y), 0..12);
-        y = 9999.;
-        assert_eq!(visible(10, 4, 172., 172., &mut y), 8..10);
-        assert_eq!(visible(10, 6, 400., 172., &mut y), 0..10);
-        assert_eq!(y, 0.);
-        y = 332.;
-        assert_eq!(visible(10, 2, 332., 332., &mut y), 2..4);
     }
 }

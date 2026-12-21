@@ -1,0 +1,175 @@
+use super::super::*;
+use pixhive_application::loading::AnimationFrame;
+
+pub(super) struct SlotAnimation {
+    pub(super) request: pixhive_application::loading::ImageRequest,
+    pub(super) frames: Arc<Vec<AnimationFrame>>,
+    pub(super) index: usize,
+    pub(super) next_at: Instant,
+    pub(super) current_image: Option<Arc<RenderImage>>,
+}
+
+pub(crate) struct ImagePane {
+    pub(super) clicks: window::ImageClicks,
+    pub(super) direction: Direction,
+    pub(super) wheel_step: Option<Instant>,
+    pub(super) wheel_input: Option<Instant>,
+    pub(super) wheel_sum: f32,
+    pub(super) media_frame: Option<MediaFrame>,
+    pub(super) media_click: bool,
+    pub(super) animations: Vec<SlotAnimation>,
+    pub(super) anim_task: Option<Task<()>>,
+    pub(super) anim_wake_at: Option<Instant>,
+}
+
+impl Default for ImagePane {
+    fn default() -> Self {
+        Self {
+            clicks: Default::default(),
+            direction: Direction::Next,
+            wheel_step: None,
+            wheel_input: None,
+            wheel_sum: 0.,
+            media_frame: None,
+            media_click: false,
+            animations: Vec::new(),
+            anim_task: None,
+            anim_wake_at: None,
+        }
+    }
+}
+
+impl ImagePane {
+    pub fn clear_animations(&mut self, window: &mut Window) {
+        self.anim_task = None;
+        self.anim_wake_at = None;
+        for slot in self.animations.drain(..) {
+            if let Some(image) = slot.current_image {
+                let _ = window.drop_image(image);
+            }
+        }
+    }
+
+    pub fn stop_animations_without_window(&mut self) {
+        self.anim_task = None;
+        self.anim_wake_at = None;
+        self.animations.clear();
+    }
+
+    pub(crate) fn reset_clicks(&mut self) {
+        self.clicks = Default::default();
+    }
+
+    pub(crate) fn reset_media_click(&mut self) {
+        self.clicks = Default::default();
+        self.media_click = false;
+    }
+
+    pub(crate) fn set_direction(&mut self, direction: Direction) {
+        self.direction = direction;
+    }
+
+    pub(crate) fn set_media_click(&mut self, active: bool) {
+        self.media_click = active;
+    }
+
+    pub(crate) fn take_media_click(&mut self) -> bool {
+        std::mem::replace(&mut self.media_click, false)
+    }
+
+    pub(crate) fn should_toggle_maximize(&mut self, in_band: bool, click_count: usize) -> bool {
+        self.clicks.should_toggle(in_band, click_count)
+    }
+
+    pub(crate) fn step_wheel(&mut self, now: Instant, y: f32, precise: bool) -> bool {
+        if self
+            .wheel_input
+            .is_none_or(|t| now.duration_since(t).as_millis() > 250)
+            || self.wheel_sum.signum() != y.signum()
+        {
+            self.wheel_sum = 0.;
+        }
+        self.wheel_input = Some(now);
+        if self
+            .wheel_step
+            .is_some_and(|t| now.duration_since(t).as_millis() < 180)
+        {
+            self.wheel_sum = 0.;
+            return false;
+        }
+        self.wheel_sum += y;
+        if precise && self.wheel_sum.abs() < 40. {
+            return false;
+        }
+        self.wheel_sum = 0.;
+        self.wheel_step = Some(now);
+        true
+    }
+
+    pub(crate) fn cached_media_frame(
+        &self,
+        generation: u64,
+        frame_id: u64,
+    ) -> Option<Arc<RenderImage>> {
+        self.media_frame
+            .as_ref()
+            .filter(|(id, _)| *id == (generation, frame_id))
+            .map(|(_, image)| image.clone())
+    }
+
+    pub(crate) fn replace_media_frame(
+        &mut self,
+        key: (u64, u64),
+        image: Arc<RenderImage>,
+    ) -> Option<Arc<RenderImage>> {
+        self.media_frame.replace((key, image)).map(|(_, old)| old)
+    }
+}
+
+impl EventEmitter<ViewerCommand> for ImagePane {}
+
+#[derive(Clone, Copy)]
+pub(crate) struct Placement {
+    pub left: f32,
+    pub top: f32,
+    pub width: f32,
+    pub height: f32,
+}
+
+pub(super) fn viewing_preview(
+    viewing: bool,
+    preview: &[pixhive_application::loading::ImageRequest],
+) -> bool {
+    viewing && !preview.is_empty()
+}
+
+pub(crate) fn in_maximize_band(x: f32, width: f32) -> bool {
+    width > 0. && (0.15..0.85).contains(&(x / width))
+}
+
+pub(crate) fn horizontal_command(key: &str, to_left: bool) -> ViewerCommand {
+    match (to_left, key) {
+        (true, "left") | (false, "right") => ViewerCommand::Next,
+        _ => ViewerCommand::Previous,
+    }
+}
+
+#[cfg(test)]
+mod input_tests {
+    use super::{ViewerCommand, horizontal_command, in_maximize_band};
+    #[test]
+    fn maximize_stays_in_the_center_band() {
+        assert!(!in_maximize_band(149., 1000.));
+        assert!(in_maximize_band(150., 1000.));
+        assert!(in_maximize_band(849., 1000.));
+        assert!(!in_maximize_band(850., 1000.));
+        assert!(!in_maximize_band(10., 0.));
+    }
+    #[test]
+    fn right_to_left_viewing_reverses_horizontal_keys() {
+        assert_eq!(horizontal_command("left", true), ViewerCommand::Next);
+        assert_eq!(horizontal_command("right", true), ViewerCommand::Previous);
+        assert_eq!(horizontal_command("left", false), ViewerCommand::Previous);
+        assert_eq!(horizontal_command("right", false), ViewerCommand::Next);
+    }
+}

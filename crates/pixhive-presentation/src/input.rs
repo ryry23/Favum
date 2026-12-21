@@ -1,0 +1,290 @@
+use super::*;
+
+impl Viewer {
+    pub(super) fn bind_root_events(
+        &self,
+        root: Stateful<Div>,
+        width: f32,
+        height: f32,
+        fullscreen: bool,
+        frame: layout::Frame,
+        cx: &mut Context<Self>,
+    ) -> Stateful<Div> {
+        let layout::Frame { footer, shown, .. } = frame;
+        let inside = move |p: Point<Pixels>| frame.contains_content(f32::from(p.x), f32::from(p.y));
+        root.on_mouse_down(
+            MouseButton::Navigate(NavigationDirection::Back),
+            cx.listener(move |v, _, _, cx| {
+                if !fullscreen && v.menu.is_none() {
+                    v.command(ViewerCommand::Navigate(Step::Back), cx)
+                }
+            }),
+        )
+        .on_mouse_down(
+            MouseButton::Navigate(NavigationDirection::Forward),
+            cx.listener(move |v, _, _, cx| {
+                if !fullscreen && v.menu.is_none() {
+                    v.command(ViewerCommand::Navigate(Step::Forward), cx)
+                }
+            }),
+        )
+        .capture_any_mouse_down(
+            cx.listener(move |this, event: &MouseDownEvent, window, cx| {
+                if event.button == MouseButton::Right && this.menu.is_some() {
+                    this.menu = None;
+                    this.submenu_open = false;
+                    cx.notify();
+                }
+                if event.button == MouseButton::Middle
+                    && inside(event.position)
+                    && this.service.view_model().state().viewing
+                    && !this.service.view_model().is_picking()
+                {
+                    cx.stop_propagation();
+                    this.escape(window, cx);
+                }
+            }),
+        )
+        .on_mouse_down(
+            MouseButton::Right,
+            cx.listener(move |this, event: &MouseDownEvent, _window, cx| {
+                if inside(event.position)
+                    && this.service.view_model().state().viewing
+                    && !this.service.view_model().is_picking()
+                {
+                    this.hide_volume(cx);
+                    this.clear_seek(cx);
+                    this.menu = Some(menus::Popup::new(event.position));
+                    this.submenu_open = false;
+                    cx.notify();
+                }
+            }),
+        )
+        .on_mouse_move(cx.listener(move |this, e: &MouseMoveEvent, window, cx| {
+            this.handle_mouse_move(e, window, footer, shown, height, cx);
+        }))
+        .on_mouse_up(
+            MouseButton::Left,
+            cx.listener(move |this, e: &MouseUpEvent, window, cx| {
+                this.handle_mouse_up(e, window, footer, cx);
+            }),
+        )
+        .on_key_down(cx.listener(|this, event: &KeyDownEvent, window, cx| {
+            this.handle_key_down(event, window, cx);
+        }))
+        .on_mouse_down(
+            MouseButton::Left,
+            cx.listener(move |this, event: &MouseDownEvent, window, cx| {
+                this.handle_left_down(event, window, frame, width, fullscreen, cx);
+            }),
+        )
+        .on_scroll(cx.listener(move |this, event: &ScrollEvent, _, cx| {
+            this.handle_scroll(event, frame, cx);
+        }))
+    }
+
+    fn handle_mouse_move(
+        &mut self,
+        e: &MouseMoveEvent,
+        window: &Window,
+        footer: layout::FooterRect,
+        shown: bool,
+        height: f32,
+        cx: &mut Context<Self>,
+    ) {
+        if self.title_bar.read(cx).is_dragging() {
+            if e.pressed_button == Some(MouseButton::Left) {
+                self.track_tab(e.position, window, false, cx);
+            } else {
+                self.title_bar.update(cx, |t, _| {
+                    t.cancel_drag();
+                });
+                cx.notify();
+            }
+        }
+        if self.sidebar.read(cx).is_resizing() {
+            let still_resizing = e.pressed_button == Some(MouseButton::Left);
+            let x = f32::from(e.position.x);
+            if self
+                .sidebar
+                .update(cx, |s, _| s.drag_width(x, still_resizing))
+            {
+                cx.notify();
+            }
+        }
+        if self
+            .home
+            .update(cx, |h, _| h.handle_mouse_move(f32::from(e.position.x)))
+        {
+            cx.notify();
+        }
+        if !self.media_pointer(e.position, footer, shown, cx) {
+            self.track_seek_pointer(e.position, footer, height, cx);
+        }
+    }
+
+    fn handle_mouse_up(
+        &mut self,
+        e: &MouseUpEvent,
+        window: &Window,
+        footer: layout::FooterRect,
+        cx: &mut Context<Self>,
+    ) {
+        if self.volume.read(cx).is_dragging() {
+            let m = self.controls(footer);
+            let y = f32::from(e.position.y);
+            let hover = m.in_popup(f32::from(e.position.x), y);
+            self.volume.update(cx, |v, _| v.finish_drag(hover));
+            self.command(ViewerCommand::SetVolume(m.volume_at(y)), cx);
+            return;
+        }
+        self.sidebar.update(cx, |s, _| s.stop_resizing());
+        if let Some(group) = self.home.update(cx, |h, _| h.handle_mouse_up()) {
+            self.spawn_home_inertia(group, cx);
+        }
+        self.track_tab(e.position, window, true, cx);
+        self.seek.update(cx, |s, _| {
+            s.set_pointer(f32::from(e.position.x), f32::from(e.position.y))
+        });
+        self.finish_seek(footer, cx);
+        let was_media_click = self.image_pane.update(cx, |p, _| p.take_media_click());
+        if was_media_click {
+            self.command(ViewerCommand::TogglePlayback, cx);
+        }
+    }
+
+    fn handle_key_down(&mut self, event: &KeyDownEvent, window: &Window, cx: &mut Context<Self>) {
+        if self.title_bar.update(cx, |t, _| t.cancel_drag()) {
+            cx.notify();
+            return;
+        }
+        let mods = event.keystroke.modifiers;
+        let action = keymap::resolve_key(
+            event.keystroke.key.as_str(),
+            keymap::KeyMods {
+                control: mods.control,
+                alt: mods.alt,
+                shift: mods.shift,
+                platform: mods.platform,
+                function: mods.function,
+            },
+            event.is_held,
+            keymap::KeyContext {
+                viewing: self.service.view_model().state().viewing,
+                viewing_media: self.service.view_model().viewing_media(),
+                fullscreen: window.is_fullscreen(),
+                menu_open: self.menu.is_some(),
+                picking: self.service.view_model().is_picking(),
+                display_mode: self.service.view_model().display_mode(),
+                tab_count: self.service.view_model().tab_count(),
+                active_index: self.service.view_model().active_index(),
+                list_selection: self.service.view_model().list_selection(),
+                list_columns: self.browser.read(cx).columns(),
+            },
+        );
+        match action {
+            Some(keymap::KeyAction::Escape) => self.escape(window, cx),
+            Some(keymap::KeyAction::ToggleFullscreen) => self.toggle_fullscreen(window, cx),
+            Some(keymap::KeyAction::StepThumbnails(delta)) => self.step_thumbnails(delta, cx),
+            Some(keymap::KeyAction::ApplyThumbnailEdge(edge)) => {
+                self.apply_thumbnail_edge(edge, cx)
+            }
+            Some(keymap::KeyAction::Command {
+                command,
+                reveal_list,
+            }) => {
+                if reveal_list {
+                    self.browser.update(cx, |b, _| b.set_reveal(true));
+                }
+                self.command(command, cx);
+            }
+            Some(keymap::KeyAction::RevealListOnly) => {
+                self.browser.update(cx, |b, _| b.set_reveal(true));
+            }
+            None => {}
+        }
+    }
+
+    fn handle_left_down(
+        &mut self,
+        event: &MouseDownEvent,
+        window: &Window,
+        frame: layout::Frame,
+        width: f32,
+        fullscreen: bool,
+        cx: &mut Context<Self>,
+    ) {
+        if frame.shown && self.media_down(event.position, frame.footer, cx) {
+            return;
+        }
+        if frame.shown && self.begin_seek(event.position, frame.footer, cx) {
+            return;
+        }
+        let in_image = self.menu.is_none()
+            && self.service.view_model().state().viewing
+            && !self.service.view_model().is_picking()
+            && frame.contains_content(f32::from(event.position.x), f32::from(event.position.y));
+        let in_band = in_image
+            && image_pane::in_maximize_band(
+                f32::from(event.position.x) - frame.left,
+                width - frame.left,
+            );
+        if self.service.view_model().viewing_media() && in_image && event.click_count == 1 {
+            self.image_pane.update(cx, |p, _| p.set_media_click(true));
+        }
+        if self.service.view_model().viewing_media() && in_image && event.click_count == 2 {
+            self.image_pane.update(cx, |p, _| p.set_media_click(false));
+        }
+        if !fullscreen
+            && self.image_pane.update(cx, |p, _| {
+                p.should_toggle_maximize(in_band, event.click_count)
+            })
+        {
+            window::toggle_maximized(window);
+        }
+    }
+
+    fn handle_scroll(&mut self, event: &ScrollEvent, frame: layout::Frame, cx: &mut Context<Self>) {
+        if !frame.contains_content(f32::from(event.position.x), f32::from(event.position.y))
+            || self.menu.is_some()
+            || !self.service.view_model().state().viewing
+            || self.service.view_model().is_picking()
+            || event.modifiers != Modifiers::default()
+        {
+            return;
+        }
+        let (x, y, precise) = match event.delta {
+            ScrollDelta::Pixels(p) => (f32::from(p.x), f32::from(p.y), true),
+            ScrollDelta::Lines(p) => (p.x, p.y, false),
+        };
+        if y == 0. || x.abs() > y.abs() {
+            return;
+        }
+        if self.service.view_model().viewing_media() {
+            let steps = self.volume.update(cx, |v, _| v.wheel_steps(y, precise));
+            if steps == 0 {
+                return;
+            }
+            let next =
+                self.service.view_model().media().volume + steps as f32 * layout::VOLUME_STEP;
+            self.reveal_volume(cx);
+            self.command(ViewerCommand::SetVolume(next), cx);
+            return;
+        }
+        let now = Instant::now();
+        let should_step = self
+            .image_pane
+            .update(cx, |p, _| p.step_wheel(now, y, precise));
+        if !should_step {
+            return;
+        }
+        self.command(
+            if y < 0. {
+                ViewerCommand::Next
+            } else {
+                ViewerCommand::Previous
+            },
+            cx,
+        );
+    }
+}

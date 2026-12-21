@@ -1,4 +1,5 @@
-// 画像・動画のシークバーとフッター操作（ホバー・ドラッグ・プレビュー・音量）が SeekBar の状態を共有するため1ファイルにまとめている。
+mod preview;
+
 use super::layout::{FooterRect, TrackRect};
 use super::*;
 use pixhive_application::loading::ImageRequest;
@@ -348,108 +349,28 @@ impl Viewer {
             root = self.attach_time_preview(root, footer, cx);
         }
         if !media && let Some(index) = seek_preview {
-            root = self.attach_seek_preview(root, index, track, footer.top, scale, cx);
-        }
-        root
-    }
-    fn attach_seek_preview(
-        &mut self,
-        mut root: Stateful<Div>,
-        index: usize,
-        track: TrackRect,
-        footer_top: f32,
-        scale: f32,
-        cx: &mut Context<Self>,
-    ) -> Stateful<Div> {
-        let count = self.seek_count();
-        let Some(unit) = self.service.state().preview_unit(
-            self.service.view_model().display_mode(),
-            count,
-            index,
-        ) else {
-            return root;
-        };
-        let ratios: Vec<f32> = unit
-            .images
-            .clone()
-            .map(|i| {
-                self.service
-                    .state()
-                    .metadata
-                    .get(i)
-                    .filter(|m| m.width > 0 && m.height > 0)
-                    .map(|m| m.width as f32 / m.height as f32)
-                    .unwrap_or(0.7)
-            })
-            .collect();
-        if ratios.is_empty() {
-            return root;
-        }
-        if track.width <= 4. || footer_top <= 12. {
-            return root;
-        }
-        let mut preview_h = layout::SEEK_PREVIEW.min(footer_top - 12.);
-        let mut widths: Vec<f32> = ratios.iter().map(|ratio| ratio * preview_h).collect();
-        let mut total: f32 = widths.iter().sum();
-        let max_w = track.width - 4.;
-        if total > max_w {
-            let scale = max_w / total;
-            preview_h *= scale;
-            widths = ratios.iter().map(|ratio| ratio * preview_h).collect();
-            total = widths.iter().sum();
-        }
-        let origin = layout::preview_left(
-            self.seek.read(cx).x,
-            total,
-            track.left + 2.,
-            track.width - 4.,
-        );
-        let top = footer_top - 10. - preview_h;
-        let edge = layout::thumbnail_request(layout::SEEK_PREVIEW, scale);
-        let requests = self.requests_for_unit(&unit, edge, edge);
-        let order: Vec<usize> = if self.service.view_model().display_mode() == DisplayMode::ToRight
-        {
-            (0..widths.len()).collect()
-        } else {
-            (0..widths.len()).rev().collect()
-        };
-        let mut x = origin;
-        root = root.child(
-            div()
-                .absolute()
-                .left(px(origin - 2.))
-                .top(px(top - 2.))
-                .w(px(total + 4.))
-                .h(px(preview_h + 4.))
-                .bg(rgb(theme::BG_SEEK_RAIL)),
-        );
-        for i in order {
-            let w = widths[i];
-            root = root.child(
-                div()
-                    .absolute()
-                    .left(px(x))
-                    .top(px(top))
-                    .w(px(w))
-                    .h(px(preview_h))
-                    .bg(rgb(theme::BG_SEEK_PREVIEW)),
+            let requests = self
+                .service
+                .state()
+                .preview_unit(mode, count, index)
+                .map(|unit| {
+                    let edge = layout::thumbnail_request(layout::SEEK_PREVIEW, scale);
+                    self.requests_for_unit(&unit, edge, edge)
+                })
+                .unwrap_or_default();
+            let pointer_x = self.seek.read(cx).x;
+            let cache = self.image_cache.read(cx);
+            root = preview::attach_seek_preview(
+                root,
+                &self.service,
+                cache,
+                pointer_x,
+                count,
+                index,
+                track,
+                footer.top,
+                &requests,
             );
-            if let Some(request) = requests.get(i) {
-                let cache = self.image_cache.read(cx);
-                let resolved = cache.resolve(request);
-                if let Some(image) = cache.get(&resolved) {
-                    root = root.child(
-                        img(image)
-                            .absolute()
-                            .left(px(x))
-                            .top(px(top))
-                            .w(px(w))
-                            .h(px(preview_h))
-                            .object_fit(ObjectFit::Contain),
-                    );
-                }
-            }
-            x += w;
         }
         root
     }
