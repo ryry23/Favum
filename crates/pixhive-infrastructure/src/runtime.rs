@@ -35,6 +35,9 @@ fn media_changed(prev: Option<&MediaSnapshot>, next: &MediaSnapshot) -> bool {
 }
 
 impl EffectRunner for Runtime {
+    fn set_display_resize(&mut self, opts: pixhive_application::loading::DisplayResize) {
+        crate::imaging::set_display_resize(opts);
+    }
     fn run(&mut self, effects: Vec<Effect>) {
         for effect in effects {
             match effect {

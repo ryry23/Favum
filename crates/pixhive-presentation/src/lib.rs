@@ -6,6 +6,7 @@ mod theme;
 mod title_bar;
 mod window;
 use pixhive_domain::navigation::Step;
+mod breadcrumb;
 mod browser;
 mod command_reset;
 mod home;
@@ -39,6 +40,8 @@ pub struct Viewer {
     sidebar: Entity<sidebar::Sidebar>,
     image_pane: Entity<image_pane::ImagePane>,
     submenu_open: bool,
+    resize_submenu_open: bool,
+    display_resize: pixhive_application::loading::DisplayResize,
     browser: Entity<browser::Browser>,
     home: Entity<home::HomeState>,
     seek: Entity<seek_bar::SeekBar>,
@@ -96,6 +99,8 @@ impl Viewer {
             sidebar,
             image_pane,
             submenu_open: false,
+            resize_submenu_open: false,
+            display_resize: pixhive_application::loading::DisplayResize::default(),
             browser,
             home: cx.new(|_| home::HomeState::default()),
             seek,

@@ -1,11 +1,7 @@
 use super::exceeds_alloc;
 use image::metadata::Orientation;
-use pixhive_application::loading::DecodedImage;
-use std::{
-    fs::File,
-    io::{BufRead, BufReader, Read, Seek, SeekFrom},
-    path::Path,
-};
+use pixhive_application::loading::{DecodedImage, DisplayResize, ResizeFilter};
+use std::io::{BufRead, Read, Seek, SeekFrom};
 
 pub(super) fn fitted_size(width: u32, height: u32, edge: u32) -> Option<(u32, u32)> {
     let long = width.max(height);
@@ -23,20 +19,147 @@ pub(super) fn fitted_size(width: u32, height: u32, edge: u32) -> Option<(u32, u3
 
 /// Shrink an RGBA image on this thread. SIMD stays inside the resizer and does not spawn work.
 pub(super) fn shrink(src: image::RgbaImage, edge: u32) -> DecodedImage {
+    shrink_with(src, edge, DisplayResize::default())
+}
+
+/// Shrink an RGBA image with optional display filter, linear RGB conversion, and light sharpening.
+pub(super) fn shrink_with(src: image::RgbaImage, edge: u32, opts: DisplayResize) -> DecodedImage {
     let Some((dst_w, dst_h)) = fitted_size(src.width(), src.height(), edge) else {
         let size = [src.width() as usize, src.height() as usize];
-        return DecodedImage::rgba(size, src.into_raw());
+        let mut rgba = src.into_raw();
+        if opts.sharpen {
+            apply_unsharp_mask(&mut rgba, size[0], size[1]);
+        }
+        return DecodedImage::rgba(size, rgba);
     };
-    use fast_image_resize::{IntoImageView, Resizer, images::Image};
-    let pixel = src
-        .pixel_type()
-        .unwrap_or(fast_image_resize::PixelType::U8x4);
-    let mut dest = Image::new(dst_w, dst_h, pixel);
+    use fast_image_resize::{
+        FilterType, IntoImageView, PixelType, ResizeAlg, ResizeOptions, Resizer, images::Image,
+    };
+    let resize_options = match opts.filter {
+        ResizeFilter::Standard => None,
+        ResizeFilter::Soft => {
+            Some(ResizeOptions::new().resize_alg(ResizeAlg::Convolution(FilterType::Mitchell)))
+        }
+        ResizeFilter::Sharp => {
+            Some(ResizeOptions::new().resize_alg(ResizeAlg::Convolution(FilterType::CatmullRom)))
+        }
+    };
     let mut resizer = Resizer::new();
-    if resizer.resize(&src, &mut dest, None).is_ok() {
-        return DecodedImage::rgba([dst_w as usize, dst_h as usize], dest.into_vec());
+    let mut out_rgba = if opts.linear_rgb {
+        let (src_w, src_h) = (src.width(), src.height());
+        let src_bytes = srgb_to_linear_u16_bytes(&src.into_raw());
+        let Ok(src_img) = Image::from_vec_u8(src_w, src_h, src_bytes, PixelType::U16x4) else {
+            return DecodedImage::rgba(
+                [dst_w as usize, dst_h as usize],
+                vec![0; (dst_w * dst_h * 4) as usize],
+            );
+        };
+        let mut dest = Image::new(dst_w, dst_h, PixelType::U16x4);
+        if resizer
+            .resize(&src_img, &mut dest, resize_options.as_ref())
+            .is_ok()
+        {
+            linear_u16_bytes_to_srgb(&dest.into_vec())
+        } else {
+            return DecodedImage::rgba(
+                [dst_w as usize, dst_h as usize],
+                vec![0; (dst_w * dst_h * 4) as usize],
+            );
+        }
+    } else {
+        let pixel = src.pixel_type().unwrap_or(PixelType::U8x4);
+        let mut dest = Image::new(dst_w, dst_h, pixel);
+        if resizer
+            .resize(&src, &mut dest, resize_options.as_ref())
+            .is_ok()
+        {
+            dest.into_vec()
+        } else {
+            return nearest(&src, dst_w, dst_h);
+        }
+    };
+    if opts.sharpen {
+        apply_unsharp_mask(&mut out_rgba, dst_w as usize, dst_h as usize);
     }
-    nearest(&src, dst_w, dst_h)
+    DecodedImage::rgba([dst_w as usize, dst_h as usize], out_rgba)
+}
+
+fn srgb_to_linear(c: u8) -> f32 {
+    let v = f32::from(c) / 255.0;
+    if v <= 0.04045 {
+        v / 12.92
+    } else {
+        ((v + 0.055) / 1.055).powf(2.4)
+    }
+}
+
+fn linear_to_srgb(v: f32) -> u8 {
+    let v = v.clamp(0.0, 1.0);
+    let s = if v <= 0.0031308 {
+        v * 12.92
+    } else {
+        1.055 * v.powf(1.0 / 2.4) - 0.055
+    };
+    (s * 255.0 + 0.5).clamp(0.0, 255.0) as u8
+}
+
+fn srgb_to_linear_u16_bytes(rgba: &[u8]) -> Vec<u8> {
+    let mut lut = [0u16; 256];
+    for (i, slot) in lut.iter_mut().enumerate() {
+        *slot = (srgb_to_linear(i as u8) * 65535.0 + 0.5).clamp(0.0, 65535.0) as u16;
+    }
+    let mut out = Vec::with_capacity(rgba.len() * 2);
+    for px in rgba.as_chunks::<4>().0 {
+        for &c in &px[..3] {
+            out.extend_from_slice(&lut[c as usize].to_ne_bytes());
+        }
+        let alpha = u16::from(px[3]) * 257;
+        out.extend_from_slice(&alpha.to_ne_bytes());
+    }
+    out
+}
+
+fn linear_u16_bytes_to_srgb(bytes: &[u8]) -> Vec<u8> {
+    let mut out = Vec::with_capacity(bytes.len() / 2);
+    for px in bytes.as_chunks::<8>().0 {
+        for ch in 0..3 {
+            let v = u16::from_ne_bytes([px[ch * 2], px[ch * 2 + 1]]);
+            out.push(linear_to_srgb(f32::from(v) / 65535.0));
+        }
+        let alpha = u16::from_ne_bytes([px[6], px[7]]);
+        out.push(((u32::from(alpha) + 128) / 257).min(255) as u8);
+    }
+    out
+}
+
+/// Apply a lightweight 3x3 unsharp mask to RGB channels, preserving alpha.
+fn apply_unsharp_mask(rgba: &mut [u8], width: usize, height: usize) {
+    if width < 3 || height < 3 {
+        return;
+    }
+    let src = rgba.to_vec();
+    let amount = 0.4_f32;
+    let stride = width * 4;
+    for y in 1..height - 1 {
+        for x in 1..width - 1 {
+            let idx = y * stride + x * 4;
+            for c in 0..3 {
+                let center = f32::from(src[idx + c]);
+                let blur = (f32::from(src[idx - stride - 4 + c])
+                    + f32::from(src[idx - stride + c]) * 2.0
+                    + f32::from(src[idx - stride + 4 + c])
+                    + f32::from(src[idx - 4 + c]) * 2.0
+                    + center * 4.0
+                    + f32::from(src[idx + 4 + c]) * 2.0
+                    + f32::from(src[idx + stride - 4 + c])
+                    + f32::from(src[idx + stride + c]) * 2.0
+                    + f32::from(src[idx + stride + 4 + c]))
+                    / 16.0;
+                let sharpened = center + amount * (center - blur);
+                rgba[idx + c] = (sharpened + 0.5).clamp(0.0, 255.0) as u8;
+            }
+        }
+    }
 }
 
 fn nearest(src: &image::RgbaImage, dst_w: u32, dst_h: u32) -> DecodedImage {
@@ -49,25 +172,6 @@ fn nearest(src: &image::RgbaImage, dst_w: u32, dst_h: u32) -> DecodedImage {
         }
     }
     DecodedImage::rgba([dst_w as usize, dst_h as usize], rgba)
-}
-
-pub(super) fn downscale_file(
-    path: &Path,
-    format: image::ImageFormat,
-    edge: u32,
-    orientation: Orientation,
-) -> Result<Option<DecodedImage>, String> {
-    let scaled = match format {
-        image::ImageFormat::Png => downscale_png_read(
-            BufReader::new(File::open(path).map_err(|e| e.to_string())?),
-            edge,
-        )?,
-        image::ImageFormat::Bmp => {
-            downscale_bmp_read(File::open(path).map_err(|e| e.to_string())?, edge)?
-        }
-        _ => None,
-    };
-    Ok(scaled.map(|image| orient(image, orientation)))
 }
 
 pub(super) fn downscale_png_read(
@@ -84,7 +188,7 @@ pub(super) fn downscale_bmp_read(
     downscale_bmp(reader, edge)
 }
 
-fn orient(image: DecodedImage, orientation: Orientation) -> DecodedImage {
+pub(super) fn orient(image: DecodedImage, orientation: Orientation) -> DecodedImage {
     if orientation == Orientation::NoTransforms {
         return image;
     }
