@@ -19,6 +19,7 @@ pub(super) struct MediaState {
     request: Option<(Generation, PathBuf)>,
     positions: Vec<(PathBuf, f64)>,
     pending_seek: Option<f64>,
+    skip_resume: bool,
 }
 
 pub(super) enum Accepted {
@@ -42,6 +43,7 @@ impl MediaState {
             request: None,
             positions,
             pending_seek: None,
+            skip_resume: false,
         }
     }
 
@@ -104,6 +106,11 @@ impl MediaState {
         self.autoplay = false;
         self.request = None;
         self.pending_seek = None;
+        self.skip_resume = false;
+    }
+
+    pub(super) fn start_from_beginning(&mut self) {
+        self.skip_resume = true;
     }
 
     pub(super) fn set_volume(&mut self, next: f32) -> Option<f32> {
@@ -172,7 +179,11 @@ impl MediaState {
     }
 
     pub(super) fn mark_opened(&mut self, generation: Generation, path: PathBuf) {
-        self.pending_seek = self.media_position(&path);
+        self.pending_seek = if std::mem::take(&mut self.skip_resume) {
+            None
+        } else {
+            self.media_position(&path)
+        };
         self.request = Some((generation, path));
     }
 }
@@ -215,6 +226,7 @@ impl ViewerService {
         self.model.tab.show_media(path, false);
         self.activate();
         self.model.error = None;
+        self.model.media_state.start_from_beginning();
         self.model.media_state.set_autoplay(autoplay);
         self.save();
         true
@@ -327,5 +339,28 @@ mod tests {
         ));
         assert!(!state.autoplay());
         assert!(state.snapshot().playing);
+    }
+
+    #[test]
+    fn start_from_beginning_skips_saved_position_once() {
+        let mut state = MediaState::new(1.0, vec![("a.mp4".into(), 42.0)]);
+        state.start_from_beginning();
+        state.mark_opened(Generation::new(1), "a.mp4".into());
+        let ready = MediaSnapshot {
+            ready: true,
+            duration: 120.0,
+            ..Default::default()
+        };
+        assert!(matches!(state.accept(ready.clone()), Accepted::None));
+
+        state.reset();
+        state.mark_opened(Generation::new(2), "a.mp4".into());
+        assert!(matches!(
+            state.accept(ready),
+            Accepted::Ready {
+                seek: Some(pos),
+                play: false
+            } if (pos - 42.0).abs() < f64::EPSILON
+        ));
     }
 }
