@@ -26,13 +26,20 @@ fn tile_shell(index: usize, grid: &GridLayout, is_selected: bool) -> Stateful<Di
         .size(px(grid.drawn))
         .border_1()
         .rounded(px(theme::RADIUS_THUMB))
-        .bg(rgb(theme::BG_NAV_OPENED))
+        .bg(rgb(if is_selected {
+            theme::BG_SIDEBAR
+        } else {
+            theme::BG_LIST
+        }))
         .border_color(rgb(if is_selected {
             theme::SAND
         } else {
             theme::BORDER_THUMB_IDLE
         }))
-        .hover(|d| d.border_color(rgb(theme::BORDER_THUMB_HOVER)))
+        .hover(|d| {
+            d.bg(rgb(theme::BG_SIDEBAR))
+                .border_color(rgb(theme::BORDER_THUMB_HOVER))
+        })
         .cursor_pointer()
 }
 
@@ -295,7 +302,7 @@ impl Viewer {
                 .as_ref()
                 .and_then(|req| self.image_cache.read(cx).get(req));
             let body = folder_card::decorate(
-                tile.rounded(px(folder_card::RADIUS))
+                tile.rounded(px(theme::RADIUS_THUMB))
                     .bg(rgb(theme::BG_HOME_CARD))
                     .border_color(rgb(if is_selected {
                         theme::SAND
@@ -323,7 +330,13 @@ impl Viewer {
                 .to_string_lossy()
                 .into_owned();
             return Some(
-                tile.flex()
+                tile.bg(rgb(theme::BG_HOME_CARD))
+                    .border_color(rgb(if is_selected {
+                        theme::SAND
+                    } else {
+                        theme::BORDER_HOME_CARD
+                    }))
+                    .flex()
                     .flex_col()
                     .items_center()
                     .justify_center()
@@ -342,7 +355,13 @@ impl Viewer {
                 .to_string_lossy()
                 .into_owned();
             return Some(
-                tile.flex()
+                tile.bg(rgb(theme::BG_HOME_CARD))
+                    .border_color(rgb(if is_selected {
+                        theme::SAND
+                    } else {
+                        theme::BORDER_HOME_CARD
+                    }))
+                    .flex()
                     .flex_col()
                     .items_center()
                     .justify_center()

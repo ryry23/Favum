@@ -2,7 +2,6 @@ use crate::{icons, theme};
 use gpui::{prelude::*, *};
 use std::sync::Arc;
 
-pub(super) const RADIUS: f32 = theme::RADIUS_CARD;
 pub(super) const LABEL_HEIGHT: f32 = 28.;
 pub(super) const LABEL_HEIGHT_WITH_SUBTITLE: f32 = 42.;
 pub(super) const PREVIEW_PAD: f32 = 6.;

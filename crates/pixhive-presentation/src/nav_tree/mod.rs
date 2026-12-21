@@ -2,7 +2,7 @@ mod chrome;
 mod model;
 
 use super::*;
-use chrome::{nav_action_bar, sidebar_rule};
+use chrome::nav_action_bar;
 pub(super) use model::should_expand_on_tree_click;
 use model::{
     NAV_ACTION_BAR, NAV_ROW, NAV_STICKY_ELLIPSIS, NAV_STICKY_MAX, NavRow, StickyNavItem,
@@ -162,7 +162,6 @@ impl Viewer {
                 path,
                 depth,
             } => self.tree_row(origin, path, depth, sticky, cx),
-            NavRow::Rule => sidebar_rule().into_any_element(),
         }
     }
     fn render_sticky_nav(
@@ -182,9 +181,6 @@ impl Viewer {
             .filter_map(|item| match item {
                 StickyNavItem::Row(idx) => {
                     let row = nav.get(idx)?.clone();
-                    if matches!(row, NavRow::Rule) {
-                        return None;
-                    }
                     Some(self.render_nav_row(row, true, cx))
                 }
                 StickyNavItem::Ellipsis => Some(

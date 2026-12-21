@@ -60,14 +60,14 @@ pub(super) fn nav_pill(id: impl Into<ElementId>, selected: bool) -> Stateful<Div
         .h_full()
         .flex()
         .items_center()
-        .rounded(px(theme::RADIUS_CARD))
+        .rounded(px(theme::RADIUS_NAV))
         .text_size(px(theme::TEXT_SIZE_NAV))
         .bg(rgb(nav_item::nav_bg(selected)))
         .hover(|s| {
             if selected {
                 s
             } else {
-                s.bg(rgb(theme::BG_ACTIVE))
+                s.bg(rgb(theme::BG_HOVER))
             }
         })
 }

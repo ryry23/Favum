@@ -1,16 +1,6 @@
 use super::super::*;
 use super::model::NAV_ACTION_BAR;
 
-pub(super) fn sidebar_rule() -> Div {
-    div()
-        .flex_none()
-        .ml(px(layout::ROOT_INDENT))
-        .mr_3()
-        .my_1()
-        .h(px(1.))
-        .bg(rgb(theme::RULE))
-}
-
 pub(super) struct NavActionBarProps {
     pub(super) is_home: bool,
     pub(super) can_reveal: bool,
@@ -62,7 +52,7 @@ pub(super) fn render_nav_action_bar(
         theme::ICON_BUTTON_H,
     )
     .text_color(rgb(if can_reveal {
-        theme::TEXT_NAV_ROOT
+        theme::TEXT_ICON
     } else {
         theme::TEXT_SUBTLE
     }))
@@ -85,13 +75,13 @@ pub(super) fn render_nav_action_bar(
     )
     .flex_col()
     .cursor_pointer()
-    .text_color(rgb(theme::TEXT_NAV_ROOT))
+    .text_color(rgb(theme::TEXT_ICON))
     .hover(|s| {
         s.bg(rgb(theme::BG_ICON_HOVER))
             .text_color(rgb(theme::TEXT_PRIMARY))
     })
     .child(div().text_size(px(8.)).line_height(px(6.)).child("⌄"))
-    .child(div().w(px(12.)).h(px(1.)).bg(rgb(theme::TEXT_NAV_ROOT)))
+    .child(div().w(px(12.)).h(px(1.)).bg(rgb(theme::TEXT_ICON)))
     .child(div().text_size(px(8.)).line_height(px(6.)).child("⌃"))
     .on_click(move |_, window, cx| {
         on_collapse_all(window, cx);

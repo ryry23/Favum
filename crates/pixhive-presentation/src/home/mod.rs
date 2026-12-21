@@ -24,7 +24,7 @@ fn home_card_shell(props: HomeCardProps) -> Stateful<Div> {
         .flex_none()
         .w(px(props.edge))
         .h(px(props.edge))
-        .rounded(px(folder_card::RADIUS))
+        .rounded(px(theme::RADIUS_THUMB))
         .bg(rgb(theme::BG_HOME_CARD))
         .border_1()
         .border_color(rgb(if props.drop_target {

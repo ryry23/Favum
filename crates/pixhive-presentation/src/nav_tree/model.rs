@@ -3,7 +3,6 @@ use std::path::{Path, PathBuf};
 
 pub(super) const NAV_ACTION_BAR: f32 = 28.;
 pub(super) const NAV_ROW: f32 = 28.;
-pub(super) const NAV_RULE: f32 = 9.;
 pub(super) const NAV_STICKY_MAX: usize = 5;
 pub(super) const NAV_STICKY_ELLIPSIS: f32 = 20.;
 
@@ -74,12 +73,10 @@ pub(super) enum NavRow {
         path: PathBuf,
         depth: usize,
     },
-    Rule,
 }
 impl NavRow {
     pub(super) fn height(&self) -> f32 {
         match self {
-            Self::Rule => NAV_RULE,
             Self::Root { .. } | Self::Folder { .. } => NAV_ROW,
         }
     }
@@ -87,7 +84,6 @@ impl NavRow {
         match self {
             Self::Root { .. } => Some(0),
             Self::Folder { depth, .. } => Some(*depth),
-            Self::Rule => None,
         }
     }
 }
@@ -180,7 +176,6 @@ pub(super) fn find_active_nav_index(
     rows.iter().position(|row| match row {
         NavRow::Root { path, .. } => path == active_origin && path == active_folder,
         NavRow::Folder { origin, path, .. } => origin == active_origin && path == active_folder,
-        _ => false,
     })
 }
 
@@ -232,7 +227,6 @@ pub(super) fn nav_rows(service: &mut ViewerService) -> Vec<NavRow> {
     if roots.is_empty() {
         return rows;
     }
-    let several = roots.len() > 1;
     for (index, path) in roots.iter().enumerate() {
         rows.push(NavRow::Root {
             index,
@@ -243,9 +237,6 @@ pub(super) fn nav_rows(service: &mut ViewerService) -> Vec<NavRow> {
             for child in service.view_model().tree_folders(path) {
                 collect_tree(service, path, child, 1, &mut rows);
             }
-        }
-        if several && index + 1 < roots.len() {
-            rows.push(NavRow::Rule);
         }
     }
     rows

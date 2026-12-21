@@ -301,15 +301,15 @@ impl Viewer {
         let mut tab = div()
             .id(("tab", index))
             .relative()
-            .h(px(28.))
-            .my(px(4.))
+            .h(px(30.))
+            .mt(px(6.))
             .mr(px(margin))
             .flex_none()
             .w(px(width))
             .overflow_hidden()
             .flex()
             .items_center()
-            .rounded(px(theme::RADIUS_UI))
+            .rounded_t(px(theme::RADIUS_TAB))
             .text_color(rgb(if active {
                 theme::TEXT_PRIMARY
             } else if hovered {
@@ -388,9 +388,11 @@ impl Viewer {
             tab = tab.opacity(0.45);
         }
         tab = if active {
-            tab.bg(rgb(theme::BG_ACTIVE))
-                .border_1()
-                .border_color(rgb(theme::SAND))
+            tab.bg(rgb(theme::BG_LIST))
+                .border_t_1()
+                .border_l_1()
+                .border_r_1()
+                .border_color(rgb(theme::BG_ACTIVE))
         } else {
             tab.hover(|s| s.bg(rgb(theme::BG_HOVER)))
         };
@@ -435,7 +437,7 @@ impl Viewer {
                 ),
         );
         let fade_bg = if active {
-            theme::BG_ACTIVE
+            theme::BG_LIST
         } else if hovered {
             theme::BG_HOVER
         } else {
@@ -471,14 +473,18 @@ fn tab_close_button(
         .flex()
         .items_center()
         .justify_center()
-        .rounded(px(theme::RADIUS_SM))
+        .rounded(px(theme::RADIUS_TAB))
         .bg(rgb(if active {
-            theme::BG_ACTIVE
+            theme::BG_LIST
         } else {
             theme::BG_HOVER
         }))
+        .text_color(rgb(theme::TEXT_MUTED))
         .cursor_pointer()
-        .hover(|s| s.bg(rgb(theme::BG_TAB_CLOSE_HOVER)))
+        .hover(|s| {
+            s.bg(rgb(theme::BG_TAB_CLOSE_HOVER))
+                .text_color(rgb(theme::TEXT_PRIMARY))
+        })
         .font_family("Segoe MDL2 Assets")
         .text_size(px(9.))
         .child("\u{e8bb}")
