@@ -319,7 +319,7 @@ fn bench_worker_covers_ttff_and_total() {
 
     let epoch = Epoch::new(1);
     for folder in &folders {
-        backend.scan_cover(epoch, folder.clone());
+        backend.scan_cover(epoch, root.clone(), folder.clone());
     }
     let (covers, cover_ttff, cover_total) =
         collect_worker_covers(&mut backend, folders.len(), Duration::from_secs(15));
@@ -499,7 +499,7 @@ fn bench_real_folder_scenario() {
     } else {
         let epoch = Epoch::new(1);
         for folder in &folders {
-            backend.scan_cover(epoch, folder.clone());
+            backend.scan_cover(epoch, root.clone(), folder.clone());
         }
         let (found, ttff, total) =
             collect_worker_covers(&mut backend, folders.len(), Duration::from_secs(30));

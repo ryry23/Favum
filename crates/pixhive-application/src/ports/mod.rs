@@ -113,13 +113,13 @@ pub trait BackgroundPort {
     fn request_tab_preview(&mut self, request: Option<TabPreviewRequest>);
     fn visit(&mut self, id: VisitId, destination: Destination);
     fn set_scope(&mut self, root: PathBuf);
-    fn open_in_explorer(&mut self, path: PathBuf);
+    fn open_in_explorer(&mut self, scope: PathBuf, path: PathBuf);
     fn pick_folder(&mut self);
-    fn scan_folder(&mut self, epoch: Epoch, path: PathBuf);
-    fn scan_cover(&mut self, epoch: Epoch, path: PathBuf);
-    fn scan_tree(&mut self, epoch: Epoch, path: PathBuf);
+    fn scan_folder(&mut self, epoch: Epoch, scope: PathBuf, path: PathBuf);
+    fn scan_cover(&mut self, epoch: Epoch, scope: PathBuf, path: PathBuf);
+    fn scan_tree(&mut self, epoch: Epoch, scope: PathBuf, path: PathBuf);
     fn read_metadata(&mut self, generation: Generation, images: ImageList);
-    fn read_frames(&mut self, generation: Generation, path: PathBuf);
+    fn read_frames(&mut self, generation: Generation, scope: PathBuf, path: PathBuf);
     fn set_generation(&mut self, generation: Generation);
     /// Replaces queued decodes. `display` never waits behind `prefetch`; each list is in priority order.
     fn replace_images(&mut self, display: Vec<ImageRequest>, prefetch: Vec<ImageRequest>);

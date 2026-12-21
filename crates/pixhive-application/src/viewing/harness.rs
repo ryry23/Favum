@@ -72,16 +72,13 @@ impl crate::ports::EffectRunner for FakeBackend {
                     self.set_scope(scope);
                 }
                 Effect::ScanFolder { epoch, scope, path } => {
-                    self.set_scope(scope);
-                    self.scan_folder(epoch, path);
+                    self.scan_folder(epoch, scope, path);
                 }
                 Effect::ScanCover { epoch, scope, path } => {
-                    self.set_scope(scope);
-                    self.scan_cover(epoch, path);
+                    self.scan_cover(epoch, scope, path);
                 }
                 Effect::ScanTree { epoch, scope, path } => {
-                    self.set_scope(scope);
-                    self.scan_tree(epoch, path);
+                    self.scan_tree(epoch, scope, path);
                 }
                 Effect::ReadMetadata { generation, images } => {
                     self.read_metadata(generation, images);
@@ -91,8 +88,7 @@ impl crate::ports::EffectRunner for FakeBackend {
                     scope,
                     path,
                 } => {
-                    self.set_scope(scope);
-                    self.read_frames(generation, path);
+                    self.read_frames(generation, scope, path);
                 }
                 Effect::ReplaceImages { display, prefetch } => {
                     self.replace_images(display, prefetch);
@@ -107,8 +103,7 @@ impl crate::ports::EffectRunner for FakeBackend {
                     MediaEffect::SetVolume(volume) => self.set_media_volume(volume),
                 },
                 Effect::OpenInExplorer { scope, path } => {
-                    self.set_scope(scope);
-                    self.open_in_explorer(path);
+                    self.open_in_explorer(scope, path);
                 }
                 Effect::PickFolder => self.pick_folder(),
                 Effect::Save(_) => {}
@@ -155,8 +150,9 @@ impl BackgroundPort for FakeBackend {
             }),
         });
     }
-    fn open_in_explorer(&mut self, path: PathBuf) {
+    fn open_in_explorer(&mut self, scope: PathBuf, path: PathBuf) {
         let mut io = self.0.borrow_mut();
+        io.calls.push(Call::SetScope(scope));
         io.calls.push(Call::OpenInExplorer(path.clone()));
         io.explorer.push(path);
     }
@@ -166,23 +162,27 @@ impl BackgroundPort for FakeBackend {
     fn pick_folder(&mut self) {
         self.0.borrow_mut().calls.push(Call::PickFolder);
     }
-    fn scan_folder(&mut self, epoch: crate::ids::Epoch, path: PathBuf) {
+    fn scan_folder(&mut self, epoch: crate::ids::Epoch, scope: PathBuf, path: PathBuf) {
         let mut io = self.0.borrow_mut();
+        io.calls.push(Call::SetScope(scope));
         io.calls.push(Call::ScanFolder(epoch.get(), path.clone()));
         io.scans.push((epoch.get(), path));
     }
-    fn scan_cover(&mut self, epoch: crate::ids::Epoch, path: PathBuf) {
+    fn scan_cover(&mut self, epoch: crate::ids::Epoch, scope: PathBuf, path: PathBuf) {
         let mut io = self.0.borrow_mut();
+        io.calls.push(Call::SetScope(scope));
         io.calls.push(Call::ScanCover(epoch.get(), path.clone()));
         io.cover_scans.push((epoch.get(), path));
     }
-    fn scan_tree(&mut self, epoch: crate::ids::Epoch, path: PathBuf) {
+    fn scan_tree(&mut self, epoch: crate::ids::Epoch, scope: PathBuf, path: PathBuf) {
         let mut io = self.0.borrow_mut();
+        io.calls.push(Call::SetScope(scope));
         io.calls.push(Call::ScanTree(epoch.get(), path.clone()));
         io.tree_scans.push((epoch.get(), path));
     }
-    fn read_frames(&mut self, generation: Generation, path: PathBuf) {
+    fn read_frames(&mut self, generation: Generation, scope: PathBuf, path: PathBuf) {
         let mut io = self.0.borrow_mut();
+        io.calls.push(Call::SetScope(scope));
         io.calls
             .push(Call::ReadFrames(generation.get(), path.clone()));
         io.outlines.push((generation.get(), path));

@@ -76,7 +76,7 @@
   - `crates/pixhive-infrastructure/src/imaging/raster.rs:97-104, 192-194`: 32bit BMP alpha の意図明示、`orient` 失敗時に空バッファ＋非0寸法を返さない。
   - `crates/pixhive-infrastructure/src/filesystem/mod.rs:123`: `read_dir` エラーの先頭1件を `contents.error` に保持。
   - `crates/pixhive-infrastructure/src/playback/audio.rs:26, 102`: `channels * 2` オーバーフロー防止、`GetCurrentPadding` エラーを drain 扱いしない。
-- [ ] **共有 `scope` による別タブ画像検証の競合**（`crates/pixhive-infrastructure/src/background/mod.rs:100-103`, `runtime.rs:48-70, 85-88`）: `LoadingCoordinator::accepts` のキー比較と切り離したうえで `ImageRequest` 以外に起点を持たせる設計が必要（`5352e3d` で `replace_images` の書き換えは撤去済み）。
+- [x] **共有 `scope` による別タブ画像検証の競合**（`crates/pixhive-infrastructure/src/background/mod.rs`, `runtime.rs`, `ports/mod.rs`）: `ScanFolder` / `ScanCover` / `ScanTree` / `ReadFrames` / `OpenInExplorer` が各自 `scope` 引数を受け取るよう分離し、共有 `WorkerBackend::scope` は `Effect::Activate` でのみ更新するようにして競合を解消。
 - [x] **設定・ウィンドウ状態保存の堅牢化**（`crates/pixhive-infrastructure/src/persistence/mod.rs:111-120, 127`, `window_state.rs:61`）: デバウンスの上限時間導入（1000ms）、`window.ron` の一時ファイル＋置換によるアトミック書き込み。
 - [x] **`ImageCache::cost` / 比率計算のガード**（`crates/pixhive-presentation/src/image_cache/mod.rs:148, 160`）: `as_bytes(0).unwrap()` と `s.height.0` のゼロ除算をガードする。
 - [x] **サブメニュー・メニュー表示領域の不具合**

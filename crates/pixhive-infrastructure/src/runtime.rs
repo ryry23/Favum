@@ -46,16 +46,13 @@ impl EffectRunner for Runtime {
                     self.backend.set_scope(scope);
                 }
                 Effect::ScanFolder { epoch, scope, path } => {
-                    self.backend.set_scope(scope);
-                    self.backend.scan_folder(epoch, path);
+                    self.backend.scan_folder(epoch, scope, path);
                 }
                 Effect::ScanCover { epoch, scope, path } => {
-                    self.backend.set_scope(scope);
-                    self.backend.scan_cover(epoch, path);
+                    self.backend.scan_cover(epoch, scope, path);
                 }
                 Effect::ScanTree { epoch, scope, path } => {
-                    self.backend.set_scope(scope);
-                    self.backend.scan_tree(epoch, path);
+                    self.backend.scan_tree(epoch, scope, path);
                 }
                 Effect::ReadMetadata { generation, images } => {
                     self.backend.read_metadata(generation, images);
@@ -65,8 +62,7 @@ impl EffectRunner for Runtime {
                     scope,
                     path,
                 } => {
-                    self.backend.set_scope(scope);
-                    self.backend.read_frames(generation, path);
+                    self.backend.read_frames(generation, scope, path);
                 }
                 Effect::ReplaceImages { display, prefetch } => {
                     self.backend.replace_images(display, prefetch);
@@ -83,8 +79,7 @@ impl EffectRunner for Runtime {
                     MediaEffect::SetVolume(volume) => self.backend.set_media_volume(volume),
                 },
                 Effect::OpenInExplorer { scope, path } => {
-                    self.backend.set_scope(scope);
-                    self.backend.open_in_explorer(path);
+                    self.backend.open_in_explorer(scope, path);
                 }
                 Effect::PickFolder => self.backend.pick_folder(),
                 Effect::Save(settings) => {

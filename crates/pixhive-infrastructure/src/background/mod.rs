@@ -262,11 +262,10 @@ impl BackgroundPort for WorkerBackend {
     fn set_scope(&mut self, root: PathBuf) {
         *self.scope.lock().unwrap() = root;
     }
-    fn open_in_explorer(&mut self, path: PathBuf) {
-        let root = self.scope.lock().unwrap().clone();
+    fn open_in_explorer(&mut self, scope: PathBuf, path: PathBuf) {
         self.spawn(move || {
             BackgroundEvent::ExplorerOpened(
-                super::filesystem::open_in_explorer(&root, &path).map_err(|e| {
+                super::filesystem::open_in_explorer(&scope, &path).map_err(|e| {
                     pixhive_application::error::ViewerError::ExplorerUnavailable(Some(e))
                 }),
             )
@@ -283,11 +282,10 @@ impl BackgroundPort for WorkerBackend {
             wake();
         });
     }
-    fn scan_folder(&mut self, epoch: Epoch, path: PathBuf) {
-        let root = self.scope.lock().unwrap().clone();
+    fn scan_folder(&mut self, epoch: Epoch, scope: PathBuf, path: PathBuf) {
         self.spawn(move || {
             let start = super::perf::enabled().then(Instant::now);
-            let contents = super::filesystem::scan(&root, &path);
+            let contents = super::filesystem::scan(&scope, &path);
             if let Some(start) = start {
                 let scan_ms = super::perf::ms(start.elapsed());
                 let images = contents.images.len();
@@ -306,21 +304,19 @@ impl BackgroundPort for WorkerBackend {
             }
         });
     }
-    fn scan_cover(&mut self, epoch: Epoch, path: PathBuf) {
-        let root = self.scope.lock().unwrap().clone();
+    fn scan_cover(&mut self, epoch: Epoch, scope: PathBuf, path: PathBuf) {
         let enqueued_at = super::perf::enabled().then(Instant::now);
         let _ = self.cover_tx.send(CoverJob {
             epoch,
-            root,
+            root: scope,
             path,
             enqueued_at,
         });
     }
-    fn scan_tree(&mut self, epoch: Epoch, path: PathBuf) {
-        let root = self.scope.lock().unwrap().clone();
+    fn scan_tree(&mut self, epoch: Epoch, scope: PathBuf, path: PathBuf) {
         self.spawn(move || {
             let start = super::perf::enabled().then(Instant::now);
-            let folders = super::filesystem::child_folders(&root, &path);
+            let folders = super::filesystem::child_folders(&scope, &path);
             if let Some(start) = start {
                 let scan_ms = super::perf::ms(start.elapsed());
                 let count = folders.len();
@@ -338,8 +334,7 @@ impl BackgroundPort for WorkerBackend {
             }
         });
     }
-    fn read_frames(&mut self, generation: Generation, path: PathBuf) {
-        let root = self.scope.lock().unwrap().clone();
+    fn read_frames(&mut self, generation: Generation, scope: PathBuf, path: PathBuf) {
         let token = self.generation.clone();
         let stopped = self.stopped.clone();
         let tx = self.tx.clone();
@@ -349,7 +344,7 @@ impl BackgroundPort for WorkerBackend {
             {
                 return;
             }
-            let result = if super::filesystem::valid(&root, &path) {
+            let result = if super::filesystem::valid(&scope, &path) {
                 super::document::outline(&path)
                     .map_err(|e| e.to_string())
                     .map_err(|e| pixhive_application::error::ViewerError::FileUnavailable(Some(e)))
