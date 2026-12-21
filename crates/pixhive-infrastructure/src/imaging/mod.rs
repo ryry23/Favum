@@ -237,7 +237,7 @@ fn decode_gif_animated(path: &Path, edge: u32) -> Result<DecodedImage, Box<dyn s
         frames,
     })
 }
-fn bytes_metadata(bytes: &[u8]) -> Option<ImageMetadata> {
+pub(super) fn bytes_metadata(bytes: &[u8]) -> Option<ImageMetadata> {
     bytes_header(bytes).map(|(meta, _)| meta)
 }
 fn bytes_header(bytes: &[u8]) -> Option<(ImageMetadata, Orientation)> {

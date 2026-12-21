@@ -121,18 +121,18 @@ impl Drop for MediaPlayer {
     }
 }
 
-const MEDIA_EXT: &[&str] = &[
-    "mp3", "wav", "wma", "m4a", "aac", "mp4", "m4v", "mov", "wmv", "avi", "3gp", "mkv",
-];
+const VIDEO_EXT: &[&str] = &["mp4", "m4v", "mov", "wmv", "avi", "3gp", "mkv"];
 
 pub(super) fn is_media(path: &Path) -> bool {
-    path.extension()
-        .and_then(|ext| ext.to_str())
-        .is_some_and(|ext| {
-            MEDIA_EXT
-                .iter()
-                .any(|known| ext.eq_ignore_ascii_case(known))
-        })
+    cover::is_audio(path)
+        || path
+            .extension()
+            .and_then(|ext| ext.to_str())
+            .is_some_and(|ext| {
+                VIDEO_EXT
+                    .iter()
+                    .any(|known| ext.eq_ignore_ascii_case(known))
+            })
 }
 
 fn run(rx: mpsc::Receiver<Command>, snapshot: Arc<Mutex<MediaSnapshot>>, wake: Wake) {

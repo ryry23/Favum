@@ -1,27 +1,12 @@
-use super::{DocumentError, cache, header_from_reader, is_image_name, stamp, with_zip};
+use super::{DocumentError, cached_frames, header_from_reader, is_image_name, with_zip};
 use crate::imaging;
 use pixhive_application::loading::DecodedImage;
 use pixhive_domain::image::ImageMetadata;
 use roxmltree::Document;
-use std::{collections::HashMap, fs::File, io::Read, path::Path, time::SystemTime};
-
-fn epub_frames(path: &Path) -> Result<((SystemTime, u64), Vec<String>), DocumentError> {
-    let stamp = stamp(path)?;
-    if let Some(hit) = cache().lock().unwrap().get(path)
-        && hit.stamp == stamp
-    {
-        return Ok((stamp, hit.frames.clone()));
-    }
-    let frames = read_spine(path)?;
-    if frames.is_empty() {
-        return Err(DocumentError::NoImages);
-    }
-    super::insert_cached_index(path.to_path_buf(), stamp, frames.clone());
-    Ok((stamp, frames))
-}
+use std::{collections::HashMap, fs::File, io::Read, path::Path};
 
 pub(super) fn outline(path: &Path) -> Result<Vec<ImageMetadata>, DocumentError> {
-    let (stamp, frames) = epub_frames(path)?;
+    let (stamp, frames) = cached_frames(path, read_spine)?;
     with_zip(path, stamp, open_zip, |archive| {
         let mut sizes = Vec::with_capacity(frames.len());
         for name in &frames {
@@ -39,7 +24,7 @@ pub(super) fn decode_frame(
     frame_w: u32,
     frame_h: u32,
 ) -> Result<DecodedImage, DocumentError> {
-    let (stamp, frames) = epub_frames(path)?;
+    let (stamp, frames) = cached_frames(path, read_spine)?;
     let name = frames.get(frame as usize).ok_or(DocumentError::NoImages)?;
     let bytes = with_zip(path, stamp, open_zip, |archive| read_zip(archive, name))?;
     Ok(imaging::decode_bytes(&bytes, frame_w, frame_h)?)

@@ -3,7 +3,6 @@ mod epub;
 mod pdf;
 
 use crate::imaging;
-use image::{ImageDecoder, ImageReader};
 use pixhive_application::loading::DecodedImage;
 use pixhive_domain::image::ImageMetadata;
 use std::{
@@ -11,7 +10,7 @@ use std::{
     collections::HashMap,
     fmt,
     fs::File,
-    io::{Cursor, Read},
+    io::Read,
     path::{Path, PathBuf},
     sync::Mutex,
     time::SystemTime,
@@ -193,31 +192,34 @@ pub(super) fn is_image_name(path: &str) -> bool {
 }
 
 pub(super) fn header(bytes: &[u8]) -> ImageMetadata {
-    let Ok(reader) = ImageReader::new(Cursor::new(bytes)).with_guessed_format() else {
-        return ImageMetadata::default();
-    };
-    let Ok(mut decoder) = reader.into_decoder() else {
-        return ImageMetadata::default();
-    };
-    let (mut width, mut height) = decoder.dimensions();
-    if decoder.orientation().is_ok_and(|orientation| {
-        matches!(
-            orientation,
-            image::metadata::Orientation::Rotate90
-                | image::metadata::Orientation::Rotate270
-                | image::metadata::Orientation::Rotate90FlipH
-                | image::metadata::Orientation::Rotate270FlipH
-        )
-    }) {
-        std::mem::swap(&mut width, &mut height);
+    imaging::bytes_metadata(bytes).unwrap_or_default()
+}
+
+pub(super) fn cached_frames(
+    path: &Path,
+    read_frames: impl FnOnce(&Path) -> Result<Vec<String>, DocumentError>,
+) -> Result<((SystemTime, u64), Vec<String>), DocumentError> {
+    let stamp = stamp(path)?;
+    if let Some(hit) = cache().lock().unwrap().get(path)
+        && hit.stamp == stamp
+    {
+        return Ok((stamp, hit.frames.clone()));
     }
-    ImageMetadata { width, height }
+    let frames = read_frames(path)?;
+    if frames.is_empty() {
+        return Err(DocumentError::NoImages);
+    }
+    insert_cached_index(path.to_path_buf(), stamp, frames.clone());
+    Ok((stamp, frames))
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
-    use std::{fs::File, io::Write};
+    use std::{
+        fs::File,
+        io::{Cursor, Write},
+    };
 
     fn epub_named(tag: &str, images: &[(&str, Vec<u8>)]) -> PathBuf {
         let path =

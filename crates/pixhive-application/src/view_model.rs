@@ -101,11 +101,11 @@ impl<'a> ViewModel<'a> {
         self.service.tree_known(path)
     }
 
-    pub fn tree_folders(&self, folder: &PathBuf) -> Vec<PathBuf> {
+    pub fn tree_folders(&self, folder: &Path) -> Vec<PathBuf> {
         self.service.tree_folders(folder)
     }
 
-    pub fn cover_image(&self, folder: &PathBuf) -> Option<PathBuf> {
+    pub fn cover_image(&self, folder: &Path) -> Option<PathBuf> {
         self.service.cover_image(folder)
     }
 

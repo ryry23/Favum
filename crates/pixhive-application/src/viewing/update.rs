@@ -18,8 +18,8 @@ impl ViewerService {
             .contents(&folder)
             .is_some_and(|contents| !contents.images.is_empty())
             || self.model.tab.browser.covers.contains_key(&folder)
-            || self.model.tab.browser.pending.contains(&folder)
-            || self.model.tab.browser.pending.len() >= MAX_PENDING_COVERS
+            || self.model.tab.browser.pending_covers.contains(&folder)
+            || self.model.tab.browser.pending_covers.len() >= MAX_PENDING_COVERS
             || !self.model.tree.pending.is_empty()
         {
             return;
@@ -43,7 +43,7 @@ impl ViewerService {
         let Some(origin) = origin else {
             return;
         };
-        if self.model.tab.browser.pending.insert(folder.clone()) {
+        if self.model.tab.browser.pending_covers.insert(folder.clone()) {
             let epoch = self.model.tab.browser.epoch;
             self.model.effects.push(Effect::ScanCover {
                 epoch,

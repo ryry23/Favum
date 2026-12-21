@@ -154,6 +154,7 @@ impl Tabs {
         own_root: bool,
     ) -> OpenId {
         self.sequence = self.sequence.next();
+        // Open requests share BackgroundEvent::Visited with VisitId; count down from u64::MAX to avoid collisions.
         let id = OpenId::new(u64::MAX - self.sequence.get());
         self.queue.push_back(PendingOpen {
             id,

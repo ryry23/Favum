@@ -83,13 +83,16 @@ pub struct BrowserState {
     /// Child folder names for a tree node that has not been fully scanned.
     pub branches: HashMap<PathBuf, Vec<PathBuf>>,
     pub pending: HashSet<PathBuf>,
+    pub pending_covers: HashSet<PathBuf>,
 }
 impl BrowserState {
     pub fn reset(&mut self) {
         self.epoch = self.epoch.next();
         self.contents.clear();
+        self.covers.clear();
         self.branches.clear();
         self.pending.clear();
+        self.pending_covers.clear();
     }
     pub fn accept(&mut self, epoch: Epoch, folder: PathBuf, contents: FolderContents) {
         if epoch == self.epoch {
@@ -100,7 +103,7 @@ impl BrowserState {
     }
     pub fn accept_cover(&mut self, epoch: Epoch, folder: PathBuf, image: Option<PathBuf>) {
         if epoch == self.epoch {
-            self.pending.remove(&folder);
+            self.pending_covers.remove(&folder);
             self.covers.insert(folder, image);
         }
     }

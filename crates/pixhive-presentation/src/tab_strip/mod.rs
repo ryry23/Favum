@@ -272,10 +272,82 @@ fn tab_fade(fade_bg: u32, show_close: bool, compact: bool) -> Div {
 }
 
 impl Viewer {
-    #[expect(
-        clippy::too_many_lines,
-        reason = "タブボタン1個分の GPUI 組み立てとドラッグ・ホバー・クリック登録をまとめている"
-    )]
+    fn handle_tab_hover(&mut self, index: usize, over: bool, cx: &mut Context<Self>) {
+        if over
+            && self.title_bar.read(cx).drag.is_none()
+            && self.menu.is_none()
+            && !self.service.view_model().is_picking()
+        {
+            let started = self.title_bar.update(cx, |t, _| {
+                if t.hover_tab != Some(index) {
+                    t.hover_tab = Some(index);
+                    t.tip_at = Some(Instant::now());
+                    true
+                } else {
+                    false
+                }
+            });
+            if started {
+                cx.spawn(async move |view, cx| {
+                    cx.background_executor().timer(TAB_TIP_DELAY).await;
+                    view.update(cx, |v, cx| {
+                        let tb = v.title_bar.read(cx);
+                        if tab_tip_ready(tb.tip_at, Instant::now()) && tb.hover_tab == Some(index) {
+                            cx.notify();
+                        }
+                    })
+                    .ok();
+                })
+                .detach();
+            }
+        } else {
+            self.title_bar.update(cx, |t, _| {
+                if t.hover_tab == Some(index) {
+                    t.hover_tab = None;
+                    t.tip_at = None;
+                }
+            });
+        }
+        cx.notify();
+    }
+
+    fn tab_select_area(
+        &self,
+        index: usize,
+        compact: bool,
+        content: Div,
+        cx: &mut Context<Self>,
+    ) -> Stateful<Div> {
+        div()
+            .id(("tab-select", index))
+            .h_full()
+            .flex_1()
+            .min_w_0()
+            .flex()
+            .items_center()
+            .pl(px(if compact { 2. } else { TAB_PAD }))
+            .cursor_pointer()
+            .child(content)
+            .on_mouse_down(
+                MouseButton::Left,
+                cx.listener(move |v, event: &MouseDownEvent, _, cx| {
+                    if !v.service.view_model().is_picking() {
+                        v.title_bar.update(cx, |t, _| {
+                            t.drag = Some(TabDrag {
+                                from: index,
+                                start: f32::from(event.position.x),
+                                moving: false,
+                                slot: None,
+                            });
+                            t.hover_tab = None;
+                            t.tip_at = None;
+                        });
+                        cx.notify();
+                    }
+                }),
+            )
+    }
+
     pub(super) fn tab_button(
         &self,
         index: usize,
@@ -318,44 +390,7 @@ impl Viewer {
                 theme::text_muted()
             }))
             .on_hover(cx.listener(move |v, over: &bool, _, cx| {
-                if *over
-                    && v.title_bar.read(cx).drag.is_none()
-                    && v.menu.is_none()
-                    && !v.service.view_model().is_picking()
-                {
-                    let started = v.title_bar.update(cx, |t, _| {
-                        if t.hover_tab != Some(index) {
-                            t.hover_tab = Some(index);
-                            t.tip_at = Some(Instant::now());
-                            true
-                        } else {
-                            false
-                        }
-                    });
-                    if started {
-                        cx.spawn(async move |view, cx| {
-                            cx.background_executor().timer(TAB_TIP_DELAY).await;
-                            view.update(cx, |v, cx| {
-                                let tb = v.title_bar.read(cx);
-                                if tab_tip_ready(tb.tip_at, Instant::now())
-                                    && tb.hover_tab == Some(index)
-                                {
-                                    cx.notify();
-                                }
-                            })
-                            .ok();
-                        })
-                        .detach();
-                    }
-                } else {
-                    v.title_bar.update(cx, |t, _| {
-                        if t.hover_tab == Some(index) {
-                            t.hover_tab = None;
-                            t.tip_at = None;
-                        }
-                    });
-                }
-                cx.notify();
+                v.handle_tab_hover(index, *over, cx);
             }))
             .on_mouse_down(
                 MouseButton::Middle,
@@ -406,36 +441,7 @@ impl Viewer {
             compact,
             icon_size,
         });
-        tab = tab.child(
-            div()
-                .id(("tab-select", index))
-                .h_full()
-                .flex_1()
-                .min_w_0()
-                .flex()
-                .items_center()
-                .pl(px(if compact { 2. } else { TAB_PAD }))
-                .cursor_pointer()
-                .child(content)
-                .on_mouse_down(
-                    MouseButton::Left,
-                    cx.listener(move |v, event: &MouseDownEvent, _, cx| {
-                        if !v.service.view_model().is_picking() {
-                            v.title_bar.update(cx, |t, _| {
-                                t.drag = Some(TabDrag {
-                                    from: index,
-                                    start: f32::from(event.position.x),
-                                    moving: false,
-                                    slot: None,
-                                });
-                                t.hover_tab = None;
-                                t.tip_at = None;
-                            });
-                            cx.notify();
-                        }
-                    }),
-                ),
-        );
+        tab = tab.child(self.tab_select_area(index, compact, content, cx));
         let fade_bg = if active {
             theme::bg_list()
         } else if hovered {

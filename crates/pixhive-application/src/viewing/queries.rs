@@ -69,7 +69,7 @@ impl ViewerService {
         self.model.tree.is_pending(path)
     }
     pub fn tree_known(&self, path: &Path) -> bool {
-        self.contents(&path.to_path_buf()).is_some() || self.model.tree.contains(path)
+        self.contents(path).is_some() || self.model.tree.contains(path)
     }
     pub fn display_mode(&self) -> DisplayMode {
         self.model.display_mode
@@ -89,7 +89,7 @@ impl ViewerService {
     pub fn generation(&self) -> u64 {
         self.model.loading.generation().get()
     }
-    pub fn contents(&self, folder: &PathBuf) -> Option<Arc<FolderContents>> {
+    pub fn contents(&self, folder: &Path) -> Option<Arc<FolderContents>> {
         self.model.tab.browser.contents.get(folder).cloned()
     }
     pub fn current_contents(&self) -> Option<Arc<FolderContents>> {
@@ -150,7 +150,7 @@ impl ViewerService {
             .then(|| self.model.tab.image())
             .flatten()
     }
-    pub fn cover_image(&self, folder: &PathBuf) -> Option<PathBuf> {
+    pub fn cover_image(&self, folder: &Path) -> Option<PathBuf> {
         if let Some(contents) = self.contents(folder)
             && let Some(image) = contents.images.first()
         {
@@ -158,7 +158,7 @@ impl ViewerService {
         }
         self.model.tab.browser.covers.get(folder).cloned().flatten()
     }
-    pub fn tree_folders(&self, folder: &PathBuf) -> Vec<PathBuf> {
+    pub fn tree_folders(&self, folder: &Path) -> Vec<PathBuf> {
         if let Some(contents) = self.contents(folder) {
             return contents.folders.clone();
         }

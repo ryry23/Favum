@@ -1,5 +1,14 @@
 use crate::{nav_item, theme};
 use gpui::{prelude::*, *};
+use std::path::Path;
+
+/// Extracts a display label from the last path component, falling back to the full path.
+pub(super) fn file_name_label(path: &Path) -> String {
+    path.file_name()
+        .unwrap_or(path.as_os_str())
+        .to_string_lossy()
+        .into_owned()
+}
 
 /// Shared surface for floating panels (menus, popups, previews).
 pub(super) fn popup() -> Div {

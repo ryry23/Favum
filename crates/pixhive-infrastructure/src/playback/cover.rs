@@ -1,7 +1,7 @@
 use lofty::{file::TaggedFileExt, picture::PictureType, probe::Probe};
 use std::path::Path;
 
-const AUDIO_EXT: &[&str] = &["mp3", "wav", "wma", "m4a", "aac"];
+pub(super) const AUDIO_EXT: &[&str] = &["mp3", "wav", "wma", "m4a", "aac"];
 const MAX_COVER_EDGE: u32 = 2048;
 
 pub(super) fn is_audio(path: &Path) -> bool {
@@ -32,13 +32,12 @@ pub(super) fn extract_cover(path: &Path) -> Option<(u32, u32, Vec<u8>)> {
 }
 
 fn decode_cover_bytes(bytes: &[u8]) -> Option<(u32, u32, Vec<u8>)> {
-    let mut decoded = crate::imaging::decode_bytes(bytes, MAX_COVER_EDGE, MAX_COVER_EDGE).ok()?;
+    let decoded = crate::imaging::decode_bytes(bytes, MAX_COVER_EDGE, MAX_COVER_EDGE)
+        .ok()?
+        .in_order(pixhive_application::loading::PixelOrder::Bgra);
     let [width, height] = decoded.size;
     if width == 0 || height == 0 {
         return None;
-    }
-    for pixel in decoded.rgba.as_chunks_mut::<4>().0 {
-        pixel.swap(0, 2);
     }
     let width = u32::try_from(width).ok()?;
     let height = u32::try_from(height).ok()?;

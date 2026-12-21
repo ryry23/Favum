@@ -45,7 +45,7 @@ impl Viewer {
             let vm = self.service.view_model();
             let expanded = vm.is_expanded(path, path);
             let known = vm.tree_known(path);
-            let empty = known && vm.tree_folders(&path.to_path_buf()).is_empty();
+            let empty = known && vm.tree_folders(path).is_empty();
             nav_tree::should_toggle_on_tree_click(selected, expanded, known, empty)
         };
         self.command(ViewerCommand::OpenLibrary(path.to_path_buf()), cx);

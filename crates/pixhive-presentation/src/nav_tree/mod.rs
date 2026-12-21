@@ -21,7 +21,7 @@ impl Viewer {
     ) -> AnyElement {
         let vm = self.service.view_model();
         let pending = vm.tree_pending(path);
-        let known_empty = vm.tree_known(path) && vm.tree_folders(&path.to_path_buf()).is_empty();
+        let known_empty = vm.tree_known(path) && vm.tree_folders(path).is_empty();
         let open = vm.is_expanded(origin, path);
         let toggle = path.to_path_buf();
         let toggle_view = cx.entity().downgrade();
@@ -50,7 +50,7 @@ impl Viewer {
             let vm = self.service.view_model();
             let expanded = vm.is_expanded(origin, path);
             let known = vm.tree_known(path);
-            let empty = known && vm.tree_folders(&path.to_path_buf()).is_empty();
+            let empty = known && vm.tree_folders(path).is_empty();
             should_toggle_on_tree_click(selected, expanded, known, empty)
         };
         self.command(tree_name_command(path.to_path_buf()), cx);
@@ -68,11 +68,7 @@ impl Viewer {
     ) -> AnyElement {
         let active_target = self.active_nav_target();
         let active = nav_item::is_nav_selected(active_target.as_ref(), &origin, &path);
-        let name = path
-            .file_name()
-            .unwrap_or(path.as_os_str())
-            .to_string_lossy()
-            .into_owned();
+        let name = ui::file_name_label(&path);
         let (display_name, stripped) = match nav_item::split_bracket_prefix(&name) {
             Some((_, body)) => (body.to_owned(), true),
             None => (name.clone(), false),

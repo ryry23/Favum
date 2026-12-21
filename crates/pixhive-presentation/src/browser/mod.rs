@@ -4,6 +4,7 @@ use super::*;
 use pixhive_application::{browsing::FolderContents, loading::ImageRequest};
 pub(crate) use state::Browser;
 use state::{GridLayout, empty_list_message, visible};
+use std::path::PathBuf;
 
 const SCROLL_SETTLE_MS: u64 = 50;
 
@@ -47,7 +48,150 @@ fn tile_shell(index: usize, grid: &GridLayout, is_selected: bool) -> Stateful<Di
         .cursor_pointer()
 }
 
+fn card_tile(tile: Stateful<Div>, is_selected: bool) -> Stateful<Div> {
+    tile.bg(rgb(theme::bg_home_card()))
+        .border_color(rgb(if is_selected {
+            theme::sand()
+        } else {
+            theme::border_home_card()
+        }))
+}
+
+fn icon_tile(
+    tile: Stateful<Div>,
+    is_selected: bool,
+    icon: AnyElement,
+    label: String,
+) -> AnyElement {
+    card_tile(tile, is_selected)
+        .flex()
+        .flex_col()
+        .items_center()
+        .justify_center()
+        .overflow_hidden()
+        .gap_3()
+        .px_2()
+        .child(icon)
+        .child(div().w_full().text_center().truncate().child(label))
+        .into_any_element()
+}
+
+fn collect_overscan(
+    service: &ViewerService,
+    c: &FolderContents,
+    range: &std::ops::Range<usize>,
+    count: usize,
+    grid_layout: &GridLayout,
+) -> Vec<ImageRequest> {
+    let mut overscan = Vec::new();
+    let start = range.start.saturating_sub(grid_layout.columns);
+    let end = (range.end + grid_layout.columns).min(count);
+    for i in start..end {
+        if range.contains(&i) {
+            continue;
+        }
+        if let Some(image_idx) = c.image_index(i)
+            && let Some(img) = c.images.get(image_idx)
+        {
+            overscan.push(service.request(
+                img.path.clone(),
+                grid_layout.request_edge,
+                grid_layout.request_edge,
+            ));
+        }
+    }
+    overscan
+}
+
+fn list_error_banner(error: String) -> Div {
+    div()
+        .absolute()
+        .bottom(px(8.))
+        .left(px(8.))
+        .px_3()
+        .py_1()
+        .rounded(px(theme::RADIUS_SM))
+        .bg(rgb(theme::bg_error()))
+        .text_color(rgb(theme::text_white()))
+        .text_sm()
+        .child(error)
+}
+
 impl Viewer {
+    fn sync_browser_generation(&mut self, cx: &mut Context<Self>) {
+        let generation = self.service.view_model().generation();
+        let (restore_offset, restore_reveal) = self.service.view_model().restore_position();
+        self.browser.update(cx, |b, _| {
+            if b.generation != Some(generation) {
+                b.generation = Some(generation);
+                (b.offset, b.reveal) = (restore_offset, restore_reveal);
+                b.reveal_tree = true;
+                b.scroll_active = false;
+                b.scroll_token = b.scroll_token.wrapping_add(1);
+            }
+        });
+    }
+
+    fn browser_breadcrumb(
+        &self,
+        split: f32,
+        width: f32,
+        cx: &mut Context<Self>,
+    ) -> (f32, Option<Div>) {
+        let Some(segments) = breadcrumb::breadcrumb_segments(&self.service) else {
+            return (title_bar::HEIGHT, None);
+        };
+        let bookmarked = segments
+            .last()
+            .is_some_and(|s| self.service.view_model().is_bookmarked(&s.path));
+        let bar = div()
+            .absolute()
+            .left(px(split))
+            .top(px(title_bar::HEIGHT))
+            .right_0()
+            .h(px(breadcrumb::HEIGHT))
+            .child(breadcrumb::render_breadcrumb(
+                breadcrumb::BreadcrumbProps {
+                    segments: &segments,
+                    width,
+                    bookmarked,
+                    disabled: self.service.view_model().is_picking(),
+                },
+                cx,
+            ));
+        (title_bar::HEIGHT + breadcrumb::HEIGHT, Some(bar))
+    }
+
+    fn browser_grid_frame(&self, split: f32, top: f32, cx: &mut Context<Self>) -> Stateful<Div> {
+        div()
+            .id("browser-grid")
+            .absolute()
+            .left(px(split))
+            .top(px(top))
+            .right_0()
+            .bottom_0()
+            .overflow_hidden()
+            .on_scroll(cx.listener(|v, e: &ScrollEvent, _, cx| {
+                if v.menu.is_some() {
+                    return;
+                }
+                if !v.service.view_model().is_picking()
+                    && let Some(steps) = v.thumbnail_wheel_steps(e, cx)
+                {
+                    if steps != 0 {
+                        v.step_thumbnails(steps, cx);
+                    }
+                    cx.stop_propagation();
+                    cx.notify();
+                    return;
+                }
+                let delta = f32::from(e.delta.pixel_delta(px(44.)).y);
+                v.browser.update(cx, |b, _| b.offset -= delta);
+                v.mark_scroll_active(cx);
+                cx.notify();
+            }))
+    }
+
     fn mark_scroll_active(&mut self, cx: &mut Context<Self>) {
         let token = self.browser.update(cx, |b, _| {
             b.scroll_active = true;
@@ -73,10 +217,6 @@ impl Viewer {
         })
         .detach();
     }
-    #[expect(
-        clippy::too_many_lines,
-        reason = "サムネイル一覧のレイアウト計算と GPUI 組み立て・スクロール同期を一か所にまとめている"
-    )]
     pub(super) fn browse(
         &mut self,
         w: f32,
@@ -88,17 +228,7 @@ impl Viewer {
         if !self.service.view_model().state().viewing {
             pane = pane.bg(rgb(theme::bg_list()));
         }
-        let generation = self.service.view_model().generation();
-        let (restore_offset, restore_reveal) = self.service.view_model().restore_position();
-        self.browser.update(cx, |b, _| {
-            if b.generation != Some(generation) {
-                b.generation = Some(generation);
-                (b.offset, b.reveal) = (restore_offset, restore_reveal);
-                b.reveal_tree = true;
-                b.scroll_active = false;
-                b.scroll_token = b.scroll_token.wrapping_add(1);
-            }
-        });
+        self.sync_browser_generation(cx);
         let mut split = 0.;
         if let Some((tree, divider, next_split)) = self.nav_tree_panel(w, h, cx) {
             pane = pane.child(tree).child(divider);
@@ -107,9 +237,9 @@ impl Viewer {
         if self.service.view_model().state().viewing {
             return pane;
         }
-        let height = (h - title_bar::HEIGHT).max(0.);
         let width = (w - split).max(1.);
         if self.service.view_model().is_home() {
+            let height = (h - title_bar::HEIGHT).max(0.);
             return pane.child(
                 div()
                     .absolute()
@@ -121,35 +251,8 @@ impl Viewer {
                     .child(self.render_home(split, width, height, window, cx)),
             );
         }
-        let breadcrumb = breadcrumb::breadcrumb_segments(&self.service);
-        let top = title_bar::HEIGHT
-            + if breadcrumb.is_some() {
-                breadcrumb::HEIGHT
-            } else {
-                0.
-            };
-        if let Some(segments) = breadcrumb.as_deref() {
-            let bookmarked = segments
-                .last()
-                .is_some_and(|s| self.service.view_model().is_bookmarked(&s.path));
-            pane = pane.child(
-                div()
-                    .absolute()
-                    .left(px(split))
-                    .top(px(title_bar::HEIGHT))
-                    .right_0()
-                    .h(px(breadcrumb::HEIGHT))
-                    .child(breadcrumb::render_breadcrumb(
-                        breadcrumb::BreadcrumbProps {
-                            segments,
-                            width,
-                            bookmarked,
-                            disabled: self.service.view_model().is_picking(),
-                        },
-                        cx,
-                    )),
-            );
-        }
+        let (top, crumb) = self.browser_breadcrumb(split, width, cx);
+        pane = pane.children(crumb);
         let height = (h - top).max(0.);
         let edge = self.service.view_model().thumbnail_edge();
         let pitch = pixhive_application::settings::thumbnail_pitch(edge);
@@ -177,52 +280,12 @@ impl Viewer {
             inset: pixhive_application::settings::THUMBNAIL_GAP as f32 / 2.,
             offset: self.browser.read(cx).offset,
         };
-        let mut grid = div()
-            .absolute()
-            .left(px(split))
-            .top(px(top))
-            .right_0()
-            .bottom_0()
-            .overflow_hidden()
-            .on_scroll(cx.listener(|v, e: &ScrollEvent, _, cx| {
-                if v.menu.is_some() {
-                    return;
-                }
-                if !v.service.view_model().is_picking()
-                    && let Some(steps) = v.thumbnail_wheel_steps(e, cx)
-                {
-                    if steps != 0 {
-                        v.step_thumbnails(steps, cx);
-                    }
-                    cx.stop_propagation();
-                    cx.notify();
-                    return;
-                }
-                let delta = f32::from(e.delta.pixel_delta(px(44.)).y);
-                v.browser.update(cx, |b, _| b.offset -= delta);
-                v.mark_scroll_active(cx);
-                cx.notify();
-            }));
+        let mut grid = self.browser_grid_frame(split, top, cx);
         let scrolling = self.browser.read(cx).scroll_active;
         let mut image_wanted = Vec::new();
         let mut overscan = Vec::new();
         if let Some(c) = contents {
-            let start = range.start.saturating_sub(grid_layout.columns);
-            let end = (range.end + grid_layout.columns).min(count);
-            for i in start..end {
-                if range.contains(&i) {
-                    continue;
-                }
-                if let Some(image_idx) = c.image_index(i)
-                    && let Some(img) = c.images.get(image_idx)
-                {
-                    overscan.push(self.service.request(
-                        img.path.clone(),
-                        grid_layout.request_edge,
-                        grid_layout.request_edge,
-                    ));
-                }
-            }
+            overscan = collect_overscan(&self.service, &c, &range, count, &grid_layout);
             if count == 0 {
                 grid = grid.child(empty_list_message(c.error.clone()));
             }
@@ -253,42 +316,20 @@ impl Viewer {
         if let Some(e) = self.service.view_model().error()
             && self.service.view_model().tab_count() > 0
         {
-            grid = grid.child(
-                div()
-                    .absolute()
-                    .bottom(px(8.))
-                    .left(px(8.))
-                    .px_3()
-                    .py_1()
-                    .rounded(px(theme::RADIUS_SM))
-                    .bg(rgb(theme::bg_error()))
-                    .text_color(rgb(theme::text_white()))
-                    .text_sm()
-                    .child(e),
-            );
+            grid = grid.child(list_error_banner(e));
         }
         pane = pane.child(grid);
         self.service.remember_offset(self.browser.read(cx).offset);
         pane
     }
-    #[expect(
-        clippy::too_many_lines,
-        reason = "サムネイル1タイル分の GPUI 組み立てと選択・操作イベント登録をまとめている"
-    )]
-    fn thumbnail_tile(
-        &mut self,
-        c: &FolderContents,
-        item: TileItem,
+    fn tile_with_events(
+        &self,
+        i: usize,
         grid: &GridLayout,
-        image_wanted: &mut Vec<ImageRequest>,
+        is_selected: bool,
         cx: &mut Context<Self>,
-    ) -> Option<AnyElement> {
-        let TileItem {
-            index: i,
-            is_selected,
-            scrolling,
-        } = item;
-        let mut tile = tile_shell(i, grid, is_selected)
+    ) -> Stateful<Div> {
+        tile_shell(i, grid, is_selected)
             .on_mouse_down(
                 MouseButton::Middle,
                 cx.listener(move |v, _, _, cx| {
@@ -309,111 +350,62 @@ impl Viewer {
                 if e.click_count() == 1 {
                     v.command(ViewerCommand::OpenItem(i), cx);
                 }
-            }));
-        if let Some(folder) = c.folders.get(i).cloned() {
-            let label = folder
-                .file_name()
-                .unwrap_or(folder.as_os_str())
-                .to_string_lossy()
-                .into_owned();
-            let cover = self.service.view_model().cover_image(&folder).map(|path| {
-                self.image_cache.read(cx).resolve(&self.service.request(
-                    path,
-                    grid.request_edge,
-                    grid.request_edge,
-                ))
-            });
-            if !scrolling && cover.is_none() {
-                self.service.request_cover(folder);
-            }
-            let image = cover
-                .as_ref()
-                .and_then(|req| self.image_cache.read(cx).get(req));
-            let body = folder_card::decorate(
-                tile.rounded(px(theme::RADIUS_THUMB))
-                    .bg(rgb(theme::bg_home_card()))
-                    .border_color(rgb(if is_selected {
-                        theme::sand()
-                    } else {
-                        theme::border_home_card()
-                    })),
-                folder_card::FolderCard {
-                    image,
-                    title: label,
-                    subtitle: None,
-                    show_folder_icon: true,
-                },
-            );
-            if let Some(request) =
-                cover.filter(|request| !self.image_cache.read(cx).failed(request))
-            {
-                image_wanted.push(request);
-            }
-            return Some(body.into_any_element());
+            }))
+    }
+    fn folder_tile(
+        &mut self,
+        tile: Stateful<Div>,
+        folder: PathBuf,
+        item: &TileItem,
+        request_edge: u32,
+        image_wanted: &mut Vec<ImageRequest>,
+        cx: &mut Context<Self>,
+    ) -> AnyElement {
+        let label = ui::file_name_label(&folder);
+        let cover = self.service.view_model().cover_image(&folder).map(|path| {
+            self.image_cache.read(cx).resolve(&self.service.request(
+                path,
+                request_edge,
+                request_edge,
+            ))
+        });
+        if !item.scrolling && cover.is_none() {
+            self.service.request_cover(folder);
         }
-        if let Some(index) = c.document_index(i) {
-            let label = c.documents[index]
-                .file_name()
-                .unwrap_or(c.documents[index].as_os_str())
-                .to_string_lossy()
-                .into_owned();
-            return Some(
-                tile.bg(rgb(theme::bg_home_card()))
-                    .border_color(rgb(if is_selected {
-                        theme::sand()
-                    } else {
-                        theme::border_home_card()
-                    }))
-                    .flex()
-                    .flex_col()
-                    .items_center()
-                    .justify_center()
-                    .overflow_hidden()
-                    .gap_3()
-                    .px_2()
-                    .child(icons::document_icon())
-                    .child(div().w_full().text_center().truncate().child(label))
-                    .into_any_element(),
-            );
+        let image = cover
+            .as_ref()
+            .and_then(|req| self.image_cache.read(cx).get(req));
+        let body = folder_card::decorate(
+            card_tile(tile, item.is_selected),
+            folder_card::FolderCard {
+                image,
+                title: label,
+                subtitle: None,
+                show_folder_icon: true,
+            },
+        );
+        if let Some(request) = cover.filter(|request| !self.image_cache.read(cx).failed(request)) {
+            image_wanted.push(request);
         }
-        if let Some(index) = c.media_index(i) {
-            let label = c.media[index]
-                .file_name()
-                .unwrap_or(c.media[index].as_os_str())
-                .to_string_lossy()
-                .into_owned();
-            return Some(
-                tile.bg(rgb(theme::bg_home_card()))
-                    .border_color(rgb(if is_selected {
-                        theme::sand()
-                    } else {
-                        theme::border_home_card()
-                    }))
-                    .flex()
-                    .flex_col()
-                    .items_center()
-                    .justify_center()
-                    .overflow_hidden()
-                    .gap_3()
-                    .px_2()
-                    .child(icons::media_icon())
-                    .child(div().w_full().text_center().truncate().child(label))
-                    .into_any_element(),
-            );
-        }
-        let index = c.image_index(i)?;
-        let r = self.image_cache.read(cx).resolve(&self.service.request(
-            c.images[index].path.clone(),
-            grid.request_edge,
-            grid.request_edge,
-        ));
-        if let Some(image) = self.image_cache.read(cx).get(&r) {
+        body.into_any_element()
+    }
+    fn image_tile(
+        &self,
+        mut tile: Stateful<Div>,
+        path: PathBuf,
+        grid: &GridLayout,
+        image_wanted: &mut Vec<ImageRequest>,
+        cx: &App,
+    ) -> AnyElement {
+        let cache = self.image_cache.read(cx);
+        let r = cache.resolve(
+            &self
+                .service
+                .request(path, grid.request_edge, grid.request_edge),
+        );
+        if let Some(image) = cache.get(&r) {
             let image_edge = (grid.drawn - 2.).max(1.);
-            let rect = layout::rects(
-                image_edge,
-                image_edge,
-                &[self.image_cache.read(cx).ratio(&r).unwrap_or(1.)],
-            )[0];
+            let rect = layout::rects(image_edge, image_edge, &[cache.ratio(&r).unwrap_or(1.)])[0];
             tile = tile.overflow_hidden().child(
                 img(image)
                     .absolute()
@@ -424,7 +416,7 @@ impl Viewer {
                     .rounded(px(theme::RADIUS_THUMB))
                     .object_fit(ObjectFit::Contain),
             );
-        } else if self.image_cache.read(cx).failed(&r) {
+        } else if cache.failed(&r) {
             tile = tile.child(
                 div()
                     .size_full()
@@ -437,7 +429,52 @@ impl Viewer {
             );
         }
         image_wanted.push(r);
-        Some(tile.into_any_element())
+        tile.into_any_element()
+    }
+    fn thumbnail_tile(
+        &mut self,
+        c: &FolderContents,
+        item: TileItem,
+        grid: &GridLayout,
+        image_wanted: &mut Vec<ImageRequest>,
+        cx: &mut Context<Self>,
+    ) -> Option<AnyElement> {
+        let TileItem {
+            index: i,
+            is_selected,
+            ..
+        } = item;
+        let tile = self.tile_with_events(i, grid, is_selected, cx);
+        if let Some(folder) = c.folders.get(i).cloned() {
+            return Some(self.folder_tile(
+                tile,
+                folder,
+                &item,
+                grid.request_edge,
+                image_wanted,
+                cx,
+            ));
+        }
+        if let Some(index) = c.document_index(i) {
+            let label = ui::file_name_label(&c.documents[index]);
+            return Some(icon_tile(
+                tile,
+                is_selected,
+                icons::document_icon().into_any_element(),
+                label,
+            ));
+        }
+        if let Some(index) = c.media_index(i) {
+            let label = ui::file_name_label(&c.media[index]);
+            return Some(icon_tile(
+                tile,
+                is_selected,
+                icons::media_icon().into_any_element(),
+                label,
+            ));
+        }
+        let index = c.image_index(i)?;
+        Some(self.image_tile(tile, c.images[index].path.clone(), grid, image_wanted, cx))
     }
     fn open_list_menu(&mut self, index: usize, position: Point<Pixels>, cx: &mut Context<Self>) {
         if self.service.view_model().is_picking() {
