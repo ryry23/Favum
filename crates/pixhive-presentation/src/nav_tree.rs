@@ -6,6 +6,7 @@ const NAV_HEADING: f32 = 36.;
 const NAV_ROW: f32 = 28.;
 const NAV_BREAK: f32 = 18.;
 const NAV_RULE: f32 = 9.;
+const NAV_STICKY_MAX: usize = 5;
 
 fn reveal_nav_offset(offset: f32, y: f32, row_height: f32, nav_height: f32) -> f32 {
     if y < offset {
@@ -50,6 +51,58 @@ impl NavRow {
             Self::Root { .. } | Self::Folder { .. } => NAV_ROW,
         }
     }
+    fn sticky_level(&self) -> Option<usize> {
+        match self {
+            Self::Heading(_) => Some(0),
+            Self::Root { .. } => Some(1),
+            Self::Folder { depth, .. } => Some(1 + depth),
+            Self::Break | Self::Rule => None,
+        }
+    }
+}
+
+fn sticky_nav_indices(
+    rows: &[NavRow],
+    heights: &[f32],
+    offset: f32,
+    max_rows: usize,
+) -> Vec<usize> {
+    if offset <= 0. || max_rows == 0 || rows.is_empty() {
+        return Vec::new();
+    }
+    let mut y = 0.;
+    let mut ancestors: Vec<(usize, usize)> = Vec::new();
+    for (i, (row, height)) in rows.iter().zip(heights.iter()).enumerate() {
+        if y + height > offset {
+            let Some(level) = row.sticky_level() else {
+                return Vec::new();
+            };
+            while ancestors.last().is_some_and(|(l, _)| *l >= level) {
+                ancestors.pop();
+            }
+            let start = ancestors.len().saturating_sub(max_rows);
+            return ancestors[start..].iter().map(|(_, idx)| *idx).collect();
+        }
+        match row.sticky_level() {
+            Some(level) => {
+                while ancestors.last().is_some_and(|(l, _)| *l >= level) {
+                    ancestors.pop();
+                }
+                ancestors.push((level, i));
+            }
+            None => {
+                if matches!(row, NavRow::Break) {
+                    ancestors.clear();
+                } else {
+                    while ancestors.last().is_some_and(|(l, _)| *l >= 1) {
+                        ancestors.pop();
+                    }
+                }
+            }
+        }
+        y += height;
+    }
+    Vec::new()
 }
 
 fn find_active_nav_row(
@@ -210,6 +263,7 @@ impl Viewer {
         group: NavGroup,
         origin: &Path,
         path: &Path,
+        sticky: bool,
         cx: &mut Context<Self>,
     ) -> AnyElement {
         let vm = self.service.view_model();
@@ -229,7 +283,15 @@ impl Viewer {
         let open = vm.is_expanded(group, origin, path);
         let toggle = path.to_path_buf();
         div()
-            .id(("toggle", sidebar::nav_id("toggle", group, origin, path)))
+            .id((
+                "toggle",
+                sidebar::nav_id(
+                    if sticky { "sticky-toggle" } else { "toggle" },
+                    group,
+                    origin,
+                    path,
+                ),
+            ))
             .w(px(23.))
             .h_full()
             .flex()
@@ -255,6 +317,7 @@ impl Viewer {
         origin: PathBuf,
         path: PathBuf,
         depth: usize,
+        sticky: bool,
         cx: &mut Context<Self>,
     ) -> AnyElement {
         let active_target = self.active_nav_target();
@@ -269,11 +332,13 @@ impl Viewer {
             None => name,
         };
         let select = path.clone();
+        let row_kind = if sticky {
+            "sticky-tree-row"
+        } else {
+            "tree-row"
+        };
         let mut row = div()
-            .id((
-                "tree-row",
-                sidebar::nav_id("tree-row", group, &origin, &path),
-            ))
+            .id(("tree-row", sidebar::nav_id(row_kind, group, &origin, &path)))
             .flex()
             .relative()
             .flex_none()
@@ -335,10 +400,14 @@ impl Viewer {
                     .w(px(1.))
                     .bg(rgb(sidebar::rule_color(group))),
             )
-            .child(self.tree_row_toggle(group, &origin, &path, cx));
+            .child(self.tree_row_toggle(group, &origin, &path, sticky, cx));
+        let folder_kind = if sticky { "sticky-folder" } else { "folder" };
         row.child(
             div()
-                .id(("folder", sidebar::nav_id("folder", group, &origin, &path)))
+                .id((
+                    "folder",
+                    sidebar::nav_id(folder_kind, group, &origin, &path),
+                ))
                 .on_mouse_down(
                     MouseButton::Middle,
                     cx.listener({
@@ -365,6 +434,25 @@ impl Viewer {
                 })),
         )
         .into_any_element()
+    }
+    fn render_nav_row(&self, row: NavRow, sticky: bool, cx: &mut Context<Self>) -> AnyElement {
+        match row {
+            NavRow::Heading(group) => self.group_heading(group, sticky, cx),
+            NavRow::Root {
+                group: NavGroup::Favorites,
+                index,
+                path,
+            } => self.favorite_row(index, path, sticky, cx),
+            NavRow::Root { index, path, .. } => self.opened_row(index, path, sticky, cx),
+            NavRow::Folder {
+                group,
+                origin,
+                path,
+                depth,
+            } => self.tree_row(group, origin, path, depth, sticky, cx),
+            NavRow::Break => section_break().into_any_element(),
+            NavRow::Rule => sidebar_rule().into_any_element(),
+        }
     }
     pub(super) fn nav_tree_panel(
         &mut self,
@@ -397,27 +485,22 @@ impl Viewer {
             range
         });
         let tree_offset = self.browser.read(cx).tree_offset();
+        let sticky_elements: Vec<_> =
+            sticky_nav_indices(&nav, &heights, tree_offset, NAV_STICKY_MAX)
+                .into_iter()
+                .filter_map(|idx| {
+                    let row = nav.get(idx)?.clone();
+                    if matches!(row, NavRow::Break | NavRow::Rule) {
+                        return None;
+                    }
+                    Some(self.render_nav_row(row, true, cx))
+                })
+                .collect();
         let mut top = heights.iter().take(range.start).sum::<f32>() - tree_offset;
         let mut drawn = Vec::new();
         for row in nav.into_iter().skip(range.start).take(range.len()) {
             let height = row.height();
-            let element = match row {
-                NavRow::Heading(group) => self.group_heading(group, cx),
-                NavRow::Root {
-                    group: NavGroup::Favorites,
-                    index,
-                    path,
-                } => self.favorite_row(index, path, cx),
-                NavRow::Root { index, path, .. } => self.opened_row(index, path, cx),
-                NavRow::Folder {
-                    group,
-                    origin,
-                    path,
-                    depth,
-                } => self.tree_row(group, origin, path, depth, cx),
-                NavRow::Break => section_break().into_any_element(),
-                NavRow::Rule => sidebar_rule().into_any_element(),
-            };
+            let element = self.render_nav_row(row, false, cx);
             drawn.push(
                 div()
                     .absolute()
@@ -431,7 +514,7 @@ impl Viewer {
             top += height;
         }
         let split = title_bar::split_width(w, self.sidebar.read(cx).width());
-        let tree = div()
+        let mut tree = div()
             .id("tree")
             .absolute()
             .top(px(title_bar::HEIGHT))
@@ -448,8 +531,23 @@ impl Viewer {
                 v.browser.update(cx, |b, _| b.scroll_tree(delta));
                 cx.notify();
             }))
-            .children(drawn)
-            .into_any_element();
+            .children(drawn);
+        if !sticky_elements.is_empty() {
+            tree = tree.child(
+                div()
+                    .id("tree-sticky-scroll")
+                    .absolute()
+                    .top_0()
+                    .left_0()
+                    .right_0()
+                    .flex()
+                    .flex_col()
+                    .border_b_1()
+                    .border_color(rgb(theme::BORDER_SUBTLE))
+                    .children(sticky_elements),
+            );
+        }
+        let tree = tree.into_any_element();
         let divider = div()
             .absolute()
             .left(px(split))
@@ -543,6 +641,60 @@ mod tests {
         assert_eq!(
             find_active_nav_row(&rows, NavGroup::Favorites, &root, &child),
             None
+        );
+    }
+    #[test]
+    fn sticky_nav_indices_tracks_ancestors_and_caps_at_max() {
+        let root = PathBuf::from("root");
+        let rows = vec![
+            NavRow::Heading(NavGroup::Opened), // 0: y=0..36
+            NavRow::Root {
+                group: NavGroup::Opened,
+                index: 0,
+                path: root.clone(),
+            }, // 1: y=36..64
+            NavRow::Folder {
+                group: NavGroup::Opened,
+                origin: root.clone(),
+                path: root.join("d1"),
+                depth: 1,
+            }, // 2: y=64..92
+            NavRow::Folder {
+                group: NavGroup::Opened,
+                origin: root.clone(),
+                path: root.join("d1/d2"),
+                depth: 2,
+            }, // 3: y=92..120
+            NavRow::Folder {
+                group: NavGroup::Opened,
+                origin: root.clone(),
+                path: root.join("d1/d2/d3"),
+                depth: 3,
+            }, // 4: y=120..148
+            NavRow::Folder {
+                group: NavGroup::Opened,
+                origin: root.clone(),
+                path: root.join("d1/d2/d3/d4"),
+                depth: 4,
+            }, // 5: y=148..176
+            NavRow::Folder {
+                group: NavGroup::Opened,
+                origin: root.clone(),
+                path: root.join("d1/d2/d3/d4/d5"),
+                depth: 5,
+            }, // 6: y=176..204
+        ];
+        let heights: Vec<_> = rows.iter().map(NavRow::height).collect();
+        assert!(super::sticky_nav_indices(&rows, &heights, 0., 5).is_empty());
+        assert_eq!(super::sticky_nav_indices(&rows, &heights, 40., 5), vec![0]);
+        assert_eq!(
+            super::sticky_nav_indices(&rows, &heights, 100., 5),
+            vec![0, 1, 2]
+        );
+        // Deepest 5 ancestors kept when exceeding max_rows
+        assert_eq!(
+            super::sticky_nav_indices(&rows, &heights, 180., 5),
+            vec![1, 2, 3, 4, 5]
         );
     }
 }

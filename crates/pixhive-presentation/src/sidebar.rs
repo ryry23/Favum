@@ -143,7 +143,12 @@ impl Viewer {
         };
         Some((group, root.clone(), folder.clone()))
     }
-    pub(super) fn group_heading(&self, group: NavGroup, cx: &mut Context<Self>) -> AnyElement {
+    pub(super) fn group_heading(
+        &self,
+        group: NavGroup,
+        sticky: bool,
+        cx: &mut Context<Self>,
+    ) -> AnyElement {
         let open = self.service.view_model().group_open(group);
         let selected = match group {
             NavGroup::Favorites => self.service.view_model().favorites_list(),
@@ -175,9 +180,11 @@ impl Viewer {
             }))
             .child(
                 div()
-                    .id(match group {
-                        NavGroup::Favorites => "toggle-favorites",
-                        NavGroup::Opened => "toggle-opened",
+                    .id(match (sticky, group) {
+                        (false, NavGroup::Favorites) => "toggle-favorites",
+                        (false, NavGroup::Opened) => "toggle-opened",
+                        (true, NavGroup::Favorites) => "sticky-toggle-favorites",
+                        (true, NavGroup::Opened) => "sticky-toggle-opened",
                     })
                     .w(px(23.))
                     .h_full()
@@ -198,9 +205,11 @@ impl Viewer {
             )
             .child(
                 div()
-                    .id(match group {
-                        NavGroup::Favorites => "favorites-heading",
-                        NavGroup::Opened => "opened-heading",
+                    .id(match (sticky, group) {
+                        (false, NavGroup::Favorites) => "favorites-heading",
+                        (false, NavGroup::Opened) => "opened-heading",
+                        (true, NavGroup::Favorites) => "sticky-favorites-heading",
+                        (true, NavGroup::Opened) => "sticky-opened-heading",
                     })
                     .flex_1()
                     .h_full()
@@ -226,7 +235,11 @@ impl Viewer {
             let marked = self.service.view_model().favorites().any(|p| p == &current);
             header = header.child(
                 div()
-                    .id("pin-current")
+                    .id(if sticky {
+                        "sticky-pin-current"
+                    } else {
+                        "pin-current"
+                    })
                     .cursor_pointer()
                     .p_1()
                     .text_color(rgb(if marked { SAND } else { 0xb2b2b2 }))
@@ -264,12 +277,20 @@ impl Viewer {
         &self,
         i: usize,
         path: PathBuf,
+        sticky: bool,
         cx: &mut Context<Self>,
     ) -> AnyElement {
         let peers: Vec<_> = self.service.view_model().favorites().cloned().collect();
         let label = self.entry_label(&peers, &path);
         self.nav_row(
-            ("favorite", i),
+            (
+                if sticky {
+                    "sticky-favorite"
+                } else {
+                    "favorite"
+                },
+                i,
+            ),
             path,
             label,
             NavSpec {
@@ -279,14 +300,21 @@ impl Viewer {
                 middle: ViewerCommand::BackgroundFavorite,
                 menu: menus::MenuTarget::Favorite,
             },
+            sticky,
             cx,
         )
     }
-    pub(super) fn opened_row(&self, i: usize, path: PathBuf, cx: &mut Context<Self>) -> AnyElement {
+    pub(super) fn opened_row(
+        &self,
+        i: usize,
+        path: PathBuf,
+        sticky: bool,
+        cx: &mut Context<Self>,
+    ) -> AnyElement {
         let peers: Vec<_> = self.service.view_model().opened().cloned().collect();
         let label = self.entry_label(&peers, &path);
         self.nav_row(
-            ("opened", i),
+            (if sticky { "sticky-opened" } else { "opened" }, i),
             path,
             label,
             NavSpec {
@@ -296,6 +324,7 @@ impl Viewer {
                 middle: ViewerCommand::BackgroundOpened,
                 menu: menus::MenuTarget::Registered,
             },
+            sticky,
             cx,
         )
     }
@@ -309,6 +338,7 @@ impl Viewer {
         path: PathBuf,
         label: String,
         spec: NavSpec,
+        sticky: bool,
         cx: &mut Context<Self>,
     ) -> AnyElement {
         let active = self.active_nav_target();
@@ -416,7 +446,19 @@ impl Viewer {
         } else {
             row = row.child(
                 div()
-                    .id(("nav-toggle", nav_id("nav-toggle", group, &path, &path)))
+                    .id((
+                        "nav-toggle",
+                        nav_id(
+                            if sticky {
+                                "sticky-nav-toggle"
+                            } else {
+                                "nav-toggle"
+                            },
+                            group,
+                            &path,
+                            &path,
+                        ),
+                    ))
                     .w(px(23.))
                     .h_full()
                     .flex()
@@ -447,7 +489,19 @@ impl Viewer {
         .when(selected, |d| d.font_weight(FontWeight::SEMIBOLD))
         .child(
             div()
-                .id(("nav-name", nav_id("nav-name", group, &path, &path)))
+                .id((
+                    "nav-name",
+                    nav_id(
+                        if sticky {
+                            "sticky-nav-name"
+                        } else {
+                            "nav-name"
+                        },
+                        group,
+                        &path,
+                        &path,
+                    ),
+                ))
                 .flex_1()
                 .h_full()
                 .flex()
