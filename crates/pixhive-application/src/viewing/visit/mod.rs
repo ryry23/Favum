@@ -360,14 +360,14 @@ impl ViewerService {
             && let Some(path) = self.model.tab.content.media_path().cloned()
         {
             let generation = self.model.loading.generation();
-            if self.model.media_state.needs_open(generation.get(), &path) {
+            if self.model.media_state.needs_open(generation, &path) {
                 self.model.effects.push(crate::effect::Effect::Media(
                     crate::effect::MediaEffect::Open {
                         generation,
                         path: path.clone(),
                     },
                 ));
-                self.model.media_state.mark_opened(generation.get(), path);
+                self.model.media_state.mark_opened(generation, path);
                 self.flush_effects();
             }
         }

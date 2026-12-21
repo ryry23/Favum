@@ -2,6 +2,7 @@ use super::ViewerService;
 use crate::{
     effect::{Effect, MediaEffect},
     error::ViewerError,
+    ids::Generation,
     ports::MediaSnapshot,
     settings::{trim_media_positions, volume},
 };
@@ -15,7 +16,7 @@ pub(super) struct MediaState {
     volume: f32,
     autoplay: bool,
     volume_before_mute: Option<f32>,
-    request: Option<(u64, PathBuf)>,
+    request: Option<(Generation, PathBuf)>,
     positions: Vec<(PathBuf, f64)>,
     pending_seek: Option<f64>,
 }
@@ -164,13 +165,13 @@ impl MediaState {
         Accepted::None
     }
 
-    pub(super) fn needs_open(&self, generation: u64, path: &PathBuf) -> bool {
+    pub(super) fn needs_open(&self, generation: Generation, path: &Path) -> bool {
         self.request
             .as_ref()
-            .is_none_or(|(g, p)| *g != generation || p != path)
+            .is_none_or(|(g, p)| *g != generation || p.as_path() != path)
     }
 
-    pub(super) fn mark_opened(&mut self, generation: u64, path: PathBuf) {
+    pub(super) fn mark_opened(&mut self, generation: Generation, path: PathBuf) {
         self.pending_seek = self.media_position(&path);
         self.request = Some((generation, path));
     }

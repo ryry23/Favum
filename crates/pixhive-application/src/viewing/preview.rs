@@ -12,19 +12,26 @@ pub(super) struct PreviewState {
     pub(super) result: Option<DecodedImage>,
 }
 
+pub(super) struct PreviewUpdate {
+    pub(super) id: Option<PreviewId>,
+    pub(super) effect: Option<Option<TabPreviewRequest>>,
+}
+
 impl PreviewState {
-    pub(super) fn update(
-        &mut self,
-        target: Option<TabPreviewTarget>,
-        edge: u32,
-    ) -> (Option<u64>, Option<Option<TabPreviewRequest>>) {
+    pub(super) fn update(&mut self, target: Option<TabPreviewTarget>, edge: u32) -> PreviewUpdate {
         let edge = edge.clamp(1, 512);
         if let Some(request) = &self.request {
             if Some(&request.target) == target.as_ref() && request.edge == edge {
-                return (Some(request.id.get()), None);
+                return PreviewUpdate {
+                    id: Some(request.id),
+                    effect: None,
+                };
             }
         } else if target.is_none() {
-            return (None, None);
+            return PreviewUpdate {
+                id: None,
+                effect: None,
+            };
         }
         self.id = self.id.next();
         self.result = None;
@@ -34,7 +41,10 @@ impl PreviewState {
             edge,
         });
         let emitted = self.request.clone();
-        (emitted.as_ref().map(|r| r.id.get()), Some(emitted))
+        PreviewUpdate {
+            id: emitted.as_ref().map(|r| r.id),
+            effect: Some(emitted),
+        }
     }
 
     pub(super) fn take_result(&mut self) -> Option<DecodedImage> {

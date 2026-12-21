@@ -52,10 +52,17 @@ impl Playback {
             height: self.height,
             bgra: self.bgra.clone(),
             frame_id: self.frame_id,
-            error: self
-                .error
-                .as_ref()
-                .map(|_| ViewerError::PlaybackUnavailable),
+            error: self.error.as_ref().map(|err| match err {
+                PlaybackError::AudioFailed => ViewerError::AudioUnavailable,
+                PlaybackError::SeekFailed => ViewerError::SeekFailed,
+                PlaybackError::UnsupportedEnvironment => {
+                    ViewerError::PlaybackUnsupportedEnvironment
+                }
+                PlaybackError::OpenFailed => ViewerError::FileUnavailable(None),
+                PlaybackError::UnsupportedFile | PlaybackError::Unavailable => {
+                    ViewerError::PlaybackUnavailable
+                }
+            }),
             ready: true,
             volume,
         }

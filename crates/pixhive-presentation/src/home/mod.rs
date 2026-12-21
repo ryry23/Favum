@@ -12,7 +12,7 @@ struct CardSize {
 }
 
 struct HomeCardProps {
-    id: usize,
+    id: (&'static str, usize),
     edge: f32,
     dragging_self: bool,
     drop_target: bool,
@@ -20,7 +20,7 @@ struct HomeCardProps {
 
 fn home_card_shell(props: HomeCardProps) -> Stateful<Div> {
     div()
-        .id(("home-card", props.id))
+        .id(props.id)
         .flex_none()
         .w(px(props.edge))
         .h(px(props.edge))
@@ -105,7 +105,14 @@ impl Viewer {
         let open_path = path.clone();
         let bg_path = path.clone();
         let menu_path = path;
-        let id = index + if is_bookmark { 0 } else { 10_000 };
+        let id = (
+            if is_bookmark {
+                "home-bookmark"
+            } else {
+                "home-library"
+            },
+            index,
+        );
         let card = home_card_shell(HomeCardProps {
             id,
             edge,

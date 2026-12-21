@@ -33,14 +33,14 @@ impl ViewerService {
     }
     pub fn update_tab_preview(&mut self, index: Option<usize>, edge: u32) -> Option<u64> {
         let target = index.and_then(|i| self.tab_preview_target(i));
-        let (id, effect) = self.model.preview.update(target, edge);
-        if let Some(request) = effect {
+        let update = self.model.preview.update(target, edge);
+        if let Some(request) = update.effect {
             self.model
                 .effects
                 .push(crate::effect::Effect::TabPreview(request));
             self.flush_effects();
         }
-        id
+        update.id.map(crate::ids::PreviewId::get)
     }
     pub fn take_tab_preview(&mut self) -> Option<DecodedImage> {
         self.model.preview.take_result()

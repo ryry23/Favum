@@ -1,89 +1,31 @@
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash, PartialOrd, Ord)]
-pub struct Generation(u64);
+macro_rules! define_id {
+    ($($name:ident),+ $(,)?) => {
+        $(
+            #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash, PartialOrd, Ord)]
+            pub struct $name(u64);
 
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash, PartialOrd, Ord)]
-pub struct Epoch(u64);
+            impl $name {
+                pub const fn new(value: u64) -> Self {
+                    Self(value)
+                }
 
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash, PartialOrd, Ord)]
-pub struct VisitId(u64);
+                pub const fn get(self) -> u64 {
+                    self.0
+                }
 
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash, PartialOrd, Ord)]
-pub struct PreviewId(u64);
-
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash, PartialOrd, Ord)]
-pub struct OpenId(u64);
-
-impl Generation {
-    pub const fn new(value: u64) -> Self {
-        Self(value)
-    }
-
-    pub const fn get(self) -> u64 {
-        self.0
-    }
-
-    pub const fn next(self) -> Self {
-        Self(self.0.wrapping_add(1))
-    }
+                pub const fn next(self) -> Self {
+                    Self(self.0.wrapping_add(1))
+                }
+            }
+        )+
+    };
 }
+
+define_id!(Generation, Epoch, VisitId, PreviewId, OpenId);
 
 impl Epoch {
-    pub const fn new(value: u64) -> Self {
-        Self(value)
-    }
-
-    pub const fn get(self) -> u64 {
-        self.0
-    }
-
-    pub const fn next(self) -> Self {
-        Self(self.0.wrapping_add(1))
-    }
-
     pub const fn following(generation: Generation) -> Self {
         Self(generation.get())
-    }
-}
-
-impl VisitId {
-    pub const fn new(value: u64) -> Self {
-        Self(value)
-    }
-
-    pub const fn get(self) -> u64 {
-        self.0
-    }
-
-    pub const fn next(self) -> Self {
-        Self(self.0.wrapping_add(1))
-    }
-}
-
-impl PreviewId {
-    pub const fn new(value: u64) -> Self {
-        Self(value)
-    }
-
-    pub const fn get(self) -> u64 {
-        self.0
-    }
-
-    pub const fn next(self) -> Self {
-        Self(self.0.wrapping_add(1))
-    }
-}
-
-impl OpenId {
-    pub const fn new(value: u64) -> Self {
-        Self(value)
-    }
-
-    pub const fn get(self) -> u64 {
-        self.0
-    }
-
-    pub const fn next(self) -> Self {
-        Self(self.0.wrapping_add(1))
     }
 }
 
