@@ -95,12 +95,17 @@ impl Viewer {
         animated_images
     }
 
-    pub(super) fn release_view_for_list(&mut self, cx: &mut Context<Self>) {
+    pub(super) fn release_view_for_list(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         if !self.service.view_model().state().viewing {
-            self.image_pane
-                .update(cx, |p, _| p.stop_animations_without_window());
+            self.image_pane.update(cx, |p, _| {
+                p.clear_animations(window);
+                p.clear_media_frame(window);
+            });
             self.image_cache
                 .update(cx, |cache, _| cache.present(&[], &[]));
+        } else if !self.service.view_model().viewing_media() {
+            self.image_pane
+                .update(cx, |p, _| p.clear_media_frame(window));
         }
     }
     fn prepare_view_images(
@@ -298,8 +303,12 @@ impl Viewer {
         let mut root = root;
         self.image_pane
             .update(cx, |pane, _| pane.clear_animations(window));
-        self.image_cache
-            .update(cx, |cache, _| cache.present(&[], &[]));
+        self.image_cache.update(cx, |cache, _| {
+            cache.present(&[], &[]);
+            cache.prepare(&[], &[], |image| {
+                let _ = window.drop_image(image);
+            });
+        });
         self.service.request_images(&[], &[], Vec::new());
         let media = self.service.view_model().media().clone();
         let media_error = media.error.as_ref().map(|e| e.to_string());

@@ -71,7 +71,10 @@ impl Viewer {
         window
             .observe_release(&cx.entity(), cx, |v, window, cx| {
                 v.title_bar.update(cx, |t, _| t.clear_preview(window));
-                v.image_pane.update(cx, |p, _| p.clear_animations(window));
+                v.image_pane.update(cx, |p, _| {
+                    p.clear_animations(window);
+                    p.clear_media_frame(window);
+                });
             })
             .detach();
         let focus = cx.focus_handle();
@@ -263,7 +266,7 @@ impl Viewer {
             .update(cx, |cache, _| cache.accept(results));
         let after_accept = start.map(|_| Instant::now());
         self.sync_tab_preview(window, fullscreen, cx);
-        self.release_view_for_list(cx);
+        self.release_view_for_list(window, cx);
         if let (Some(start), Some(after_poll), Some(after_accept)) =
             (start, after_poll, after_accept)
         {

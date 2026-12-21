@@ -50,10 +50,10 @@ impl ImagePane {
         }
     }
 
-    pub fn stop_animations_without_window(&mut self) {
-        self.anim_task = None;
-        self.anim_wake_at = None;
-        self.animations.clear();
+    pub fn clear_media_frame(&mut self, window: &mut Window) {
+        if let Some((_, image)) = self.media_frame.take() {
+            let _ = window.drop_image(image);
+        }
     }
 
     pub(crate) fn reset_clicks(&mut self) {
