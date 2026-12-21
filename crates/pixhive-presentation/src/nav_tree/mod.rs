@@ -73,9 +73,9 @@ impl Viewer {
             .unwrap_or(path.as_os_str())
             .to_string_lossy()
             .into_owned();
-        let display_name = match nav_item::split_bracket_prefix(&name) {
-            Some((_, body)) => body.to_owned(),
-            None => name,
+        let (display_name, stripped) = match nav_item::split_bracket_prefix(&name) {
+            Some((_, body)) => (body.to_owned(), true),
+            None => (name.clone(), false),
         };
         let select = path.clone();
         let row_kind = if sticky {
@@ -89,6 +89,10 @@ impl Viewer {
         )
         .pl(px(depth as f32 * 14.))
         .pr_2()
+        .when(stripped, |row| {
+            let full = name.clone();
+            row.tooltip(move |_, cx| ui::tip_view(full.clone(), cx))
+        })
         .text_color(rgb(if active {
             theme::text_primary()
         } else {

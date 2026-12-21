@@ -21,6 +21,19 @@ pub(super) fn tooltip() -> Div {
         .text_color(rgb(theme::text_primary()))
 }
 
+struct TextTooltip(String);
+
+impl Render for TextTooltip {
+    fn render(&mut self, _: &mut Window, _: &mut Context<Self>) -> impl IntoElement {
+        tooltip().px_2().py_1().child(self.0.clone())
+    }
+}
+
+pub(super) fn tip_view(text: impl Into<String>, cx: &mut App) -> AnyView {
+    let text = text.into();
+    cx.new(|_| TextTooltip(text)).into()
+}
+
 /// 1px horizontal divider using the shared rule color.
 pub(super) fn h_divider() -> Div {
     div().h(px(1.)).bg(rgb(theme::rule()))

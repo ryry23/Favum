@@ -21,7 +21,7 @@ fn tab_icon(kind: TabKind, active: bool, icon_size: f32) -> Div {
     };
     div()
         .flex_none()
-        .font_family("Segoe MDL2 Assets")
+        .font_family(theme::FONT_ICON)
         .text_size(px(icon_size))
         .text_color(rgb(if active {
             theme::text_primary()
@@ -485,7 +485,7 @@ fn tab_close_button(
             s.bg(rgb(theme::bg_tab_close_hover()))
                 .text_color(rgb(theme::text_primary()))
         })
-        .font_family("Segoe MDL2 Assets")
+        .font_family(theme::FONT_ICON)
         .text_size(px(9.))
         .child("\u{e8bb}")
         .on_click(move |_, window, cx| {

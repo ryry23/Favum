@@ -3,7 +3,7 @@ use gpui::{prelude::*, *};
 
 pub(super) fn glyph(icon: &'static str, size: f32) -> Div {
     div()
-        .font_family("Segoe MDL2 Assets")
+        .font_family(theme::FONT_ICON)
         .text_size(px(size))
         .child(icon)
 }

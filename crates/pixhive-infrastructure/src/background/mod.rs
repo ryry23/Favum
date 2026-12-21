@@ -383,7 +383,15 @@ impl BackgroundPort for WorkerBackend {
     fn set_generation(&mut self, generation: Generation) {
         self.generation.store(generation.get(), Ordering::Relaxed);
     }
-    fn replace_images(&mut self, display: Vec<ImageRequest>, prefetch: Vec<ImageRequest>) {
+    fn replace_images(&mut self, mut display: Vec<ImageRequest>, mut prefetch: Vec<ImageRequest>) {
+        let scope = self.scope.lock().unwrap().clone();
+        if !scope.as_os_str().is_empty() {
+            for request in display.iter_mut().chain(prefetch.iter_mut()) {
+                if request.scope.is_none() {
+                    request.scope = Some(scope.clone());
+                }
+            }
+        }
         self.images.replace(display, prefetch);
     }
     fn open_media(&mut self, generation: Generation, path: PathBuf) {

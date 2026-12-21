@@ -43,6 +43,7 @@ pub(super) fn render_nav_action_bar(
         })
         .child(icons::bookmark_icon(is_home, is_home))
         .child("ブックマーク")
+        .tooltip(|_, cx| ui::tip_view("ホーム（ブックマークとライブラリ）", cx))
         .on_click(move |_, window, cx| {
             on_open_home(window, cx);
         });
@@ -56,7 +57,8 @@ pub(super) fn render_nav_action_bar(
     } else {
         theme::text_subtle()
     }))
-    .child(icons::glyph("\u{e81d}", 13.));
+    .child(icons::glyph("\u{e81d}", 13.))
+    .tooltip(|_, cx| ui::tip_view("現在のフォルダへ移動", cx));
     if can_reveal {
         reveal_btn = reveal_btn
             .cursor_pointer()
@@ -83,6 +85,7 @@ pub(super) fn render_nav_action_bar(
     .child(div().text_size(px(8.)).line_height(px(6.)).child("⌄"))
     .child(div().w(px(12.)).h(px(1.)).bg(rgb(theme::text_icon())))
     .child(div().text_size(px(8.)).line_height(px(6.)).child("⌃"))
+    .tooltip(|_, cx| ui::tip_view("すべて閉じる", cx))
     .on_click(move |_, window, cx| {
         on_collapse_all(window, cx);
     });

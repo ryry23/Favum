@@ -2,7 +2,10 @@ mod parts;
 mod target;
 
 use super::*;
-use parts::{RECENT_MENU, item, panel, panel_width, recent_row, separator, submenu, wrapped_path};
+use parts::{
+    RECENT_MENU, item, panel, panel_width, recent_row, separator, sibling_item, submenu,
+    wrapped_path,
+};
 use std::path::PathBuf;
 pub(crate) use target::{MenuTarget, Popup};
 
@@ -284,13 +287,15 @@ fn main_menu(
             menu = menu.child(submenu("表示モード", cx));
         }
         if let Some(path) = service.view_model().viewing_path().cloned() {
-            menu = menu.child(item("reveal", "エクスプローラで表示").on_click(cx.listener(
-                move |v, _, _, cx| v.command(ViewerCommand::OpenInExplorer(path.clone()), cx),
-            )));
+            menu = menu.child(sibling_item("reveal", "エクスプローラで表示", cx).on_click(
+                cx.listener(move |v, _, _, cx| {
+                    v.command(ViewerCommand::OpenInExplorer(path.clone()), cx)
+                }),
+            ));
         }
         if !fullscreen {
             menu = menu.child(
-                item("fullscreen", "全画面")
+                sibling_item("fullscreen", "全画面", cx)
                     .child(shortcut_hint("F"))
                     .on_click(cx.listener(|v, _, window, cx| {
                         v.menu = None;
@@ -306,7 +311,7 @@ fn main_menu(
                 "一覧に戻る"
             };
             menu = menu.child(separator()).child(
-                item("close", label)
+                sibling_item("close", label, cx)
                     .child(shortcut_hint("Esc"))
                     .on_click(cx.listener(|v, _, window, cx| {
                         v.menu = None;
@@ -321,7 +326,7 @@ fn main_menu(
             menu = panel_width(x, y, RECENT_MENU);
         }
         menu = menu.child(
-            item("open", "フォルダを開く…")
+            sibling_item("open", "フォルダを開く…", cx)
                 .child(shortcut_hint("Ctrl+O"))
                 .on_click(cx.listener(|v, _, _, cx| v.command(ViewerCommand::PickFolder, cx))),
         );
@@ -329,10 +334,10 @@ fn main_menu(
             menu = menu.child(submenu("最近のフォルダ", cx));
         }
     }
-    overlay = overlay.child(
-        menu.child(separator())
-            .child(item("quit", "終了").on_click(|_, window, _| window.remove_window())),
-    );
+    overlay =
+        overlay.child(menu.child(separator()).child(
+            sibling_item("quit", "終了", cx).on_click(|_, window, _| window.remove_window()),
+        ));
     if is_main && submenu_open {
         let recent: Vec<_> = service.view_model().recent().cloned().collect();
         if let Some(sub) = recent_submenu(recent, x, y, w, cx) {

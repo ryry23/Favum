@@ -205,7 +205,9 @@ impl Viewer {
             let enabled = self.enabled(c);
             let over = control_hover == Some(c) && enabled;
             let w = m.button.min(28.);
+            let (id, tip_label) = control_meta(c, media.playing, media.volume);
             let mut button = div()
+                .id(id)
                 .absolute()
                 .left(px(m.center(c) - w / 2.))
                 .top(px(y - w / 2.))
@@ -214,7 +216,7 @@ impl Viewer {
                 .flex()
                 .items_center()
                 .justify_center()
-                .font_family("Segoe MDL2 Assets")
+                .font_family(theme::FONT_ICON)
                 .text_size(px(15f32.min(w)))
                 .text_color(rgb(if enabled {
                     theme::text_volume_button()
@@ -222,7 +224,9 @@ impl Viewer {
                     theme::text_volume_button_disabled()
                 }));
             if enabled {
-                button = button.cursor_pointer();
+                button = button
+                    .cursor_pointer()
+                    .tooltip(move |_, cx| ui::tip_view(tip_label, cx));
             }
             if over {
                 button = button
@@ -330,5 +334,16 @@ impl Viewer {
                 .justify_center()
                 .child(text),
         )
+    }
+}
+
+fn control_meta(control: Control, playing: bool, volume: f32) -> (&'static str, &'static str) {
+    match control {
+        Control::Previous => ("media-prev", "前へ"),
+        Control::Play if playing => ("media-play", "一時停止 (Space)"),
+        Control::Play => ("media-play", "再生 (Space)"),
+        Control::Next => ("media-next", "次へ"),
+        Control::Speaker if volume > 0. => ("media-speaker", "ミュート (M)"),
+        Control::Speaker => ("media-speaker", "ミュート解除 (M)"),
     }
 }

@@ -1,6 +1,7 @@
 use crate::{Viewer, icons, theme, ui};
 use gpui::{
-    App, Context, Div, InteractiveElement, MouseButton, ParentElement, Styled, Window, div, px, rgb,
+    App, Context, Div, InteractiveElement, MouseButton, ParentElement, StatefulInteractiveElement,
+    Styled, Window, div, px, rgb,
 };
 use pixhive_application::viewing::{ViewerCommand, ViewerService};
 use std::path::{Component, Path, PathBuf};
@@ -143,6 +144,16 @@ fn bookmark_toggle(
     if !disabled {
         toggle = toggle
             .cursor_pointer()
+            .tooltip(move |_, cx| {
+                ui::tip_view(
+                    if bookmarked {
+                        "ブックマークから外す (Ctrl+D)"
+                    } else {
+                        "ブックマークに追加 (Ctrl+D)"
+                    },
+                    cx,
+                )
+            })
             .hover(|s| s.bg(rgb(theme::bg_hover())))
             .on_mouse_down(MouseButton::Left, move |_, window, cx| {
                 on_toggle(target_path.clone(), window, cx);

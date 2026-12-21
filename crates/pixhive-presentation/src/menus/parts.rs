@@ -50,6 +50,19 @@ pub(super) fn recent_row(
         .child(label.into())
 }
 
+pub(super) fn sibling_item(
+    id: impl Into<ElementId>,
+    label: impl Into<SharedString>,
+    cx: &mut Context<Viewer>,
+) -> Stateful<Div> {
+    item(id, label).on_hover(cx.listener(|v, over: &bool, _, cx| {
+        if *over && v.submenu_open {
+            v.submenu_open = false;
+            cx.notify();
+        }
+    }))
+}
+
 pub(super) fn item(id: impl Into<ElementId>, label: impl Into<SharedString>) -> Stateful<Div> {
     div()
         .id(id)
