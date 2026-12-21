@@ -54,12 +54,16 @@ pub(super) fn tree_name_command(path: PathBuf) -> ViewerCommand {
 pub(super) fn tree_toggle_command(path: PathBuf) -> ViewerCommand {
     ViewerCommand::ToggleBranch(path)
 }
-pub(crate) fn should_expand_on_tree_click(
+pub(crate) fn should_toggle_on_tree_click(
+    selected: bool,
     expanded: bool,
     tree_known: bool,
     known_empty: bool,
 ) -> bool {
-    !expanded && !(tree_known && known_empty)
+    if tree_known && known_empty {
+        return false;
+    }
+    selected || !expanded
 }
 
 #[derive(Clone)]
@@ -271,12 +275,32 @@ mod tests {
         );
     }
     #[test]
-    fn should_expand_on_tree_click_only_when_closed_and_not_known_empty() {
-        assert!(super::should_expand_on_tree_click(false, false, false));
-        assert!(super::should_expand_on_tree_click(false, true, false));
-        assert!(!super::should_expand_on_tree_click(false, true, true));
-        assert!(!super::should_expand_on_tree_click(true, false, false));
-        assert!(!super::should_expand_on_tree_click(true, true, false));
+    fn should_toggle_on_tree_click_expands_unselected_and_toggles_selected() {
+        // Known empty never toggles.
+        assert!(!super::should_toggle_on_tree_click(
+            false, false, true, true
+        ));
+        assert!(!super::should_toggle_on_tree_click(true, false, true, true));
+        assert!(!super::should_toggle_on_tree_click(true, true, true, true));
+        // Unselected: expand when closed, keep open when expanded.
+        assert!(super::should_toggle_on_tree_click(
+            false, false, false, false
+        ));
+        assert!(super::should_toggle_on_tree_click(
+            false, false, true, false
+        ));
+        assert!(!super::should_toggle_on_tree_click(
+            false, true, false, false
+        ));
+        assert!(!super::should_toggle_on_tree_click(
+            false, true, true, false
+        ));
+        // Selected: always toggle when not known empty.
+        assert!(super::should_toggle_on_tree_click(
+            true, false, false, false
+        ));
+        assert!(super::should_toggle_on_tree_click(true, true, false, false));
+        assert!(super::should_toggle_on_tree_click(true, true, true, false));
     }
     #[test]
     fn reveal_nav_offset_pins_active_below_sticky_header() {

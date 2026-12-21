@@ -3,7 +3,7 @@ mod model;
 
 use super::*;
 use chrome::nav_action_bar;
-pub(super) use model::should_expand_on_tree_click;
+pub(super) use model::should_toggle_on_tree_click;
 use model::{
     NAV_ACTION_BAR, NAV_ROW, NAV_STICKY_ELLIPSIS, NAV_STICKY_MAX, NavRow, StickyNavItem,
     find_active_nav_index, nav_rows, reveal_nav_offset, sticky_nav_items, tree_name_command,
@@ -44,15 +44,17 @@ impl Viewer {
         if self.service.view_model().is_picking() {
             return;
         }
-        let expand = {
+        let toggle = {
+            let selected =
+                nav_item::is_nav_selected(self.active_nav_target().as_ref(), origin, path);
             let vm = self.service.view_model();
             let expanded = vm.is_expanded(origin, path);
             let known = vm.tree_known(path);
             let empty = known && vm.tree_folders(&path.to_path_buf()).is_empty();
-            should_expand_on_tree_click(expanded, known, empty)
+            should_toggle_on_tree_click(selected, expanded, known, empty)
         };
         self.command(tree_name_command(path.to_path_buf()), cx);
-        if expand {
+        if toggle {
             self.command(tree_toggle_command(path.to_path_buf()), cx);
         }
     }

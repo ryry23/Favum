@@ -39,6 +39,21 @@ impl Viewer {
         }
     }
 
+    fn on_library_click(&mut self, path: &Path, cx: &mut Context<Self>) {
+        let toggle = {
+            let selected = nav_item::is_nav_selected(self.active_nav_target().as_ref(), path, path);
+            let vm = self.service.view_model();
+            let expanded = vm.is_expanded(path, path);
+            let known = vm.tree_known(path);
+            let empty = known && vm.tree_folders(&path.to_path_buf()).is_empty();
+            nav_tree::should_toggle_on_tree_click(selected, expanded, known, empty)
+        };
+        self.command(ViewerCommand::OpenLibrary(path.to_path_buf()), cx);
+        if toggle {
+            self.command(ViewerCommand::ToggleBranch(path.to_path_buf()), cx);
+        }
+    }
+
     pub(super) fn library_row(
         &self,
         i: usize,
@@ -149,17 +164,7 @@ impl Viewer {
                     .cursor_pointer()
                     .child(label)
                     .on_click(cx.listener(move |v, _, _, cx| {
-                        let expand = {
-                            let vm = v.service.view_model();
-                            let expanded = vm.is_expanded(&path, &path);
-                            let known = vm.tree_known(&path);
-                            let empty = known && vm.tree_folders(&path).is_empty();
-                            nav_tree::should_expand_on_tree_click(expanded, known, empty)
-                        };
-                        v.command(ViewerCommand::OpenLibrary(path.clone()), cx);
-                        if expand {
-                            v.command(ViewerCommand::ToggleBranch(path.clone()), cx);
-                        }
+                        v.on_library_click(&path, cx);
                     })),
             );
         ui::nav_pill_frame(theme::ROW_HEIGHT)
