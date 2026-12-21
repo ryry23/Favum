@@ -12,13 +12,18 @@ pub(super) fn reset_for(command: &ViewerCommand) -> Reset {
         command,
         ViewerCommand::Seek(_)
             | ViewerCommand::SeekMedia(_)
+            | ViewerCommand::SeekMediaBy(_)
             | ViewerCommand::SetVolume(_)
+            | ViewerCommand::StepVolume(_)
             | ViewerCommand::ToggleMute
             | ViewerCommand::TogglePlayback
     );
     let volume = !matches!(
         command,
-        ViewerCommand::SetVolume(_) | ViewerCommand::ToggleMute | ViewerCommand::TogglePlayback
+        ViewerCommand::SetVolume(_)
+            | ViewerCommand::StepVolume(_)
+            | ViewerCommand::ToggleMute
+            | ViewerCommand::TogglePlayback
     );
     let tab_hover = matches!(
         command,
@@ -78,7 +83,23 @@ mod tests {
                 },
             ),
             (
+                ViewerCommand::SeekMediaBy(10.0),
+                Reset {
+                    seek: false,
+                    volume: true,
+                    tab_hover: false,
+                },
+            ),
+            (
                 ViewerCommand::SetVolume(0.5),
+                Reset {
+                    seek: false,
+                    volume: false,
+                    tab_hover: false,
+                },
+            ),
+            (
+                ViewerCommand::StepVolume(0.05),
                 Reset {
                     seek: false,
                     volume: false,
