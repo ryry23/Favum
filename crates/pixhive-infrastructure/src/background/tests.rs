@@ -86,7 +86,7 @@ impl Harness {
         receive(&self.done);
     }
     fn queued(&self) -> (Vec<ImageRequest>, Vec<ImageRequest>) {
-        let q = self.worker.queue.0.lock().unwrap();
+        let q = self.worker.images.queue.0.lock().unwrap();
         (
             q.display.iter().cloned().collect(),
             q.prefetch.iter().cloned().collect(),
@@ -115,7 +115,7 @@ fn display_starts_while_prefetch_is_decoding() {
     assert_eq!(receive(&h.started), p2);
     h.release(&p2);
     assert_eq!(h.worker.poll().len(), 2);
-    assert!(h.worker.queue.0.lock().unwrap().in_flight.is_empty());
+    assert!(h.worker.images.queue.0.lock().unwrap().in_flight.is_empty());
 }
 
 #[test]
@@ -146,7 +146,7 @@ fn unpolled_prefetch_results_do_not_block_display() {
     assert!(delivered.contains(&d));
     receive(&h.done);
     h.worker.poll();
-    wait_until(|| h.worker.queue.0.lock().unwrap().in_flight.is_empty());
+    wait_until(|| h.worker.images.queue.0.lock().unwrap().in_flight.is_empty());
 }
 
 #[test]
@@ -187,7 +187,7 @@ fn decoding_and_unpolled_results_are_not_queued_twice() {
     assert_eq!(h.worker.poll().len(), 2);
     h.release(&c);
     assert_eq!(h.worker.poll().len(), 1);
-    assert!(h.worker.queue.0.lock().unwrap().in_flight.is_empty());
+    assert!(h.worker.images.queue.0.lock().unwrap().in_flight.is_empty());
 }
 
 #[test]
@@ -226,7 +226,7 @@ fn replacing_pending_work_preserves_latest_priority_and_allows_retry() {
     assert_eq!(receive(&h.started), resized);
     h.release(&resized);
     h.worker.poll();
-    wait_until(|| h.worker.queue.0.lock().unwrap().in_flight.is_empty());
+    wait_until(|| h.worker.images.queue.0.lock().unwrap().in_flight.is_empty());
 }
 
 #[test]
@@ -317,5 +317,5 @@ fn tab_preview_checks_its_own_scope_and_does_not_use_display_queue() {
             );
         }
     }
-    assert!(worker.queue.0.lock().unwrap().in_flight.is_empty());
+    assert!(worker.images.queue.0.lock().unwrap().in_flight.is_empty());
 }

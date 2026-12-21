@@ -150,13 +150,14 @@ pub(super) fn open_playback(
     #[cfg(windows)]
     {
         let opened = engine.open(path)?;
-        let (width, height, first_frame) = if !opened.has_video && cover::is_audio(path) {
+        let has_video = opened.has_video();
+        let (width, height, first_frame) = if !has_video && cover::is_audio(path) {
             match cover::extract_cover(path) {
                 Some((w, h, bgra)) => (w, h, Some(Arc::new(bgra))),
                 None => (0, 0, None),
             }
         } else {
-            (opened.width, opened.height, opened.first_frame.clone())
+            opened.video_info()
         };
         let mut playback = Playback {
             generation,
@@ -164,7 +165,7 @@ pub(super) fn open_playback(
             duration: opened.duration,
             position: 0.,
             playing: false,
-            has_video: opened.has_video,
+            has_video,
             width,
             height,
             bgra: first_frame.clone(),

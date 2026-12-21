@@ -29,19 +29,64 @@ use workers::{
 
 type Wake = Arc<dyn Fn() + Send + Sync>;
 
+struct ImagePool {
+    queue: Arc<(Mutex<Queue>, Condvar)>,
+    timings: ImageTimings,
+    display_rx: mpsc::Receiver<BackgroundEvent>,
+    prefetch_rx: mpsc::Receiver<BackgroundEvent>,
+}
+
+impl ImagePool {
+    fn replace(&self, display: Vec<ImageRequest>, prefetch: Vec<ImageRequest>) {
+        let (lock, wake) = &*self.queue;
+        let mut queue = lock.lock().unwrap();
+        let mut seen = HashSet::new();
+        let mut fresh = |requests: Vec<ImageRequest>| -> VecDeque<_> {
+            requests
+                .into_iter()
+                .filter(|r| !queue.in_flight.contains(r) && seen.insert(r.clone()))
+                .collect()
+        };
+        let (display, prefetch) = (fresh(display), fresh(prefetch));
+        if super::perf::enabled() {
+            let now = Instant::now();
+            queue.enqueued_at.clear();
+            for req in display.iter().chain(prefetch.iter()) {
+                queue.enqueued_at.insert(req.clone(), now);
+            }
+        }
+        queue.display = display;
+        queue.prefetch = prefetch;
+        drop(queue);
+        wake.notify_all();
+    }
+
+    fn clear_in_flight(&self, events: &[BackgroundEvent]) {
+        let mut queue = self.queue.0.lock().unwrap();
+        for event in events {
+            if let BackgroundEvent::Image(result) = event {
+                queue.in_flight.remove(&result.request);
+            }
+        }
+    }
+
+    fn close(&self) {
+        let (lock, wake) = &*self.queue;
+        lock.lock().unwrap().closed = true;
+        wake.notify_all();
+    }
+}
+
 pub struct WorkerBackend {
     preview: async_channel::Sender<Option<TabPreviewRequest>>,
     cover_tx: mpsc::Sender<CoverJob>,
     scope: Arc<Mutex<PathBuf>>,
-    queue: Arc<(Mutex<Queue>, Condvar)>,
-    image_timings: ImageTimings,
+    images: ImagePool,
     cover_timings: CoverTimings,
     generation: Arc<AtomicU64>,
     stopped: Arc<AtomicBool>,
     tx: mpsc::Sender<BackgroundEvent>,
     rx: mpsc::Receiver<BackgroundEvent>,
-    display_rx: mpsc::Receiver<BackgroundEvent>,
-    prefetch_rx: mpsc::Receiver<BackgroundEvent>,
     player: super::playback::MediaPlayer,
     wake: Wake,
 }
@@ -158,15 +203,17 @@ impl WorkerBackend {
             preview: preview_worker(tx.clone(), wake.clone(), order),
             cover_tx: cover_pool(tx.clone(), wake.clone(), cover_timings.clone()),
             scope: Default::default(),
-            queue,
-            image_timings,
+            images: ImagePool {
+                queue,
+                timings: image_timings,
+                display_rx,
+                prefetch_rx,
+            },
             cover_timings,
             generation,
             stopped,
             tx,
             rx,
-            display_rx,
-            prefetch_rx,
             player: super::playback::MediaPlayer::new(wake.clone()),
             wake,
         }
@@ -327,27 +374,7 @@ impl BackgroundPort for WorkerBackend {
         self.generation.store(generation.get(), Ordering::Relaxed);
     }
     fn replace_images(&mut self, display: Vec<ImageRequest>, prefetch: Vec<ImageRequest>) {
-        let (lock, wake) = &*self.queue;
-        let mut queue = lock.lock().unwrap();
-        let mut seen = HashSet::new();
-        let mut fresh = |requests: Vec<ImageRequest>| -> VecDeque<_> {
-            requests
-                .into_iter()
-                .filter(|r| !queue.in_flight.contains(r) && seen.insert(r.clone()))
-                .collect()
-        };
-        let (display, prefetch) = (fresh(display), fresh(prefetch));
-        if super::perf::enabled() {
-            let now = Instant::now();
-            queue.enqueued_at.clear();
-            for req in display.iter().chain(prefetch.iter()) {
-                queue.enqueued_at.insert(req.clone(), now);
-            }
-        }
-        queue.display = display;
-        queue.prefetch = prefetch;
-        drop(queue);
-        wake.notify_all();
+        self.images.replace(display, prefetch);
     }
     fn open_media(&mut self, generation: Generation, path: PathBuf) {
         let root = self.scope.lock().unwrap().clone();
@@ -376,21 +403,15 @@ impl BackgroundPort for WorkerBackend {
         let events: Vec<_> = self
             .rx
             .try_iter()
-            .chain(self.display_rx.try_iter())
-            .chain(self.prefetch_rx.try_iter())
+            .chain(self.images.display_rx.try_iter())
+            .chain(self.images.prefetch_rx.try_iter())
             .collect();
-        let mut queue = self.queue.0.lock().unwrap();
-        for event in &events {
-            if let BackgroundEvent::Image(result) = event {
-                queue.in_flight.remove(&result.request);
-            }
-        }
-        drop(queue);
+        self.images.clear_in_flight(&events);
         if let Some(poll_start) = poll_start {
             log_poll_batch(
                 poll_start,
                 &events,
-                &self.image_timings,
+                &self.images.timings,
                 &self.cover_timings,
             );
         }
@@ -403,8 +424,6 @@ impl Drop for WorkerBackend {
         self.preview.close();
         self.stopped.store(true, Ordering::Relaxed);
         self.player.stop();
-        let (lock, wake) = &*self.queue;
-        lock.lock().unwrap().closed = true;
-        wake.notify_all();
+        self.images.close();
     }
 }
