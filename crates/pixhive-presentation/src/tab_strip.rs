@@ -31,7 +31,7 @@ fn tab_icon(kind: TabKind, active: bool, icon_size: f32) -> Div {
         TabKind::Home => "\u{e80f}",
         TabKind::FavoritesList => "\u{e735}",
         TabKind::OpenedList | TabKind::Folder => {
-            return sidebar::folder_icon(false, active).w(px(icon_size));
+            return icons::folder_icon(false, active).w(px(icon_size));
         }
         TabKind::Image => "\u{eb9f}",
         TabKind::Document => "\u{e736}",
@@ -426,7 +426,7 @@ impl Viewer {
         tab = if active {
             tab.bg(rgb(theme::BG_ACTIVE))
                 .border_1()
-                .border_color(rgb(sidebar::SAND))
+                .border_color(rgb(theme::SAND))
         } else {
             tab.hover(|s| s.bg(rgb(theme::BG_HOVER)))
         };

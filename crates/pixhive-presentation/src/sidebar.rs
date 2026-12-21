@@ -52,81 +52,11 @@ struct NavSpec {
     middle: fn(PathBuf) -> ViewerCommand,
     menu: fn(PathBuf) -> menus::MenuTarget,
 }
-pub(super) const SAND: u32 = 0xc9b8a8;
-pub(super) const RULE: u32 = 0x48494c;
-pub(super) const RULE_FAVORITES: u32 = 0x463d37;
-pub(super) const ROOT_INDENT: f32 = 16.;
-pub(super) const ROOT_LINE_LEFT: f32 = 19.;
-
-pub(super) fn split_bracket_prefix(name: &str) -> Option<(&str, &str)> {
-    let rest = name.strip_prefix('[')?;
-    let end = rest.find(']')?;
-    if end == 0 {
-        return None;
-    }
-    let prefix = &name[..end + 2];
-    let body = rest[end + 1..].trim_start();
-    if body.is_empty() {
-        return None;
-    }
-    Some((prefix, body))
-}
-
-pub(super) fn rule_color(group: NavGroup) -> u32 {
-    if group == NavGroup::Favorites {
-        RULE_FAVORITES
-    } else {
-        RULE
-    }
-}
-
 fn nav_name_command(open_with: fn(PathBuf) -> ViewerCommand, path: PathBuf) -> ViewerCommand {
     open_with(path)
 }
 fn nav_toggle_command(group: NavGroup, path: PathBuf) -> ViewerCommand {
     ViewerCommand::ToggleBranch { group, path }
-}
-
-pub(super) fn nav_id(kind: &'static str, group: NavGroup, origin: &Path, path: &Path) -> u64 {
-    use std::hash::{Hash, Hasher};
-    let mut hasher = std::collections::hash_map::DefaultHasher::new();
-    kind.hash(&mut hasher);
-    std::mem::discriminant(&group).hash(&mut hasher);
-    origin.hash(&mut hasher);
-    path.hash(&mut hasher);
-    hasher.finish()
-}
-
-pub(super) fn nav_bg(group: NavGroup, selected: bool) -> u32 {
-    if selected {
-        theme::BG_NAV_ACTIVE
-    } else if group == NavGroup::Favorites {
-        theme::BG_NAV_FAVORITES
-    } else {
-        theme::BG_NAV_OPENED
-    }
-}
-
-pub(super) fn is_nav_selected(
-    active: Option<&(NavGroup, PathBuf, PathBuf)>,
-    group: NavGroup,
-    origin: &Path,
-    path: &Path,
-) -> bool {
-    matches!(
-        active,
-        Some((active_group, active_origin, active_folder))
-            if *active_group == group
-                && active_origin.as_path() == origin
-                && active_folder.as_path() == path
-    )
-}
-
-pub(super) fn glyph(icon: &'static str, size: f32) -> Div {
-    div()
-        .font_family("Segoe MDL2 Assets")
-        .text_size(px(size))
-        .child(icon)
 }
 
 impl Viewer {
@@ -220,7 +150,7 @@ impl Viewer {
                     .gap_1p5()
                     .cursor_pointer()
                     .when(group == NavGroup::Favorites, |d| {
-                        d.child(folder_icon(false, selected))
+                        d.child(icons::folder_icon(false, selected))
                     })
                     .child(label)
                     .on_click(cx.listener(move |v, _, _, cx| {
@@ -244,9 +174,12 @@ impl Viewer {
                     })
                     .cursor_pointer()
                     .p_1()
-                    .text_color(rgb(if marked { SAND } else { 0xb2b2b2 }))
+                    .text_color(rgb(if marked { theme::SAND } else { 0xb2b2b2 }))
                     .hover(|s| s.text_color(rgb(theme::TEXT_WHITE)))
-                    .child(glyph(if marked { "\u{e735}" } else { "\u{e734}" }, 15.))
+                    .child(icons::glyph(
+                        if marked { "\u{e735}" } else { "\u{e734}" },
+                        15.,
+                    ))
                     .on_click(cx.listener(move |v, _, _, cx| {
                         cx.stop_propagation();
                         v.command(ViewerCommand::ToggleFavorite(current.clone()), cx)
@@ -344,7 +277,7 @@ impl Viewer {
         cx: &mut Context<Self>,
     ) -> AnyElement {
         let active = self.active_nav_target();
-        let selected = is_nav_selected(active.as_ref(), spec.group, &path, &path);
+        let selected = nav_item::is_nav_selected(active.as_ref(), spec.group, &path, &path);
         let open = self
             .service
             .view_model()
@@ -363,11 +296,11 @@ impl Viewer {
             .w_full()
             .flex()
             .items_center()
-            .pl(px(8. + ROOT_INDENT))
+            .pl(px(8. + layout::ROOT_INDENT))
             .pr_2()
             .gap_1()
             .text_size(px(13.))
-            .bg(rgb(nav_bg(spec.group, selected)))
+            .bg(rgb(nav_item::nav_bg(spec.group, selected)))
             .hover(|s| {
                 if selected {
                     s
@@ -429,17 +362,17 @@ impl Viewer {
                     .top_0()
                     .bottom_0()
                     .w(px(2.))
-                    .bg(rgb(SAND)),
+                    .bg(rgb(theme::SAND)),
             );
         }
         row = row.child(
             div()
                 .absolute()
-                .left(px(ROOT_LINE_LEFT))
+                .left(px(layout::ROOT_LINE_LEFT))
                 .top_0()
                 .bottom_0()
                 .w(px(1.))
-                .bg(rgb(rule_color(spec.group))),
+                .bg(rgb(nav_item::rule_color(spec.group))),
         );
         if pending {
             row = row.child(div().w(px(23.)).flex().justify_center().child("…"));
@@ -450,7 +383,7 @@ impl Viewer {
                 div()
                     .id((
                         "nav-toggle",
-                        nav_id(
+                        nav_item::nav_id(
                             if sticky {
                                 "sticky-nav-toggle"
                             } else {
@@ -481,7 +414,7 @@ impl Viewer {
             );
         }
         if spec.star {
-            row = row.child(glyph("\u{e735}", 12.).text_color(rgb(SAND)));
+            row = row.child(icons::glyph("\u{e735}", 12.).text_color(rgb(theme::SAND)));
         }
         row.text_color(rgb(if selected {
             theme::TEXT_PRIMARY
@@ -493,7 +426,7 @@ impl Viewer {
             div()
                 .id((
                     "nav-name",
-                    nav_id(
+                    nav_item::nav_id(
                         if sticky {
                             "sticky-nav-name"
                         } else {
@@ -546,104 +479,6 @@ impl Render for FullPathTip {
             .child(self.0.clone())
     }
 }
-pub(super) fn media_icon() -> Div {
-    let ink = rgb(theme::TEXT_ICON);
-    div()
-        .relative()
-        .flex_none()
-        .w(px(52.))
-        .h(px(40.))
-        .child(
-            div()
-                .absolute()
-                .top(px(4.))
-                .left(px(2.))
-                .w(px(48.))
-                .h(px(32.))
-                .border_1()
-                .border_color(ink),
-        )
-        .child(
-            div()
-                .absolute()
-                .top(px(14.))
-                .left(px(20.))
-                .w(px(12.))
-                .h(px(12.))
-                .border_1()
-                .border_color(ink),
-        )
-}
-pub(super) fn document_icon() -> Div {
-    let ink = rgb(theme::TEXT_ICON);
-    div()
-        .relative()
-        .flex_none()
-        .w(px(42.))
-        .h(px(52.))
-        .child(
-            div()
-                .absolute()
-                .top(px(4.))
-                .left_0()
-                .w(px(36.))
-                .h(px(48.))
-                .border_1()
-                .border_color(ink),
-        )
-        .child(
-            div()
-                .absolute()
-                .top_0()
-                .left(px(6.))
-                .w(px(36.))
-                .h(px(48.))
-                .border_1()
-                .bg(rgb(theme::BG_NAV_OPENED))
-                .border_color(ink),
-        )
-}
-pub(super) fn folder_icon(large: bool, selected: bool) -> Div {
-    let ink = rgb(if selected || large { SAND } else { 0xa7a7a7 });
-    if !large {
-        return div()
-            .flex_none()
-            .w(px(15.))
-            .h(px(12.))
-            .child(div().w(px(7.)).h(px(3.)).rounded_t(px(1.)).bg(ink))
-            .child(div().w_full().h(px(9.)).rounded_b(px(1.)).bg(ink));
-    }
-    let (w, h, lip, stroke) = (54., 39., 7., 2.);
-    div()
-        .relative()
-        .flex_none()
-        .w(px(w))
-        .h(px(h))
-        .child(
-            div()
-                .absolute()
-                .top_0()
-                .left_0()
-                .w(px((w * 0.44_f32).round()))
-                .h(px(lip))
-                .border_t(px(stroke))
-                .border_x(px(stroke))
-                .rounded_t(px(stroke))
-                .border_color(ink),
-        )
-        .child(
-            div()
-                .absolute()
-                .top(px(lip))
-                .left_0()
-                .right_0()
-                .bottom_0()
-                .border(px(stroke))
-                .rounded(px(stroke))
-                .border_color(ink)
-                .bg(rgb(theme::BG_NAV_DIVIDER)),
-        )
-}
 
 #[cfg(test)]
 mod tests {
@@ -669,62 +504,5 @@ mod tests {
                 path
             }
         );
-    }
-
-    #[test]
-    fn nav_id_distinguishes_group_and_origin() {
-        let path = PathBuf::from("shared/sub");
-        let origin_a = PathBuf::from("origin-a");
-        let origin_b = PathBuf::from("origin-b");
-        assert_ne!(
-            super::nav_id("toggle", NavGroup::Favorites, &origin_a, &path),
-            super::nav_id("toggle", NavGroup::Opened, &origin_a, &path)
-        );
-        assert_ne!(
-            super::nav_id("folder", NavGroup::Opened, &origin_a, &path),
-            super::nav_id("folder", NavGroup::Opened, &origin_b, &path)
-        );
-    }
-
-    #[test]
-    fn is_nav_selected_matches_only_one_group_and_origin() {
-        let origin = PathBuf::from("root");
-        let sub = PathBuf::from("root/sub");
-        let active = (NavGroup::Favorites, origin.clone(), sub.clone());
-        assert!(super::is_nav_selected(
-            Some(&active),
-            NavGroup::Favorites,
-            &origin,
-            &sub
-        ));
-        assert!(!super::is_nav_selected(
-            Some(&active),
-            NavGroup::Favorites,
-            &origin,
-            &origin
-        ));
-        assert!(!super::is_nav_selected(
-            Some(&active),
-            NavGroup::Opened,
-            &origin,
-            &sub
-        ));
-    }
-
-    #[test]
-    fn split_bracket_prefix_splits_only_nonempty_prefix_and_body() {
-        assert_eq!(
-            super::split_bracket_prefix("[1000000000 (Billion)] 夏色キャンバス"),
-            Some(("[1000000000 (Billion)]", "夏色キャンバス"))
-        );
-        assert_eq!(
-            super::split_bracket_prefix("[Circle]Title"),
-            Some(("[Circle]", "Title"))
-        );
-        assert_eq!(super::split_bracket_prefix("[2026]"), None);
-        assert_eq!(super::split_bracket_prefix("[2026]   "), None);
-        assert_eq!(super::split_bracket_prefix("[] Title"), None);
-        assert_eq!(super::split_bracket_prefix("01_同人誌"), None);
-        assert_eq!(super::split_bracket_prefix("(([LOOPTHELOOP] Title"), None);
     }
 }

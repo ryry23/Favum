@@ -225,7 +225,7 @@ impl Viewer {
                         .top(px(3.))
                         .w(px(2.))
                         .h(px(HEIGHT - 6.))
-                        .bg(rgb(sidebar::SAND)),
+                        .bg(rgb(theme::SAND)),
                 );
             }
         }

@@ -62,4 +62,8 @@ pub(super) const TEXT_ICON: u32 = 0xa7a7a7;
 pub(super) const TEXT_DIM: u32 = 0x9fa3aa;
 pub(super) const TEXT_SUBTLE: u32 = 0x999999;
 
+pub(super) const SAND: u32 = 0xc9b8a8;
+pub(super) const RULE: u32 = 0x48494c;
+pub(super) const RULE_FAVORITES: u32 = 0x463d37;
+
 pub(super) const RADIUS_UI: f32 = 6.;

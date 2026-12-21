@@ -130,7 +130,7 @@ impl Viewer {
             .bg(rgb(theme::BG_HOME_CARD))
             .border_1()
             .border_color(rgb(theme::BORDER_HOME_CARD))
-            .hover(|d| d.border_color(rgb(sidebar::SAND)))
+            .hover(|d| d.border_color(rgb(theme::SAND)))
             .cursor_pointer()
             .on_mouse_down(
                 MouseButton::Middle,
@@ -169,7 +169,7 @@ impl Viewer {
                     .flex()
                     .items_center()
                     .justify_center()
-                    .child(sidebar::folder_icon(true, false))
+                    .child(icons::folder_icon(true, false))
                     .into_any_element()
             })
             .child(
@@ -210,7 +210,7 @@ impl Viewer {
             .border_1()
             .border_color(rgb(theme::BORDER_HOME_CARD))
             .hover(|d| {
-                d.border_color(rgb(sidebar::SAND))
+                d.border_color(rgb(theme::SAND))
                     .bg(rgb(theme::BG_HOME_ACTION_HOVER))
             })
             .cursor_pointer()
@@ -289,7 +289,7 @@ impl Viewer {
                                     .w(px(thumb_w))
                                     .h(px(INDICATOR_H))
                                     .rounded(px(2.))
-                                    .bg(rgb(sidebar::SAND)),
+                                    .bg(rgb(theme::SAND)),
                             ),
                     ),
             )

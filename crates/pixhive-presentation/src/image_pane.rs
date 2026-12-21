@@ -446,7 +446,7 @@ impl Viewer {
                     .flex()
                     .items_center()
                     .justify_center()
-                    .child(sidebar::media_icon()),
+                    .child(icons::media_icon()),
             );
         }
         root

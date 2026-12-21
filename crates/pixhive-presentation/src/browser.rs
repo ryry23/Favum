@@ -429,7 +429,7 @@ impl Viewer {
                         .items_center()
                         .gap_1()
                         .px_1()
-                        .child(sidebar::folder_icon(false, false))
+                        .child(icons::folder_icon(false, false))
                         .child(div().flex_1().truncate().child(label)),
                 );
             if let Some(request) =
@@ -453,7 +453,7 @@ impl Viewer {
                     .overflow_hidden()
                     .gap_3()
                     .px_2()
-                    .child(sidebar::document_icon())
+                    .child(icons::document_icon())
                     .child(div().w_full().text_center().truncate().child(label))
                     .into_any_element(),
             );
@@ -472,7 +472,7 @@ impl Viewer {
                     .overflow_hidden()
                     .gap_3()
                     .px_2()
-                    .child(sidebar::media_icon())
+                    .child(icons::media_icon())
                     .child(div().w_full().text_center().truncate().child(label))
                     .into_any_element(),
             );

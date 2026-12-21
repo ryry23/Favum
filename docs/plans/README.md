@@ -10,6 +10,7 @@
 
 | 状態 | 項目 | 次に判断すること |
 |---|---|---|
+| 実装中 | [Presentation リファクタリング計画](PRESENTATION_REFACTOR.md) | Phase 1 完了。次は Phase 2（`nav_tree.rs` / `menus.rs` 等の純粋モデル・描画分離） |
 | 実装中 | [テストコード リファクタリング計画](TEST_CLEANUP.md) | `viewing/tests.rs` の 6 ファイル分割・計測完了。残りは `tab.rs` / `document/pdf.rs` などの確認 |
 | 実装中 | [ミリ秒遅延の計測・ベンチマーク](PERFORMANCE_BENCHMARK.md) | オフライン計測（`scripts/bench.ps1`）導入済み。必要ならオンライン計測（`perf-log` feature）を追加 |
 
