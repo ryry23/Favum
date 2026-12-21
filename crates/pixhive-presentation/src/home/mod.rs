@@ -260,7 +260,7 @@ impl Viewer {
         let (has_bookmarks, has_roots) = (!bookmarks.is_empty(), !roots.is_empty());
         let mut column = div().w(px(content_w)).flex().flex_col().gap(px(36.));
         let mut est_h = top_pad + bottom_pad;
-        let heading_h = 32.;
+        let heading_h = state::SECTION_HEADING_H;
         let bookmark_count = bookmarks.len();
         let mut bookmark_cols = 1;
         let mut cover_wanted = Vec::new();

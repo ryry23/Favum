@@ -467,7 +467,7 @@ fn tab_close_button(
         .id(("tab-close", index))
         .absolute()
         .right(px(if compact { 1. } else { 3. }))
-        .top(px(3.))
+        .top(px(4.))
         .w(px(if compact { 16. } else { 22. }))
         .h(px(22.))
         .flex()

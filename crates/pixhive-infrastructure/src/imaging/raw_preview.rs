@@ -11,7 +11,6 @@ const TAG_JPEG_INTERCHANGE_FORMAT_LEN: u16 = 0x0202;
 
 pub(super) struct Preview<'a> {
     pub bytes: &'a [u8],
-    #[cfg(test)]
     pub orientation: Option<u16>,
 }
 
@@ -25,10 +24,16 @@ pub(super) fn is_raw(path: &Path) -> bool {
         })
 }
 
-pub(super) fn read_file(path: &Path) -> Result<Vec<u8>, String> {
+const MAX_RAW_BYTES: u64 = 256 * 1024 * 1024;
+
+pub(super) fn read_file(path: &Path) -> Result<(Vec<u8>, Option<u16>), String> {
+    let len = fs::metadata(path).map_err(|e| e.to_string())?.len();
+    if len > MAX_RAW_BYTES {
+        return Err("RAW ファイルが大きすぎます".into());
+    }
     let data = fs::read(path).map_err(|e| e.to_string())?;
     let preview = extract_jpeg(&data).ok_or("RAW 埋め込みプレビューが見つかりません")?;
-    Ok(preview.bytes.to_vec())
+    Ok((preview.bytes.to_vec(), preview.orientation))
 }
 
 pub(super) fn extract_jpeg(data: &[u8]) -> Option<Preview<'_>> {
@@ -48,7 +53,6 @@ pub(super) fn extract_jpeg(data: &[u8]) -> Option<Preview<'_>> {
 
     let mut visited = Vec::new();
     let mut queue = vec![ifd0_offset];
-    #[cfg(test)]
     let mut orientation = None;
     let mut best: Option<&[u8]> = None;
 
@@ -60,7 +64,6 @@ pub(super) fn extract_jpeg(data: &[u8]) -> Option<Preview<'_>> {
         let Some(ifd) = parse_ifd(data, offset, little) else {
             continue;
         };
-        #[cfg(test)]
         if orientation.is_none() {
             orientation = ifd.orientation;
         }
@@ -79,15 +82,10 @@ pub(super) fn extract_jpeg(data: &[u8]) -> Option<Preview<'_>> {
         }
     }
 
-    best.map(|bytes| Preview {
-        bytes,
-        #[cfg(test)]
-        orientation,
-    })
+    best.map(|bytes| Preview { bytes, orientation })
 }
 
 struct ParsedIfd {
-    #[cfg(test)]
     orientation: Option<u16>,
     candidates: Vec<(usize, usize)>,
     sub_ifds: Vec<usize>,
@@ -102,7 +100,6 @@ fn parse_ifd(data: &[u8], offset: usize, little: bool) -> Option<ParsedIfd> {
         return None;
     }
 
-    #[cfg(test)]
     let mut orientation = None;
     let mut strip_offsets = None;
     let mut strip_counts = None;
@@ -119,10 +116,7 @@ fn parse_ifd(data: &[u8], offset: usize, little: bool) -> Option<ParsedIfd> {
 
         match tag {
             TAG_ORIENTATION if field_count == 1 => {
-                #[cfg(test)]
-                {
-                    orientation = read_scalar_u16(data, value_offset, field_type, little);
-                }
+                orientation = read_scalar_u16(data, value_offset, field_type, little);
             }
             TAG_STRIP_OFFSETS if field_count == 1 => {
                 strip_offsets = read_scalar_u32(data, value_offset, field_type, little);
@@ -167,7 +161,6 @@ fn parse_ifd(data: &[u8], offset: usize, little: bool) -> Option<ParsedIfd> {
         .map(|v| v as usize);
 
     Some(ParsedIfd {
-        #[cfg(test)]
         orientation,
         candidates,
         sub_ifds,
@@ -188,7 +181,6 @@ fn slice_jpeg(data: &[u8], start: usize, len: usize) -> Option<&[u8]> {
     }
 }
 
-#[cfg(test)]
 fn read_scalar_u16(data: &[u8], offset: usize, field_type: u16, little: bool) -> Option<u16> {
     match field_type {
         3 => read_u16(data, offset, little),

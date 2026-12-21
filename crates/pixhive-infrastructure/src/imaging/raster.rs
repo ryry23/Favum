@@ -84,7 +84,7 @@ pub(super) fn downscale_bmp_read(
     downscale_bmp(reader, edge)
 }
 
-fn orient(image: DecodedImage, orientation: Orientation) -> DecodedImage {
+pub(super) fn orient(image: DecodedImage, orientation: Orientation) -> DecodedImage {
     if orientation == Orientation::NoTransforms {
         return image;
     }
@@ -96,7 +96,7 @@ fn orient(image: DecodedImage, orientation: Orientation) -> DecodedImage {
     } = image;
     let Some(buffer) = image::RgbaImage::from_raw(size[0] as u32, size[1] as u32, rgba) else {
         return DecodedImage {
-            size,
+            size: [0, 0],
             rgba: Vec::new(),
             order,
             frames,
@@ -214,8 +214,8 @@ struct RowBinner {
     dst_h: u32,
     channels: usize,
     dx_lut: Vec<usize>,
-    sum: Vec<u32>,
-    count: Vec<u32>,
+    sum: Vec<u64>,
+    count: Vec<u64>,
     rgba: Vec<u8>,
     band: u32,
 }
@@ -232,8 +232,8 @@ impl RowBinner {
             dst_h,
             channels,
             dx_lut,
-            sum: vec![0u32; dst_w as usize * 4],
-            count: vec![0u32; dst_w as usize],
+            sum: vec![0u64; dst_w as usize * 4],
+            count: vec![0u64; dst_w as usize],
             rgba: Vec::with_capacity((dst_w * dst_h * 4) as usize),
             band: 0,
         }
@@ -270,7 +270,7 @@ impl RowBinner {
         match self.channels {
             1 => {
                 for (&dx, &g) in self.dx_lut.iter().zip(pixels.iter()) {
-                    let g = u32::from(g);
+                    let g = u64::from(g);
                     let slot = &mut sum[dx * 4..dx * 4 + 4];
                     slot[0] += g;
                     slot[1] += g;
@@ -281,21 +281,21 @@ impl RowBinner {
             }
             2 => {
                 for (&dx, p) in self.dx_lut.iter().zip(pixels.as_chunks::<2>().0) {
-                    let g = u32::from(p[0]);
+                    let g = u64::from(p[0]);
                     let slot = &mut sum[dx * 4..dx * 4 + 4];
                     slot[0] += g;
                     slot[1] += g;
                     slot[2] += g;
-                    slot[3] += u32::from(p[1]);
+                    slot[3] += u64::from(p[1]);
                     count[dx] += 1;
                 }
             }
             3 => {
                 for (&dx, p) in self.dx_lut.iter().zip(pixels.as_chunks::<3>().0) {
                     let slot = &mut sum[dx * 4..dx * 4 + 4];
-                    slot[0] += u32::from(p[0]);
-                    slot[1] += u32::from(p[1]);
-                    slot[2] += u32::from(p[2]);
+                    slot[0] += u64::from(p[0]);
+                    slot[1] += u64::from(p[1]);
+                    slot[2] += u64::from(p[2]);
                     slot[3] += 255;
                     count[dx] += 1;
                 }
@@ -303,10 +303,10 @@ impl RowBinner {
             _ => {
                 for (&dx, p) in self.dx_lut.iter().zip(pixels.as_chunks::<4>().0) {
                     let slot = &mut sum[dx * 4..dx * 4 + 4];
-                    slot[0] += u32::from(p[0]);
-                    slot[1] += u32::from(p[1]);
-                    slot[2] += u32::from(p[2]);
-                    slot[3] += u32::from(p[3]);
+                    slot[0] += u64::from(p[0]);
+                    slot[1] += u64::from(p[1]);
+                    slot[2] += u64::from(p[2]);
+                    slot[3] += u64::from(p[3]);
                     count[dx] += 1;
                 }
             }

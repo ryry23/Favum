@@ -115,12 +115,16 @@ impl HomeState {
     }
 }
 
+pub(super) const SECTION_HEADING_H: f32 = 32.;
+
 pub(super) fn section_heading(title: &'static str) -> Div {
     div()
+        .h(px(SECTION_HEADING_H))
+        .flex()
+        .items_start()
         .text_sm()
         .font_weight(FontWeight::SEMIBOLD)
         .text_color(rgb(theme::text_home_heading()))
-        .mb(px(12.))
         .child(title)
 }
 

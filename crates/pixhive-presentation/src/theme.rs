@@ -510,7 +510,6 @@ pub(super) const RADIUS_TAB: f32 = 6.;
 pub(super) const RADIUS_NAV: f32 = 6.;
 pub(super) const RADIUS_SM: f32 = 8.;
 pub(super) const RADIUS_THUMB: f32 = 8.;
-pub(super) const RADIUS_CARD: f32 = 14.;
 pub(super) const RADIUS_UI: f32 = 16.;
 
 pub(super) const BAR_HEIGHT: f32 = 28.;

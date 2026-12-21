@@ -233,7 +233,7 @@ pub(super) fn media_time_width(duration: f64) -> f32 {
     } else {
         4
     };
-    digits as f32 * 16. + 32.
+    digits as f32 * 8. + 20.
 }
 #[derive(Clone, Copy, PartialEq, Eq)]
 pub(super) enum Control {

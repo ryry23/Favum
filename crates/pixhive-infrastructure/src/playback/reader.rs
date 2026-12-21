@@ -506,15 +506,18 @@ impl Opened {
                 )
                 .map_err(|_| PlaybackError::OpenFailed)?;
         }
+        if flags & windows::Win32::Media::MediaFoundation::MF_SOURCE_READERF_ERROR.0 as u32 != 0 {
+            return Err(PlaybackError::OpenFailed);
+        }
+        if let Some(sample) = sample {
+            return Ok(SampleRead::Data {
+                bytes: mf::sample_bytes(&sample)?,
+                time: timestamp as f64 / 10_000_000.,
+            });
+        }
         if flags & MF_SOURCE_READERF_ENDOFSTREAM.0 as u32 != 0 {
             return Ok(SampleRead::Eos);
         }
-        let Some(sample) = sample else {
-            return Ok(SampleRead::Empty);
-        };
-        Ok(SampleRead::Data {
-            bytes: mf::sample_bytes(&sample)?,
-            time: timestamp as f64 / 10_000_000.,
-        })
+        Ok(SampleRead::Empty)
     }
 }

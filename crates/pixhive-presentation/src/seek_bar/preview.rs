@@ -70,7 +70,7 @@ pub(super) fn attach_seek_preview(
             .top(px(top - 2.))
             .w(px(total + 4.))
             .h(px(preview_h + 4.))
-            .rounded(px(theme::RADIUS_CARD))
+            .rounded(px(theme::RADIUS_SM))
             .border_1()
             .border_color(rgb(theme::border_popup()))
             .overflow_hidden()

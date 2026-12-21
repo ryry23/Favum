@@ -243,7 +243,7 @@ impl Viewer {
                     .left(px(8.))
                     .px_3()
                     .py_1()
-                    .rounded(px(theme::RADIUS_CARD))
+                    .rounded(px(theme::RADIUS_SM))
                     .bg(rgb(theme::bg_error()))
                     .text_color(rgb(theme::text_white()))
                     .text_sm()

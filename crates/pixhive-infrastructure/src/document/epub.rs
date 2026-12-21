@@ -58,7 +58,10 @@ fn open_zip(path: &Path) -> Result<zip::ZipArchive<File>, DocumentError> {
     let file = File::open(path).map_err(|e| DocumentError::Io(e.to_string()))?;
     let archive =
         zip::ZipArchive::new(file).map_err(|e| DocumentError::OpenFailedDetail(e.to_string()))?;
-    if archive.index_for_name("META-INF/encryption.xml").is_some() {
+    if archive
+        .file_names()
+        .any(|name| name.eq_ignore_ascii_case("META-INF/encryption.xml"))
+    {
         return Err(DocumentError::Protected);
     }
     Ok(archive)
@@ -144,13 +147,15 @@ fn read_spine(path: &Path) -> Result<Vec<String>, DocumentError> {
 
 fn join_zip(base: &str, href: &str) -> Option<String> {
     let href = percent_decode(href.split(['#', '?']).next().unwrap_or(href));
-    if href.starts_with('/') {
-        return None;
-    }
-    let mut parts: Vec<&str> = base
-        .rsplit_once('/')
-        .map(|(dir, _)| dir.split('/').filter(|p| !p.is_empty()).collect())
-        .unwrap_or_default();
+    let (base_dir, href) = if let Some(stripped) = href.strip_prefix('/') {
+        ("", stripped)
+    } else {
+        (
+            base.rsplit_once('/').map_or("", |(dir, _)| dir),
+            href.as_str(),
+        )
+    };
+    let mut parts: Vec<&str> = base_dir.split('/').filter(|p| !p.is_empty()).collect();
     for part in href.split(['/', '\\']) {
         if part.is_empty() || part == "." {
             continue;

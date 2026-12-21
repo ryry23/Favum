@@ -291,7 +291,7 @@ fn main_menu(
         if !fullscreen {
             menu = menu.child(
                 item("fullscreen", "全画面")
-                    .child("F")
+                    .child(shortcut_hint("F"))
                     .on_click(cx.listener(|v, _, window, cx| {
                         v.menu = None;
                         v.submenu_open = false;
@@ -305,15 +305,15 @@ fn main_menu(
             } else {
                 "一覧に戻る"
             };
-            menu = menu
-                .child(separator())
-                .child(item("close", label).child("Esc").on_click(cx.listener(
-                    |v, _, window, cx| {
+            menu = menu.child(separator()).child(
+                item("close", label)
+                    .child(shortcut_hint("Esc"))
+                    .on_click(cx.listener(|v, _, window, cx| {
                         v.menu = None;
                         v.submenu_open = false;
                         v.escape(window, cx)
-                    },
-                )));
+                    })),
+            );
         }
     } else {
         let has_recent = service.view_model().recent().next().is_some();
@@ -322,7 +322,7 @@ fn main_menu(
         }
         menu = menu.child(
             item("open", "フォルダを開く…")
-                .child("Ctrl+O")
+                .child(shortcut_hint("Ctrl+O"))
                 .on_click(cx.listener(|v, _, _, cx| v.command(ViewerCommand::PickFolder, cx))),
         );
         if has_recent {
@@ -389,6 +389,31 @@ struct DisplayModeMenuProps {
     w: f32,
 }
 
+fn shortcut_hint(label: &'static str) -> Div {
+    div()
+        .pl_4()
+        .text_xs()
+        .text_color(rgb(theme::text_muted()))
+        .child(label)
+}
+
+fn check_row(id: &'static str, mark: &'static str, label: &'static str) -> Stateful<Div> {
+    item(id, "").child(
+        div()
+            .flex_1()
+            .flex()
+            .items_center()
+            .child(
+                div()
+                    .w(px(18.))
+                    .flex_none()
+                    .text_color(rgb(theme::sand()))
+                    .child(mark),
+            )
+            .child(label),
+    )
+}
+
 fn display_mode_submenu(props: DisplayModeMenuProps, cx: &mut Context<Viewer>) -> Div {
     let DisplayModeMenuProps {
         current,
@@ -410,15 +435,17 @@ fn display_mode_submenu(props: DisplayModeMenuProps, cx: &mut Context<Viewer>) -
         ("to-right", "見開き（左→右）", DisplayMode::ToRight),
     ] {
         let mark = if current == mode { "●" } else { "○" };
-        sub = sub.child(item(id, format!("{mark}  {label}")).on_click(
+        sub = sub.child(check_row(id, mark, label).on_click(
             cx.listener(move |v, _, _, cx| v.command(ViewerCommand::SetDisplayMode(mode), cx)),
         ));
     }
-    let check = if spread_cover { "✓" } else { " " };
-    sub = sub.child(separator()).child(
-        item("spread-cover", format!("{check}  表紙を単独表示")).on_click(cx.listener(
-            move |v, _, _, cx| v.command(ViewerCommand::SetSpreadCover(!spread_cover), cx),
-        )),
-    );
+    let check = if spread_cover { "✓" } else { "" };
+    sub =
+        sub.child(separator())
+            .child(
+                check_row("spread-cover", check, "表紙を単独表示").on_click(cx.listener(
+                    move |v, _, _, cx| v.command(ViewerCommand::SetSpreadCover(!spread_cover), cx),
+                )),
+            );
     sub
 }

@@ -84,7 +84,13 @@ pub(super) fn metadata(path: &Path) -> ImageMetadata {
     if raw_preview::is_raw(path) {
         return raw_preview::read_file(path)
             .ok()
-            .and_then(|bytes| bytes_metadata(&bytes))
+            .and_then(|(bytes, orientation)| {
+                let mut meta = bytes_metadata(&bytes)?;
+                if matches!(orientation, Some(5..=8)) {
+                    std::mem::swap(&mut meta.width, &mut meta.height);
+                }
+                Some(meta)
+            })
             .unwrap_or_default();
     }
     read_header(path).map(|h| h.size).unwrap_or_default()
@@ -110,8 +116,13 @@ fn decode_with_options(
     animate: bool,
 ) -> Result<DecodedImage, ImagingError> {
     if raw_preview::is_raw(path) {
-        let bytes = raw_preview::read_file(path).map_err(ImagingError::from)?;
-        return decode_bytes(&bytes, frame_w, frame_h);
+        let (bytes, raw_orient) = raw_preview::read_file(path).map_err(ImagingError::from)?;
+        let decoded = decode_bytes(&bytes, frame_w, frame_h)?;
+        let orientation = raw_orient
+            .and_then(|v| u8::try_from(v).ok())
+            .and_then(Orientation::from_exif)
+            .unwrap_or(Orientation::NoTransforms);
+        return Ok(raster::orient(decoded, orientation));
     }
     if extension_is(path, &["jpg", "jpeg", "jpe", "jfif"]) {
         let max_frame = frame_w.max(frame_h);
@@ -176,14 +187,25 @@ fn decode_gif_animated(path: &Path, edge: u32) -> Result<DecodedImage, Box<dyn s
     let mut first_static: Option<DecodedImage> = None;
     let mut exceeded = false;
     for frame_res in decoder.into_frames() {
-        let frame = frame_res?;
+        let frame = match frame_res {
+            Ok(frame) => frame,
+            Err(err) => {
+                if first_static.is_some() {
+                    exceeded = true;
+                    break;
+                }
+                return Err(err.into());
+            }
+        };
         let (numer, denom) = frame.delay().numer_denom_ms();
         let delay_ms = normalize_gif_delay_ms(numer, denom);
         let scaled = raster::shrink(frame.into_buffer(), edge);
+        let frame_bytes = scaled.rgba.len() as u64;
         if first_static.is_none() {
+            total_bytes = total_bytes.saturating_add(frame_bytes);
             first_static = Some(DecodedImage::rgba(scaled.size, scaled.rgba.clone()));
         }
-        total_bytes = total_bytes.saturating_add(scaled.rgba.len() as u64);
+        total_bytes = total_bytes.saturating_add(frame_bytes);
         if total_bytes > MAX_ALLOC {
             exceeded = true;
             break;
@@ -208,14 +230,18 @@ fn decode_gif_animated(path: &Path, edge: u32) -> Result<DecodedImage, Box<dyn s
     })
 }
 fn bytes_metadata(bytes: &[u8]) -> Option<ImageMetadata> {
+    bytes_header(bytes).map(|(meta, _)| meta)
+}
+fn bytes_header(bytes: &[u8]) -> Option<(ImageMetadata, Orientation)> {
     let mut decoder = ImageReader::new(Cursor::new(bytes))
         .with_guessed_format()
         .ok()?
         .into_decoder()
         .ok()?;
     let (mut width, mut height) = decoder.dimensions();
+    let orientation = decoder.orientation().unwrap_or(Orientation::NoTransforms);
     if matches!(
-        decoder.orientation().ok()?,
+        orientation,
         Orientation::Rotate90
             | Orientation::Rotate270
             | Orientation::Rotate90FlipH
@@ -223,26 +249,23 @@ fn bytes_metadata(bytes: &[u8]) -> Option<ImageMetadata> {
     ) {
         std::mem::swap(&mut width, &mut height);
     }
-    Some(ImageMetadata { width, height })
-}
-fn bytes_edge(bytes: &[u8], frame_w: u32, frame_h: u32) -> u32 {
-    let size = bytes_metadata(bytes)
-        .map(|m| (m.width, m.height))
-        .unwrap_or((0, 0));
-    fit_long_side(size.0, size.1, frame_w, frame_h)
+    Some((ImageMetadata { width, height }, orientation))
 }
 pub(super) fn decode_bytes(
     bytes: &[u8],
     frame_w: u32,
     frame_h: u32,
 ) -> Result<DecodedImage, ImagingError> {
-    let edge = bytes_edge(bytes, frame_w, frame_h);
+    let (size, orientation) = bytes_header(bytes)
+        .map(|(m, o)| ((m.width, m.height), o))
+        .unwrap_or(((0, 0), Orientation::NoTransforms));
+    let edge = fit_long_side(size.0, size.1, frame_w, frame_h);
     let result = (|| -> Result<DecodedImage, Box<dyn std::error::Error>> {
         let format = image::guess_format(bytes).ok();
         if matches!(format, Some(ImageFormat::Png))
             && let Some(scaled) = raster::downscale_png_read(Cursor::new(bytes), edge)?
         {
-            return Ok(scaled);
+            return Ok(raster::orient(scaled, orientation));
         }
         if matches!(format, Some(ImageFormat::Bmp))
             && let Some(scaled) = raster::downscale_bmp_read(Cursor::new(bytes), edge)?
