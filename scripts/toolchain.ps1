@@ -1,12 +1,12 @@
 # Process-local toolchain. Does not read or write the user or machine PATH.
-$script:PixHiveRepo = Split-Path $PSScriptRoot -Parent
+$script:FavumRepo = Split-Path $PSScriptRoot -Parent
 
-function Get-PixHiveToolchain {
-    Join-Path $script:PixHiveRepo 'toolchain'
+function Get-FavumToolchain {
+    Join-Path $script:FavumRepo 'toolchain'
 }
 
-function Use-PixHiveToolchain {
-    $portable = Get-PixHiveToolchain
+function Use-FavumToolchain {
+    $portable = Get-FavumToolchain
     if (-not (Test-Path (Join-Path $portable 'cargo\bin\cargo.exe'))) { return $false }
     $env:RUSTUP_HOME = Join-Path $portable 'rustup'
     $env:CARGO_HOME = Join-Path $portable 'cargo'

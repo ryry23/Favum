@@ -1,5 +1,5 @@
 {
-  "pixhive-safety-guard": {
+  "favum-safety-guard": {
     "PreToolUse": [
       {
         "matcher": "run_command",

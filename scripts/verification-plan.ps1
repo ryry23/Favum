@@ -3,7 +3,7 @@ function Get-VerificationScope([string[]]$Paths) {
     if (-not $Paths.Count) { return 'All' }
     $code = @($Paths | Where-Object { $_ -notmatch '(^docs/|\.md$)' })
     if (-not $code.Count) { return 'Docs' }
-    if (@($code | Where-Object { $_ -notmatch '^crates/pixhive-presentation/' }).Count -eq 0) { return 'Presentation' }
-    if (@($code | Where-Object { $_ -notmatch '^crates/pixhive-infrastructure/' }).Count -eq 0) { return 'Infrastructure' }
+    if (@($code | Where-Object { $_ -notmatch '^crates/favum-presentation/' }).Count -eq 0) { return 'Presentation' }
+    if (@($code | Where-Object { $_ -notmatch '^crates/favum-infrastructure/' }).Count -eq 0) { return 'Infrastructure' }
     return 'All'
 }

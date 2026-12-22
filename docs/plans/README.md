@@ -1,4 +1,4 @@
-# PixHive の計画
+# Favum の計画
 
 [現行仕様](../SPEC.md) · [設計](../ARCHITECTURE.md) · [検証手順](../TESTING.md)
 

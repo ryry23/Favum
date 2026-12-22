@@ -16,9 +16,9 @@ fn sources(path: &Path) -> Vec<PathBuf> {
 fn forbidden(layer: &str) -> &'static [&'static str] {
     match layer {
         "domain" => &[
-            "pixhive_application",
-            "pixhive_infrastructure",
-            "pixhive_presentation",
+            "favum_application",
+            "favum_infrastructure",
+            "favum_presentation",
             "gpui::",
             "gpui",
             "image::ImageReader",
@@ -28,8 +28,8 @@ fn forbidden(layer: &str) -> &'static [&'static str] {
             "std::thread",
         ],
         "application" => &[
-            "pixhive_infrastructure",
-            "pixhive_presentation",
+            "favum_infrastructure",
+            "favum_presentation",
             "gpui::",
             "gpui",
             "image::ImageReader",
@@ -38,9 +38,9 @@ fn forbidden(layer: &str) -> &'static [&'static str] {
             "std::fs",
             "std::thread",
         ],
-        "infrastructure" => &["pixhive_presentation", "gpui::", "gpui"],
+        "infrastructure" => &["favum_presentation", "gpui::", "gpui"],
         _ => &[
-            "pixhive_infrastructure",
+            "favum_infrastructure",
             "std::fs",
             "rfd::",
             "rfd",
@@ -374,7 +374,7 @@ fn layer_dependencies_point_inward() {
     for layer in ["domain", "application", "infrastructure", "presentation"] {
         let layer_root = manifest_dir
             .join("crates")
-            .join(format!("pixhive-{layer}"))
+            .join(format!("favum-{layer}"))
             .join("src");
         for path in sources(&layer_root) {
             let source = std::fs::read_to_string(&path).unwrap();
@@ -405,14 +405,14 @@ fn detector_catches_grouped_use_super_chains_and_direct_paths() {
         (
             "grouped crate use",
             &app_mod,
-            "use pixhive_infrastructure::filesystem;",
-            "pixhive_infrastructure",
+            "use favum_infrastructure::filesystem;",
+            "favum_infrastructure",
         ),
         (
             "nested grouped crate use",
             &app_mod,
-            "use pixhive_presentation::{theme, layout};",
-            "pixhive_presentation",
+            "use favum_presentation::{theme, layout};",
+            "favum_presentation",
         ),
         (
             "grouped std use",
@@ -429,14 +429,14 @@ fn detector_catches_grouped_use_super_chains_and_direct_paths() {
         (
             "direct path without use",
             &pres_mod,
-            "fn f() { let _ = pixhive_infrastructure::filesystem::scan; }",
-            "pixhive_infrastructure",
+            "fn f() { let _ = favum_infrastructure::filesystem::scan; }",
+            "favum_infrastructure",
         ),
         (
             "domain importing application",
             &domain_mod,
-            "fn f() { let _ = pixhive_application::viewing::ViewerState; }",
-            "pixhive_application",
+            "fn f() { let _ = favum_application::viewing::ViewerState; }",
+            "favum_application",
         ),
         (
             "bare crate import of gpui in infrastructure",
@@ -494,7 +494,7 @@ fn viewer_service_does_not_implement_deref() {
     let manifest_dir = Path::new(env!("CARGO_MANIFEST_DIR"));
     let app_src = manifest_dir
         .join("crates")
-        .join("pixhive-application")
+        .join("favum-application")
         .join("src");
     for path in sources(&app_src) {
         let source = std::fs::read_to_string(&path).unwrap();
@@ -520,7 +520,7 @@ fn presentation_uses_theme_constants_for_hex_colors() {
     let manifest_dir = Path::new(env!("CARGO_MANIFEST_DIR"));
     let pres_src = manifest_dir
         .join("crates")
-        .join("pixhive-presentation")
+        .join("favum-presentation")
         .join("src");
     for path in sources(&pres_src) {
         if path.file_name().is_some_and(|n| n == "theme.rs") {

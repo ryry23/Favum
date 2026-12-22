@@ -1260,6 +1260,66 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "da7c62ceae207dd37ea5b845da6a0696c799f85e97da1ab5b7910be3c1c80223"
 
 [[package]]
+name = "favum"
+version = "0.1.0"
+dependencies = [
+ "async-channel",
+ "favum-application",
+ "favum-domain",
+ "favum-infrastructure",
+ "favum-presentation",
+ "gpui",
+ "gpui_platform",
+]
+
+[[package]]
+name = "favum-application"
+version = "0.1.0"
+dependencies = [
+ "favum-domain",
+]
+
+[[package]]
+name = "favum-domain"
+version = "0.1.0"
+
+[[package]]
+name = "favum-infrastructure"
+version = "0.1.0"
+dependencies = [
+ "async-channel",
+ "dunce",
+ "fast_image_resize",
+ "favum-application",
+ "favum-domain",
+ "hayro",
+ "image",
+ "jpeg-decoder",
+ "lofty",
+ "png",
+ "rfd",
+ "ron",
+ "roxmltree 0.20.0",
+ "serde",
+ "windows 0.61.3",
+ "zip",
+]
+
+[[package]]
+name = "favum-presentation"
+version = "0.1.0"
+dependencies = [
+ "async-channel",
+ "dunce",
+ "favum-application",
+ "favum-domain",
+ "gpui",
+ "image",
+ "raw-window-handle",
+ "windows-sys 0.61.2",
+]
+
+[[package]]
 name = "fax"
 version = "0.2.7"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -3781,66 +3841,6 @@ dependencies = [
  "atomic-waker",
  "fastrand",
  "futures-io",
-]
-
-[[package]]
-name = "pixhive"
-version = "0.1.0"
-dependencies = [
- "async-channel",
- "gpui",
- "gpui_platform",
- "pixhive-application",
- "pixhive-domain",
- "pixhive-infrastructure",
- "pixhive-presentation",
-]
-
-[[package]]
-name = "pixhive-application"
-version = "0.1.0"
-dependencies = [
- "pixhive-domain",
-]
-
-[[package]]
-name = "pixhive-domain"
-version = "0.1.0"
-
-[[package]]
-name = "pixhive-infrastructure"
-version = "0.1.0"
-dependencies = [
- "async-channel",
- "dunce",
- "fast_image_resize",
- "hayro",
- "image",
- "jpeg-decoder",
- "lofty",
- "pixhive-application",
- "pixhive-domain",
- "png",
- "rfd",
- "ron",
- "roxmltree 0.20.0",
- "serde",
- "windows 0.61.3",
- "zip",
-]
-
-[[package]]
-name = "pixhive-presentation"
-version = "0.1.0"
-dependencies = [
- "async-channel",
- "dunce",
- "gpui",
- "image",
- "pixhive-application",
- "pixhive-domain",
- "raw-window-handle",
- "windows-sys 0.61.2",
 ]
 
 [[package]]

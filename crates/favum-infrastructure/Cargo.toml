@@ -1,0 +1,28 @@
+[package]
+name = "favum-infrastructure"
+version = "0.1.0"
+edition = "2024"
+license = "Apache-2.0"
+
+[lints]
+workspace = true
+
+[dependencies]
+favum-domain = { path = "../favum-domain" }
+favum-application = { path = "../favum-application" }
+fast_image_resize.workspace = true
+hayro.workspace = true
+image.workspace = true
+jpeg-decoder.workspace = true
+lofty.workspace = true
+png.workspace = true
+roxmltree.workspace = true
+zip.workspace = true
+rfd.workspace = true
+serde.workspace = true
+ron.workspace = true
+async-channel.workspace = true
+
+[target.'cfg(windows)'.dependencies]
+dunce.workspace = true
+windows.workspace = true

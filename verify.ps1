@@ -73,7 +73,7 @@ try {
     Invoke-Check 'selection' $shell @('-NoProfile', '-File', "$PSScriptRoot/scripts/test-verification-plan.ps1")
     if ($Scope -ne 'Docs') {
         . "$PSScriptRoot/scripts/toolchain.ps1"
-        Use-PixHiveToolchain | Out-Null
+        Use-FavumToolchain | Out-Null
         if ($willBuild) {
             & "$PSScriptRoot/scripts/write-third-party-licenses.ps1"
         } else {
@@ -82,9 +82,9 @@ try {
         Invoke-Check 'format' 'cargo' @('fmt', '--', '--check')
         $profileArgs = if ($Fast) { @() } elseif ($ReleaseFast) { @('--profile', 'release-fast') } else { @('--release') }
         $testArgs = @('test') + $profileArgs + @('--locked', '--workspace', '--lib')
-        if ($Scope -eq 'Presentation') { $testArgs = @('test') + $profileArgs + @('--locked', '-p', 'pixhive-presentation') }
+        if ($Scope -eq 'Presentation') { $testArgs = @('test') + $profileArgs + @('--locked', '-p', 'favum-presentation') }
         if ($Scope -eq 'Infrastructure') {
-            $testArgs = @('test') + $profileArgs + @('--locked', '-p', 'pixhive-infrastructure', '-p', 'pixhive-application')
+            $testArgs = @('test') + $profileArgs + @('--locked', '-p', 'favum-infrastructure', '-p', 'favum-application')
         }
         Invoke-Check 'unit' 'cargo' $testArgs -Tests
         Invoke-Check 'architecture' 'cargo' (@('test') + $profileArgs + @('--locked', '--test', 'architecture')) -Tests

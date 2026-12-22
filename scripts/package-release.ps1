@@ -1,8 +1,8 @@
-# Builds dist/PixHive.zip with PixHive.exe and an empty viewer-data folder.
+# Builds dist/Favum.zip with Favum.exe and an empty viewer-data folder.
 $ErrorActionPreference = 'Stop'
 $root = Split-Path $PSScriptRoot -Parent
-$exe = Join-Path $root 'target\release\pixhive.exe'
-$zipPath = Join-Path $root 'dist\PixHive.zip'
+$exe = Join-Path $root 'target\release\favum.exe'
+$zipPath = Join-Path $root 'dist\Favum.zip'
 $notices = Join-Path $root 'THIRD_PARTY_LICENSES.txt'
 if (-not (Test-Path -LiteralPath $exe) -or (Get-Item -LiteralPath $exe).Length -eq 0) {
     throw "Missing release executable: $exe"
@@ -45,7 +45,7 @@ Invoke-PackageStep 2 3 'zip' {
 
     $zip = [System.IO.Compression.ZipFile]::Open($zipPath, [System.IO.Compression.ZipArchiveMode]::Create)
     try {
-        [System.IO.Compression.ZipFileExtensions]::CreateEntryFromFile($zip, $exe, 'PixHive.exe') | Out-Null
+        [System.IO.Compression.ZipFileExtensions]::CreateEntryFromFile($zip, $exe, 'Favum.exe') | Out-Null
         $dir = $zip.CreateEntry('viewer-data/')
         $dir.ExternalAttributes = 0x10
     } finally {
@@ -57,10 +57,10 @@ Invoke-PackageStep 3 3 'verify' {
     $check = [System.IO.Compression.ZipFile]::OpenRead($zipPath)
     try {
         $names = @($check.Entries | ForEach-Object { $_.FullName })
-        if ($names -notcontains 'PixHive.exe') { throw 'PixHive.zip is missing PixHive.exe' }
-        if ($names -notcontains 'viewer-data/') { throw 'PixHive.zip is missing empty viewer-data/' }
+        if ($names -notcontains 'Favum.exe') { throw 'Favum.zip is missing Favum.exe' }
+        if ($names -notcontains 'viewer-data/') { throw 'Favum.zip is missing empty viewer-data/' }
         if ($names | Where-Object { $_ -like 'viewer-data/*' -and $_ -ne 'viewer-data/' }) {
-            throw 'PixHive.zip must not include files inside viewer-data/'
+            throw 'Favum.zip must not include files inside viewer-data/'
         }
     } finally {
         $check.Dispose()

@@ -1,8 +1,8 @@
-# Downloads the PixHive toolchain into the gitignored toolchain folder. Does not change the user or machine PATH.
+# Downloads the Favum toolchain into the gitignored toolchain folder. Does not change the user or machine PATH.
 $ErrorActionPreference = 'Stop'
 $ProgressPreference = 'SilentlyContinue'
 . "$PSScriptRoot/toolchain.ps1"
-$root = Get-PixHiveToolchain
+$root = Get-FavumToolchain
 $cargo = Join-Path $root 'cargo\bin\cargo.exe'
 $gcc = Join-Path $root 'gcc\mingw64\bin\gcc.exe'
 $fxc = Join-Path $root 'windows-sdk-cpp\c\bin\10.0.28000.0\x64\fxc.exe'

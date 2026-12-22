@@ -1,7 +1,7 @@
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
-use pixhive_application as application;
-use pixhive_infrastructure as infrastructure;
-use pixhive_presentation as presentation;
+use favum_application as application;
+use favum_infrastructure as infrastructure;
+use favum_presentation as presentation;
 
 use application::viewing::ViewerService;
 use gpui::{prelude::*, *};
@@ -58,16 +58,14 @@ fn main() {
             let _ = sender.try_send(());
         }));
         let store = FileSettingsStore::new(data);
-        let runner = pixhive_infrastructure::runtime::Runtime::new(
-            Box::new(backend),
-            Box::new(store.clone()),
-        );
+        let runner =
+            favum_infrastructure::runtime::Runtime::new(Box::new(backend), Box::new(store.clone()));
         let service = ViewerService::new(Box::new(runner), Box::new(store));
         let options = WindowOptions {
             window_bounds: Some(initial),
             window_min_size: Some(size(px(360.), px(240.))),
             titlebar: Some(TitlebarOptions {
-                title: Some("PixHive".into()),
+                title: Some("Favum".into()),
                 appears_transparent: true,
                 ..Default::default()
             }),

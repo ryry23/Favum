@@ -1,9 +1,9 @@
-# Generate the exact text embedded by include_str! before compiling PixHive.
+# Generate the exact text embedded by include_str! before compiling Favum.
 param([switch]$Check)
 $ErrorActionPreference = 'Stop'
 $root = Split-Path $PSScriptRoot -Parent
 . "$PSScriptRoot/toolchain.ps1"
-Use-PixHiveToolchain | Out-Null
+Use-FavumToolchain | Out-Null
 # Local builds use GNU and release CI uses MSVC. Keep one reproducible notice for both.
 $targets = 'x86_64-pc-windows-msvc','x86_64-pc-windows-gnu'
 $platforms = foreach ($target in $targets) { '--filter-platform'; $target }
@@ -38,7 +38,7 @@ function Add-Text([string]$text) {
 }
 
 $apache = Read-Notice (Join-Path $root 'LICENSE')
-if ($apache -notmatch 'END OF TERMS AND CONDITIONS') { throw 'Incomplete PixHive LICENSE' }
+if ($apache -notmatch 'END OF TERMS AND CONDITIONS') { throw 'Incomplete Favum LICENSE' }
 $main = Add-Text $apache
 $rows = [Collections.Generic.List[string]]::new()
 # Reviewed exceptions declaring Apache-2.0 without a separate Apache license file.
@@ -134,7 +134,7 @@ foreach ($key in $keys) {
     $rows.Add("$key [$($terms -join ' AND ')] $($refs -join ', ')")
     if ($credit) { $rows.Add('  ' + ($credit -replace "`n(?=.)", "`n  ")) }
 }
-$out = @('PixHive Third-Party Licenses', '', "PixHive | Copyright 2026 ryry23 | Apache-2.0 $main",
+$out = @('Favum Third-Party Licenses', '', "Favum | Copyright 2026 ryry23 | Apache-2.0 $main",
     "Windows x64 normal dependencies (MSVC and GNU combined). Numbers refer to license texts and notices below.",
     'For alternative licenses the selected option is shown.', '') + $rows.ToArray()
 for ($i = 0; $i -lt $texts.Count; $i++) {

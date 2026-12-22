@@ -11,9 +11,9 @@ Push-Location $RepoRoot
 
 try {
     . (Join-Path $PSScriptRoot "toolchain.ps1")
-    if (-not (Use-PixHiveToolchain)) {
+    if (-not (Use-FavumToolchain)) {
         & (Join-Path $PSScriptRoot "setup-toolchain.ps1")
-        if (-not (Use-PixHiveToolchain)) {
+        if (-not (Use-FavumToolchain)) {
             throw "Failed to initialize toolchain."
         }
     }
@@ -32,9 +32,9 @@ try {
         $ArgsList += $Filter
     }
 
-    $PrevBenchDir = $env:PIXHIVE_BENCH_DIR
+    $PrevBenchDir = $env:FAVUM_BENCH_DIR
     if ($RealDir -ne "") {
-        $env:PIXHIVE_BENCH_DIR = $RealDir
+        $env:FAVUM_BENCH_DIR = $RealDir
     }
     try {
         Write-Host "[1/1] bench (profile=$Profile, filter='$Filter') ..."
@@ -49,9 +49,9 @@ try {
     }
     finally {
         if ($null -eq $PrevBenchDir) {
-            Remove-Item Env:PIXHIVE_BENCH_DIR -ErrorAction SilentlyContinue
+            Remove-Item Env:FAVUM_BENCH_DIR -ErrorAction SilentlyContinue
         } else {
-            $env:PIXHIVE_BENCH_DIR = $PrevBenchDir
+            $env:FAVUM_BENCH_DIR = $PrevBenchDir
         }
     }
 

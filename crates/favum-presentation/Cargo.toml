@@ -1,0 +1,20 @@
+[package]
+name = "favum-presentation"
+version = "0.1.0"
+edition = "2024"
+license = "Apache-2.0"
+
+[lints]
+workspace = true
+
+[dependencies]
+favum-domain = { path = "../favum-domain" }
+favum-application = { path = "../favum-application" }
+gpui.workspace = true
+image.workspace = true
+async-channel.workspace = true
+
+[target.'cfg(windows)'.dependencies]
+dunce.workspace = true
+raw-window-handle.workspace = true
+windows-sys.workspace = true

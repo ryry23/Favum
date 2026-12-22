@@ -1,6 +1,6 @@
 # 開発エージェント向け方針
 
-仕様の本文は `docs/`。レイヤーの禁止や編集ルールは `.agents/rules/`。画面制約は `pixhive-product`、検証は `pixhive-verify`（`.agents/skills/`）。
+仕様の本文は `docs/`。レイヤーの禁止や編集ルールは `.agents/rules/`。画面制約は `favum-product`、検証は `favum-verify`（`.agents/skills/`）。
 
 - 変更前に Git の差分を確認し、ユーザーの作業を上書きしない。
 - 相談は実装しない。案は `docs/plans/` に置き、明示的な実装依頼のあとでコードを変える。

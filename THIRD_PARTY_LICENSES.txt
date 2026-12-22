@@ -1,6 +1,6 @@
-PixHive Third-Party Licenses
+Favum Third-Party Licenses
 
-PixHive | Copyright 2026 ryry23 | Apache-2.0 #1
+Favum | Copyright 2026 ryry23 | Apache-2.0 #1
 Windows x64 normal dependencies (MSVC and GNU combined). Numbers refer to license texts and notices below.
 For alternative licenses the selected option is shown.
 

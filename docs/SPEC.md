@@ -1,4 +1,4 @@
-# PixHive 設計・仕様
+# Favum 設計・仕様
 
 最終更新：2026-12-20。現行版の入口。今後の案は[実装状況と計画](plans/README.md)で管理する。
 
@@ -14,7 +14,7 @@
 
 ## 目的
 
-アプリの表示名・ウィンドウタイトルはリポジトリと同じ「PixHive」。配布EXEは `PixHive.exe`、Cargoパッケージ名は `pixhive` とする。ライセンスは Apache-2.0。配布は [GitHub Releases](https://github.com/ryry23/PixHive/releases) の各タグから `PixHive.zip`（Windows x64）を取得する。ZIP には `PixHive.exe` と空の `viewer-data/` を入れる。本体と依存ライブラリのライセンスは EXE に埋め込み、アプリ内の「ライセンス」で表示する。設定ファイルは入れない。設定・キャッシュはEXE隣の `viewer-data/` に保存する。以前の `viewer-data-gpui/` は、新しいフォルダが無いとき一度だけ移す。
+アプリの表示名・ウィンドウタイトルはリポジトリと同じ「Favum」。配布EXEは `Favum.exe`、Cargoパッケージ名は `favum` とする。ライセンスは Apache-2.0。配布は [GitHub Releases](https://github.com/ryry23/Favum/releases) の各タグから `Favum.zip`（Windows x64）を取得する。ZIP には `Favum.exe` と空の `viewer-data/` を入れる。本体と依存ライブラリのライセンスは EXE に埋め込み、アプリ内の「ライセンス」で表示する。設定ファイルは入れない。設定・キャッシュはEXE隣の `viewer-data/` に保存する。以前の `viewer-data-gpui/` は、新しいフォルダが無いとき一度だけ移す。
 
 Rustで軽量なWindows用画像ビューアーを作る。フォルダをツリーで移動し、見やすいサムネイルから画像を開く。機能や装飾より、操作の少なさと応答性を優先する。
 

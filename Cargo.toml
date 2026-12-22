@@ -41,7 +41,7 @@ todo = "warn"
 too_many_lines = "warn"
 
 [package]
-name = "pixhive"
+name = "favum"
 version = "0.1.0"
 edition = "2024"
 license = "Apache-2.0"
@@ -50,10 +50,10 @@ license = "Apache-2.0"
 workspace = true
 
 [dependencies]
-pixhive-domain = { path = "crates/pixhive-domain" }
-pixhive-application = { path = "crates/pixhive-application" }
-pixhive-infrastructure = { path = "crates/pixhive-infrastructure" }
-pixhive-presentation = { path = "crates/pixhive-presentation" }
+favum-domain = { path = "crates/favum-domain" }
+favum-application = { path = "crates/favum-application" }
+favum-infrastructure = { path = "crates/favum-infrastructure" }
+favum-presentation = { path = "crates/favum-presentation" }
 gpui.workspace = true
 gpui_platform.workspace = true
 async-channel.workspace = true

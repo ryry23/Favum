@@ -37,7 +37,7 @@
 
 明示的な `-Scope Presentation` / `Infrastructure` / `Docs` は局所的な反復用。影響範囲が不明なら `All` を選ぶ。自動選択はファイルパスによる保守的な判定であり、意味的な依存解析ではない。
 
-成功時は範囲・Rustテスト件数・ビルドの有無・所要時間・ログ保存先だけ表示する。詳細出力と機械可読な `summary.json` はGit管理外の `target/verification/日時/` に残す。失敗時は該当ログの末尾25行とエラーを表示し、終了コード1を返す。Rustテストが0件なら成功扱いにしない。検証範囲の選択自体も10ケースで確認する。会話へは範囲、件数、ビルドの有無、未確認事項だけを書く。検証用の一時実行ファイルは消す。実行中の `PixHive.exe` が実装・ビルドの阻害になる場合はタスクキルしてよい。
+成功時は範囲・Rustテスト件数・ビルドの有無・所要時間・ログ保存先だけ表示する。詳細出力と機械可読な `summary.json` はGit管理外の `target/verification/日時/` に残す。失敗時は該当ログの末尾25行とエラーを表示し、終了コード1を返す。Rustテストが0件なら成功扱いにしない。検証範囲の選択自体も10ケースで確認する。会話へは範囲、件数、ビルドの有無、未確認事項だけを書く。検証用の一時実行ファイルは消す。実行中の `Favum.exe` が実装・ビルドの阻害になる場合はタスクキルしてよい。
 
 ## 画面なしで検証するもの
 
@@ -45,7 +45,7 @@
 - Application：偽ポートで状態遷移、設定、古い結果の破棄。閲覧の偽ポートと初期化は `viewing/harness.rs`（`Call` の時系列記録でポート呼び出し順序と保存回数を固定）。シナリオは実装の隣と `viewing/tests.rs` に置き、`picking` 許可表・エラー文言・`TabKind` ごとの操作・フォルダクリック再利用は表駆動テストで網羅する。
 - Infrastructure：画像デコード、破損データ、設定互換性、エラー文言、Explorer 引数の組み立て。
 - Presentationでは表示行、見開き配置、同時切り替え、画像キャッシュの再利用と上限、要求枠の丸め、シークバーの座標と見開き方向、下端10pxの除外、全画面の表示維持、狭幅時のトラック、`keymap.rs` のキー割り当て表を検証する。
-- 依存方向：`tests/architecture.rs` で `crates/pixhive-<layer>/src` に対して `crate::{..}` 展開と `super::super::` 解決を含む層境界を検査し、検出器自体の自己テストも置く。
+- 依存方向：`tests/architecture.rs` で `crates/favum-<layer>/src` に対して `crate::{..}` 展開と `super::super::` 解決を含む層境界を検査し、検出器自体の自己テストも置く。
 - 子フォルダの先頭画像が並べ替えた先頭と一致すること、見開きヘッダーが元の順を保つことは、InfrastructureとApplicationのテストで固定する。
 
 ## 実画面に残す代表シナリオ
@@ -72,4 +72,4 @@
 
 `./scripts/write-third-party-licenses.ps1` は Windows x64 の MSVC と GNU の通常依存をまとめ、原文と追加通知を `THIRD_PARTY_LICENSES.txt` に出力する。`-Check` は差異があれば失敗する。通常のリリースビルドはコンパイル前に再生成し、`./scripts/package-release.ps1` は生成結果と EXE 内の本文が一致しなければ ZIP を作らない。
 
-`.github/workflows/release.yml` を含むコミットにタグを付けて push すると、タグ名を問わずテストとリリースビルドが走る。成果物は GitHub Releases の `PixHive.zip`（Windows x64）と、Actions の `PixHive-Windows-x64`（30日）。ZIP には `PixHive.exe` と空の `viewer-data/` を入れる。本体と依存ライブラリのライセンスは EXE に埋め込み、アプリ内の「ライセンス」で表示する。既存のリリースには ZIP を追加する。同名は上書きしないため、更新時は新しいタグを使う。Actions と公開ジョブの `contents: write` が要る。push は依頼されたときだけ行う。
+`.github/workflows/release.yml` を含むコミットにタグを付けて push すると、タグ名を問わずテストとリリースビルドが走る。成果物は GitHub Releases の `Favum.zip`（Windows x64）と、Actions の `Favum-Windows-x64`（30日）。ZIP には `Favum.exe` と空の `viewer-data/` を入れる。本体と依存ライブラリのライセンスは EXE に埋め込み、アプリ内の「ライセンス」で表示する。既存のリリースには ZIP を追加する。同名は上書きしないため、更新時は新しいタグを使う。Actions と公開ジョブの `contents: write` が要る。push は依頼されたときだけ行う。
