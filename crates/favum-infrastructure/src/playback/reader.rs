@@ -1,4 +1,10 @@
-use super::{PlaybackError, audio::AudioOut, mf, video_frame_due};
+use super::{
+    PlaybackError,
+    audio::AudioOut,
+    mf,
+    sync::{append_aligned_pcm, pcm_block_align, pcm_duration_seconds},
+    video_frame_due,
+};
 use std::{collections::VecDeque, path::Path, sync::Arc};
 use windows::{
     Win32::{
@@ -9,8 +15,8 @@ use windows::{
             MF_SOURCE_READER_ANY_STREAM, MF_SOURCE_READER_FIRST_AUDIO_STREAM,
             MF_SOURCE_READER_FIRST_VIDEO_STREAM, MF_SOURCE_READER_MEDIASOURCE,
             MF_SOURCE_READERF_CURRENTMEDIATYPECHANGED, MF_SOURCE_READERF_ENDOFSTREAM,
-            MF_SOURCE_READERF_ERROR, MFCreateMediaType, MFCreateSourceReaderFromURL,
-            MFMediaType_Video, MFVideoFormat_RGB32,
+            MF_SOURCE_READERF_ERROR, MF_SOURCE_READERF_STREAMTICK, MFCreateMediaType,
+            MFCreateSourceReaderFromURL, MFMediaType_Video, MFVideoFormat_RGB32,
         },
         System::{Com::StructuredStorage::PROPVARIANT, Variant::VT_I8},
     },
@@ -89,10 +95,6 @@ impl VideoStream {
         }
     }
 
-    fn pack_frame(&self, bytes: &[u8]) -> Option<Vec<u8>> {
-        Self::pack_frame_with(self.format(), bytes)
-    }
-
     fn pack_frame_with(format: VideoFormat, bytes: &[u8]) -> Option<Vec<u8>> {
         let width = format.width as usize;
         let height = format.height as usize;
@@ -125,6 +127,7 @@ struct AudioStream {
     sample_rate: u32,
     channels: u16,
     clock_offset: f64,
+    queued_until: f64,
     eos: bool,
 }
 
@@ -136,6 +139,7 @@ impl AudioStream {
             sample_rate,
             channels,
             clock_offset: 0.,
+            queued_until: 0.,
             eos: false,
         }
     }
@@ -145,6 +149,9 @@ impl AudioStream {
         let channels = channels.max(1);
         let changed = self.sample_rate != sample_rate || self.channels != channels;
         if changed {
+            let pending_secs =
+                pcm_duration_seconds(self.pending.len(), self.sample_rate, self.channels);
+            self.queued_until = (self.queued_until - pending_secs).max(0.);
             self.sample_rate = sample_rate;
             self.channels = channels;
             self.pending.clear();
@@ -152,10 +159,30 @@ impl AudioStream {
         changed
     }
 
-    fn reset_for_seek(&mut self) {
+    fn reset_for_seek(&mut self, seconds: f64) {
         self.pending.clear();
         self.clock_offset = 0.;
+        self.queued_until = seconds.max(0.);
         self.eos = false;
+    }
+
+    fn append_sample(&mut self, time: f64, bytes: &[u8], max_time: f64) {
+        self.queued_until = append_aligned_pcm(
+            &mut self.pending,
+            self.queued_until,
+            time,
+            bytes,
+            self.sample_rate,
+            self.channels,
+            max_time,
+        );
+    }
+
+    fn bytes_per_second(&self) -> usize {
+        self.out
+            .as_ref()
+            .map(AudioOut::bytes_per_second)
+            .unwrap_or(self.sample_rate as usize * pcm_block_align(self.channels))
     }
 
     fn drained(&self) -> bool {
@@ -189,6 +216,7 @@ struct SampleData {
 enum SampleRead {
     Eos,
     Empty,
+    Gap,
     FormatChanged(Option<SampleData>),
     Data(SampleData),
 }
@@ -292,7 +320,7 @@ impl Opened {
         opened.configure()?;
         opened.duration = opened.read_duration().unwrap_or(0.);
         if opened.video.is_some() {
-            opened.pull_video_frame()?;
+            opened.present_due_video(0., 32)?;
         }
         if opened.video.is_none() && opened.audio.is_none() {
             return Err(PlaybackError::OpenFailed);
@@ -422,7 +450,7 @@ impl Opened {
         self.stop_audio();
         self.ended = false;
         if let Some(audio) = &mut self.audio {
-            audio.reset_for_seek();
+            audio.reset_for_seek(seconds);
         }
         if let Some(video) = &mut self.video {
             video.reset_for_seek(seconds);
@@ -444,12 +472,12 @@ impl Opened {
             if let Some(video) = &mut self.video {
                 video.first_frame = None;
             }
-            self.pull_video_frame()?;
-            let video = self.video.as_ref().expect("video stream");
-            *frame = video.first_frame.clone();
-            *frame_id = frame_id.saturating_add(1);
-            *width = video.width;
-            *height = video.height;
+            self.pull_due_video(seconds, 240, frame, frame_id, width, height)?;
+            if frame.is_none() {
+                let video = self.video.as_ref().expect("video stream");
+                *width = video.width;
+                *height = video.height;
+            }
         }
         Ok(())
     }
@@ -466,7 +494,7 @@ impl Opened {
             self.fill_audio()?;
         }
         if self.video.is_some() {
-            self.pull_due_video(position, frame, frame_id, width, height)?;
+            self.pull_due_video(position, 32, frame, frame_id, width, height)?;
         }
         let video_done = self.video.as_ref().is_none_or(|v| v.eos);
         let audio_done = self.audio.as_ref().is_none_or(AudioStream::drained);
@@ -521,50 +549,7 @@ impl Opened {
     }
 
     fn fill_audio(&mut self) -> Result<(), PlaybackError> {
-        let stream = mf::stream(MF_SOURCE_READER_FIRST_AUDIO_STREAM);
-        let mut format_changes = 0u32;
-        loop {
-            let Some(target_bytes) = self
-                .audio
-                .as_ref()
-                .and_then(|a| a.out.as_ref())
-                .map(|out| out.bytes_per_second() / 2)
-            else {
-                return Ok(());
-            };
-            let need_more = self
-                .audio
-                .as_ref()
-                .is_some_and(|a| !a.eos && a.pending.len() < target_bytes);
-            if !need_more {
-                break;
-            }
-            match self.read_sample(stream)? {
-                SampleRead::Eos => {
-                    if let Some(audio) = &mut self.audio {
-                        audio.eos = true;
-                    }
-                }
-                SampleRead::Empty => break,
-                SampleRead::FormatChanged(data) => {
-                    self.refresh_audio_format()?;
-                    if let Some(SampleData { bytes, .. }) = data
-                        && let Some(audio) = &mut self.audio
-                    {
-                        audio.pending.extend(bytes);
-                    }
-                    format_changes += 1;
-                    if format_changes >= 8 {
-                        break;
-                    }
-                }
-                SampleRead::Data(SampleData { bytes, .. }) => {
-                    if let Some(audio) = &mut self.audio {
-                        audio.pending.extend(bytes);
-                    }
-                }
-            }
-        }
+        self.enqueue_audio()?;
         if let Some(audio) = &mut self.audio
             && let Some(out) = &audio.out
         {
@@ -576,16 +561,78 @@ impl Opened {
         Ok(())
     }
 
+    fn enqueue_audio(&mut self) -> Result<(), PlaybackError> {
+        let stream = mf::stream(MF_SOURCE_READER_FIRST_AUDIO_STREAM);
+        let max_time = if self.duration > 0. {
+            self.duration
+        } else {
+            f64::MAX
+        };
+        let mut format_changes = 0u32;
+        for _ in 0..64 {
+            let Some(audio) = self.audio.as_ref() else {
+                return Ok(());
+            };
+            let target_bytes = audio.bytes_per_second() / 2;
+            if audio.eos || audio.pending.len() >= target_bytes {
+                break;
+            }
+            match self.read_sample(stream)? {
+                SampleRead::Eos => {
+                    if let Some(audio) = &mut self.audio {
+                        audio.eos = true;
+                    }
+                }
+                SampleRead::Empty => break,
+                SampleRead::Gap => {}
+                SampleRead::FormatChanged(data) => {
+                    self.refresh_audio_format()?;
+                    if let Some(SampleData { bytes, time }) = data
+                        && let Some(audio) = &mut self.audio
+                    {
+                        audio.append_sample(time, &bytes, max_time);
+                    }
+                    format_changes += 1;
+                    if format_changes >= 8 {
+                        break;
+                    }
+                }
+                SampleRead::Data(SampleData { bytes, time }) => {
+                    if let Some(audio) = &mut self.audio {
+                        audio.append_sample(time, &bytes, max_time);
+                    }
+                }
+            }
+        }
+        Ok(())
+    }
+
+    fn present_due_video(&mut self, position: f64, max_frames: u32) -> Result<(), PlaybackError> {
+        let mut frame = None;
+        let mut frame_id = 0;
+        let mut width = 0;
+        let mut height = 0;
+        self.pull_due_video(
+            position,
+            max_frames,
+            &mut frame,
+            &mut frame_id,
+            &mut width,
+            &mut height,
+        )
+    }
+
     fn pull_due_video(
         &mut self,
         position: f64,
+        max_frames: u32,
         frame: &mut Option<Arc<Vec<u8>>>,
         frame_id: &mut u64,
         width: &mut u32,
         height: &mut u32,
     ) -> Result<(), PlaybackError> {
         let mut latest: Option<(Vec<u8>, VideoFormat)> = None;
-        for _ in 0..32 {
+        for _ in 0..max_frames {
             self.ensure_pending_video()?;
             let Some(video) = &mut self.video else {
                 break;
@@ -614,51 +661,11 @@ impl Opened {
         Ok(())
     }
 
-    fn store_video_frame(&mut self, bytes: &[u8], time: f64) {
-        if let Some(video) = &mut self.video {
-            video.last_time = video.normalized_time(time);
-            video.started = true;
-            if let Some(pixels) = video.pack_frame(bytes) {
-                video.first_frame = Some(Arc::new(pixels));
-            }
-        }
-    }
-
     fn store_pending_video(&mut self, bytes: Vec<u8>, time: f64) {
         if let Some(video) = &mut self.video {
             let time = video.normalized_time(time);
             video.pending = Some(PendingVideo { bytes, time });
         }
-    }
-
-    fn pull_video_frame(&mut self) -> Result<(), PlaybackError> {
-        if let Some(video) = &mut self.video {
-            video.pending = None;
-        }
-        let stream = mf::stream(MF_SOURCE_READER_FIRST_VIDEO_STREAM);
-        for _ in 0..30 {
-            match self.read_sample(stream)? {
-                SampleRead::Eos => {
-                    if let Some(video) = &mut self.video {
-                        video.eos = true;
-                    }
-                    return Ok(());
-                }
-                SampleRead::Empty => continue,
-                SampleRead::FormatChanged(data) => {
-                    self.refresh_video_format()?;
-                    if let Some(SampleData { bytes, time }) = data {
-                        self.store_video_frame(&bytes, time);
-                        return Ok(());
-                    }
-                }
-                SampleRead::Data(SampleData { bytes, time }) => {
-                    self.store_video_frame(&bytes, time);
-                    return Ok(());
-                }
-            }
-        }
-        Ok(())
     }
 
     fn ensure_pending_video(&mut self) -> Result<(), PlaybackError> {
@@ -679,6 +686,7 @@ impl Opened {
                     break;
                 }
                 SampleRead::Empty => break,
+                SampleRead::Gap => {}
                 SampleRead::FormatChanged(data) => {
                     self.refresh_video_format()?;
                     if let Some(SampleData { bytes, time }) = data {
@@ -730,6 +738,9 @@ impl Opened {
         }
         if flags & MF_SOURCE_READERF_ENDOFSTREAM.0 as u32 != 0 {
             return Ok(SampleRead::Eos);
+        }
+        if flags & MF_SOURCE_READERF_STREAMTICK.0 as u32 != 0 {
+            return Ok(SampleRead::Gap);
         }
         Ok(SampleRead::Empty)
     }
@@ -817,5 +828,297 @@ mod tests {
         assert!(audio.update_format(48000, 2));
         assert_eq!(audio.sample_rate, 48000);
         assert_eq!(audio.channels, 2);
+    }
+
+    fn write_u16(buf: &mut Vec<u8>, value: u16) {
+        buf.extend(value.to_le_bytes());
+    }
+
+    fn write_u32(buf: &mut Vec<u8>, value: u32) {
+        buf.extend(value.to_le_bytes());
+    }
+
+    fn write_i32(buf: &mut Vec<u8>, value: i32) {
+        buf.extend(value.to_le_bytes());
+    }
+
+    fn begin_chunk(buf: &mut Vec<u8>, id: &[u8; 4]) -> usize {
+        buf.extend(id);
+        let pos = buf.len();
+        write_u32(buf, 0);
+        pos
+    }
+
+    fn end_chunk(buf: &mut Vec<u8>, size_pos: usize) {
+        let size = (buf.len() - size_pos - 4) as u32;
+        buf[size_pos..size_pos + 4].copy_from_slice(&size.to_le_bytes());
+        if buf.len() % 2 == 1 {
+            buf.push(0);
+        }
+    }
+
+    fn begin_list(buf: &mut Vec<u8>, kind: &[u8; 4]) -> usize {
+        buf.extend(b"LIST");
+        let pos = buf.len();
+        write_u32(buf, 0);
+        buf.extend(kind);
+        pos
+    }
+
+    struct TestAviSpec {
+        width: u32,
+        height: u32,
+        fps: u32,
+        frames: u32,
+        sample_rate: u32,
+        video_start: u32,
+        audio_start: u32,
+    }
+
+    impl TestAviSpec {
+        fn new(video_start: u32, audio_start: u32) -> Self {
+            Self {
+                width: 160,
+                height: 120,
+                fps: 10,
+                frames: 20,
+                sample_rate: 22_050,
+                video_start,
+                audio_start,
+            }
+        }
+
+        fn frame_bytes(&self) -> u32 {
+            self.width * self.height * 3
+        }
+
+        fn samples_per_frame(&self) -> u32 {
+            self.sample_rate / self.fps
+        }
+
+        fn audio_chunk_bytes(&self) -> u32 {
+            self.samples_per_frame() * 2
+        }
+    }
+
+    fn write_avih(buf: &mut Vec<u8>, spec: &TestAviSpec) {
+        let avih = begin_chunk(buf, b"avih");
+        write_u32(buf, 1_000_000 / spec.fps);
+        write_u32(buf, spec.frame_bytes() * spec.fps + spec.sample_rate * 2);
+        write_u32(buf, 0);
+        write_u32(buf, 0x10);
+        write_u32(buf, spec.frames);
+        write_u32(buf, 0);
+        write_u32(buf, 2);
+        write_u32(buf, spec.frame_bytes());
+        write_u32(buf, spec.width);
+        write_u32(buf, spec.height);
+        write_u32(buf, 0);
+        write_u32(buf, 0);
+        write_u32(buf, 0);
+        write_u32(buf, 0);
+        end_chunk(buf, avih);
+    }
+
+    fn write_video_strl(buf: &mut Vec<u8>, spec: &TestAviSpec) {
+        let vstrl = begin_list(buf, b"strl");
+        let vstrh = begin_chunk(buf, b"strh");
+        buf.extend(b"vids");
+        buf.extend(b"DIB ");
+        write_u32(buf, 0);
+        write_u16(buf, 0);
+        write_u16(buf, 0);
+        write_u32(buf, 0);
+        write_u32(buf, 1);
+        write_u32(buf, spec.fps);
+        write_u32(buf, spec.video_start);
+        write_u32(buf, spec.frames);
+        write_u32(buf, spec.frame_bytes());
+        write_i32(buf, -1);
+        write_u32(buf, 0);
+        write_u16(buf, 0);
+        write_u16(buf, 0);
+        write_u16(buf, spec.width as u16);
+        write_u16(buf, spec.height as u16);
+        end_chunk(buf, vstrh);
+        let vstrf = begin_chunk(buf, b"strf");
+        write_u32(buf, 40);
+        write_i32(buf, spec.width as i32);
+        write_i32(buf, spec.height as i32);
+        write_u16(buf, 1);
+        write_u16(buf, 24);
+        write_u32(buf, 0);
+        write_u32(buf, spec.frame_bytes());
+        write_i32(buf, 0);
+        write_i32(buf, 0);
+        write_u32(buf, 0);
+        write_u32(buf, 0);
+        end_chunk(buf, vstrf);
+        end_chunk(buf, vstrl);
+    }
+
+    fn write_audio_strl(buf: &mut Vec<u8>, spec: &TestAviSpec) {
+        let astrl = begin_list(buf, b"strl");
+        let astrh = begin_chunk(buf, b"strh");
+        buf.extend(b"auds");
+        write_u32(buf, 0);
+        write_u32(buf, 0);
+        write_u16(buf, 0);
+        write_u16(buf, 0);
+        write_u32(buf, 0);
+        write_u32(buf, 1);
+        write_u32(buf, spec.sample_rate);
+        write_u32(buf, spec.audio_start);
+        write_u32(buf, spec.frames * spec.samples_per_frame());
+        write_u32(buf, spec.audio_chunk_bytes());
+        write_i32(buf, -1);
+        write_u32(buf, 2);
+        write_u16(buf, 0);
+        write_u16(buf, 0);
+        write_u16(buf, 0);
+        write_u16(buf, 0);
+        end_chunk(buf, astrh);
+        let astrf = begin_chunk(buf, b"strf");
+        write_u16(buf, 1);
+        write_u16(buf, 1);
+        write_u32(buf, spec.sample_rate);
+        write_u32(buf, spec.sample_rate * 2);
+        write_u16(buf, 2);
+        write_u16(buf, 16);
+        end_chunk(buf, astrf);
+        end_chunk(buf, astrl);
+    }
+
+    fn write_movi(buf: &mut Vec<u8>, spec: &TestAviSpec) -> Vec<([u8; 4], u32, u32, u32)> {
+        let movi = begin_list(buf, b"movi");
+        let movi_data_start = buf.len() - 4;
+        let mut index = Vec::new();
+        for i in 0..spec.frames {
+            let offset = (buf.len() - movi_data_start) as u32;
+            buf.extend(b"00db");
+            write_u32(buf, spec.frame_bytes());
+            let pixel = if i % spec.fps == 0 {
+                [255, 255, 255]
+            } else {
+                [32, 32, 32]
+            };
+            for _ in 0..(spec.width * spec.height) {
+                buf.extend(pixel);
+            }
+            index.push((*b"00db", 0x10u32, offset, spec.frame_bytes()));
+
+            let offset = (buf.len() - movi_data_start) as u32;
+            buf.extend(b"01wb");
+            write_u32(buf, spec.audio_chunk_bytes());
+            let t0 = i * spec.samples_per_frame();
+            for s in 0..spec.samples_per_frame() {
+                let sec = (t0 + s) as f64 / f64::from(spec.sample_rate);
+                let sample = if sec % 1.0 < 0.08 {
+                    ((sec * 880. * std::f64::consts::TAU).sin() * 12_000.) as i16
+                } else {
+                    0
+                };
+                buf.extend(sample.to_le_bytes());
+            }
+            index.push((*b"01wb", 0, offset, spec.audio_chunk_bytes()));
+        }
+        end_chunk(buf, movi);
+        index
+    }
+
+    fn test_avi(video_start: u32, audio_start: u32) -> Vec<u8> {
+        let spec = TestAviSpec::new(video_start, audio_start);
+        let mut buf = Vec::new();
+        buf.extend(b"RIFF");
+        let riff_size = buf.len();
+        write_u32(&mut buf, 0);
+        buf.extend(b"AVI ");
+        let hdrl = begin_list(&mut buf, b"hdrl");
+        write_avih(&mut buf, &spec);
+        write_video_strl(&mut buf, &spec);
+        write_audio_strl(&mut buf, &spec);
+        end_chunk(&mut buf, hdrl);
+        let index = write_movi(&mut buf, &spec);
+        let idx = begin_chunk(&mut buf, b"idx1");
+        for (id, flags, offset, size) in index {
+            buf.extend(id);
+            write_u32(&mut buf, flags);
+            write_u32(&mut buf, offset);
+            write_u32(&mut buf, size);
+        }
+        end_chunk(&mut buf, idx);
+        let riff_len = (buf.len() - 8) as u32;
+        buf[riff_size..riff_size + 4].copy_from_slice(&riff_len.to_le_bytes());
+        buf
+    }
+
+    fn write_temp_avi(name: &str, bytes: &[u8]) -> std::path::PathBuf {
+        let dir = std::env::temp_dir().join(format!("favum-avsync-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let path = dir.join(name);
+        std::fs::write(&path, bytes).unwrap();
+        path
+    }
+
+    fn pending_bytes(opened: &Opened) -> Vec<u8> {
+        opened
+            .audio
+            .as_ref()
+            .map(|audio| audio.pending.iter().copied().collect())
+            .unwrap_or_default()
+    }
+
+    fn leading_silence_seconds(bytes: &[u8], sample_rate: u32, channels: u16) -> f64 {
+        let align = pcm_block_align(channels);
+        let silent = bytes
+            .chunks_exact(align)
+            .take_while(|frame| frame.iter().all(|byte| *byte == 0))
+            .count();
+        pcm_duration_seconds(silent * align, sample_rate, channels)
+    }
+
+    #[test]
+    fn delayed_starts_keep_audio_and_video_within_one_frame() {
+        let _engine = crate::playback::engine::Engine::start();
+        let frame = 1. / 10.;
+
+        let aligned = write_temp_avi("aligned.avi", &test_avi(0, 0));
+        let mut opened = Opened::open(&aligned).expect("aligned avi");
+        assert!(opened.video_info().2.is_some());
+        opened.fill_audio().unwrap();
+        let audio = opened.audio.as_ref().expect("aligned audio");
+        let pending = pending_bytes(&opened);
+        assert!(!pending.is_empty());
+        assert!(
+            leading_silence_seconds(&pending, audio.sample_rate, audio.channels) < frame,
+            "aligned file should not invent a long silent lead-in"
+        );
+
+        let audio_delay = write_temp_avi("audio-delay.avi", &test_avi(0, 11_025));
+        let mut opened = Opened::open(&audio_delay).expect("audio delay avi");
+        assert!(opened.video_info().2.is_some());
+        opened.fill_audio().unwrap();
+        let audio = opened.audio.as_ref().expect("delayed audio");
+        let pending = pending_bytes(&opened);
+        let silence = leading_silence_seconds(&pending, audio.sample_rate, audio.channels);
+        assert!(
+            (silence - 0.5).abs() <= frame,
+            "audio delay silence {silence} should match 0.5s start"
+        );
+
+        let video_delay = write_temp_avi("video-delay.avi", &test_avi(5, 0));
+        let mut opened = Opened::open(&video_delay).expect("video delay avi");
+        assert!(opened.video_info().2.is_none());
+        opened.present_due_video(0.5, 32).unwrap();
+        assert!(opened.video_info().2.is_some());
+        opened.fill_audio().unwrap();
+        let audio = opened.audio.as_ref().expect("video delay audio");
+        let pending = pending_bytes(&opened);
+        assert!(
+            leading_silence_seconds(&pending, audio.sample_rate, audio.channels) < frame,
+            "video delay should keep audio at the start"
+        );
+
+        let _ = std::fs::remove_dir_all(aligned.parent().unwrap());
     }
 }
