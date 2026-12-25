@@ -21,6 +21,8 @@ pub(super) struct Tabs {
     tabs: Vec<TabState>,
     active: usize,
     mru: Vec<usize>,
+    /// Display index of the most recently inserted background tab in the current consecutive streak.
+    last_opened: Option<usize>,
     queue: VecDeque<PendingOpen>,
     sequence: OpenId,
 }
@@ -54,6 +56,14 @@ impl Tabs {
         &self.mru
     }
 
+    pub(super) fn last_opened(&self) -> Option<usize> {
+        self.last_opened
+    }
+
+    pub(super) fn reset_last_opened(&mut self) {
+        self.last_opened = None;
+    }
+
     pub(super) fn iter_background(&self) -> impl Iterator<Item = &TabState> {
         self.tabs.iter()
     }
@@ -66,10 +76,12 @@ impl Tabs {
         self.tabs = tabs;
         self.active = active;
         self.mru.clear();
+        self.last_opened = None;
     }
 
     pub(super) fn clear_mru(&mut self) {
         self.mru.clear();
+        self.last_opened = None;
     }
 
     /// Moves the tab at display position `from` to `to`, updating `active` and `mru`.
@@ -77,6 +89,7 @@ impl Tabs {
         if from == to || from >= self.count() || to >= self.count() {
             return false;
         }
+        self.last_opened = None;
         for i in &mut self.mru {
             if *i == from {
                 *i = to;
@@ -108,6 +121,7 @@ impl Tabs {
         let prev = self.active;
         self.mru.retain(|&i| i != prev && i != index);
         self.mru.push(prev);
+        self.last_opened = None;
         Some(self.tabs.remove(index - usize::from(index > self.active)))
     }
 
@@ -134,26 +148,37 @@ impl Tabs {
             if index < self.active {
                 self.active -= 1;
             }
+            self.last_opened = match self.last_opened {
+                Some(pos) if index < pos => Some(pos - 1),
+                Some(pos) if index == pos => None,
+                other => other,
+            };
             Closed::Background
         } else if self.tabs.is_empty() {
+            self.last_opened = None;
             Closed::LastOne
         } else {
+            self.last_opened = None;
             let next_active = self.mru.pop().filter(|&i| i < self.tabs.len());
             self.active = next_active.unwrap_or_else(|| if index > 0 { index - 1 } else { 0 });
             Closed::SwitchTo(Box::new(self.tabs.remove(self.active)))
         }
     }
 
-    /// Inserts `tab` immediately to the right of the active tab.
+    /// Inserts `tab` immediately to the right of the last consecutively opened background tab,
+    /// or to the right of the active tab if none is recorded.
     /// Returns the display index of the inserted tab.
     pub(super) fn insert_beside(&mut self, tab: TabState) -> usize {
-        let index = self.active + 1;
+        let index = self
+            .last_opened
+            .map_or(self.active + 1, |pos| (pos + 1).min(self.count()));
         for i in &mut self.mru {
             if *i >= index {
                 *i += 1;
             }
         }
-        self.tabs.insert(self.active, tab);
+        self.tabs.insert(index - 1, tab);
+        self.last_opened = Some(index);
         index
     }
 
@@ -162,6 +187,7 @@ impl Tabs {
     pub(super) fn insert_at_end(&mut self, tab: TabState) -> usize {
         let index = self.count();
         self.tabs.push(tab);
+        self.last_opened = None;
         index
     }
 
@@ -222,6 +248,7 @@ mod tests {
             tabs,
             active,
             mru: mru.to_vec(),
+            last_opened: None,
             queue: VecDeque::new(),
             sequence: OpenId::default(),
         }
@@ -419,8 +446,52 @@ mod tests {
         let idx = t.insert_beside(tab("x"));
         assert_eq!(idx, 1);
         assert_eq!(t.active(), 0);
+        assert_eq!(t.last_opened(), Some(1));
         assert_eq!(bg_names(&t), vec!["*", "x", "b", "c"]);
         assert_eq!(t.mru, vec![3, 2]);
+    }
+
+    #[test]
+    fn consecutive_insert_beside_appends_after_last_opened() {
+        let mut t = tabs_with(&["a", "b", "c"], 0, &[2, 1]);
+        assert_eq!(t.insert_beside(tab("x")), 1);
+        assert_eq!(t.insert_beside(tab("y")), 2);
+        assert_eq!(t.insert_beside(tab("z")), 3);
+        assert_eq!(bg_names(&t), vec!["*", "x", "y", "z", "b", "c"]);
+        assert_eq!(t.last_opened(), Some(3));
+        assert_eq!(t.mru, vec![5, 4]);
+
+        // Closing a tab before last_opened shifts last_opened left.
+        assert!(matches!(t.close(1), Closed::Background));
+        assert_eq!(t.last_opened(), Some(2));
+        assert_eq!(t.insert_beside(tab("w")), 3);
+        assert_eq!(bg_names(&t), vec!["*", "y", "z", "w", "b", "c"]);
+
+        // Closing the last_opened tab resets the streak.
+        assert!(matches!(t.close(3), Closed::Background));
+        assert_eq!(t.last_opened(), None);
+        assert_eq!(t.insert_beside(tab("p")), 1);
+        assert_eq!(bg_names(&t), vec!["*", "p", "y", "z", "b", "c"]);
+    }
+
+    #[test]
+    fn streak_resets_on_select_reorder_close_active_and_insert_at_end() {
+        let mut t = tabs_with(&["a", "b", "c"], 0, &[]);
+        assert_eq!(t.insert_beside(tab("x")), 1);
+        assert_eq!(t.last_opened(), Some(1));
+        assert!(t.reorder(1, 3));
+        assert_eq!(t.last_opened(), None);
+
+        assert_eq!(t.insert_beside(tab("y")), 1);
+        assert_eq!(t.last_opened(), Some(1));
+        assert_eq!(t.insert_at_end(tab("end")), 5);
+        assert_eq!(t.last_opened(), None);
+
+        assert_eq!(t.insert_beside(tab("z")), 1);
+        assert_eq!(t.last_opened(), Some(1));
+        let next = t.take_for_select(2).unwrap();
+        t.put_back(next, 2);
+        assert_eq!(t.last_opened(), None);
     }
 
     #[test]

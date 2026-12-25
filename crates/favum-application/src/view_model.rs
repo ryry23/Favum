@@ -61,6 +61,10 @@ impl<'a> ViewModel<'a> {
         self.service.tab_pending(index)
     }
 
+    pub fn last_opened_tab(&self) -> Option<usize> {
+        self.service.last_opened_tab()
+    }
+
     pub fn folder(&self) -> Option<&'a PathBuf> {
         self.service.folder()
     }

@@ -70,12 +70,15 @@ pub(crate) fn added_tab_index(
     before_active: usize,
     after_count: usize,
     after_active: usize,
+    last_opened: Option<usize>,
 ) -> Option<usize> {
     if after_count <= before_count {
         return None;
     }
     if after_active != before_active {
         Some(after_active)
+    } else if let Some(index) = last_opened {
+        Some(index)
     } else if before_count == 0 {
         Some(0)
     } else {
@@ -209,9 +212,10 @@ mod tests {
             Some(start),
             start + Duration::from_millis(600)
         ));
-        assert_eq!(added_tab_index(1, 0, 2, 1), Some(1));
-        assert_eq!(added_tab_index(2, 0, 3, 0), Some(1));
-        assert_eq!(added_tab_index(2, 1, 2, 1), None);
+        assert_eq!(added_tab_index(1, 0, 2, 1, None), Some(1));
+        assert_eq!(added_tab_index(2, 0, 3, 0, None), Some(1));
+        assert_eq!(added_tab_index(2, 0, 3, 0, Some(2)), Some(2));
+        assert_eq!(added_tab_index(2, 1, 2, 1, None), None);
         assert_eq!(highlight_after_move(1, 1, 3), 3);
         assert_eq!(highlight_after_move(2, 0, 3), 1);
         assert_eq!(highlight_after_close(2, 1), Some(1));

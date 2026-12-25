@@ -15,19 +15,19 @@ fn preview_tracks_only_latest_hover_and_uses_background_root() {
     assert_eq!(s.update_tab_preview(Some(0), 256), None);
     s.execute(BackgroundItem(0));
     s.execute(BackgroundItem(1));
-    assert_eq!(s.tab_kind(1), TabKind::Image);
-    assert_eq!(s.tab_label(1), "1.png");
+    assert_eq!(s.tab_kind(2), TabKind::Image);
+    assert_eq!(s.tab_label(2), "1.png");
     s.execute(OpenRoot("elsewhere".into()));
     s.poll();
-    let a = s.update_tab_preview(Some(1), 256).unwrap();
-    assert_eq!(s.update_tab_preview(Some(1), 256), Some(a));
+    let a = s.update_tab_preview(Some(2), 256).unwrap();
+    assert_eq!(s.update_tab_preview(Some(2), 256), Some(a));
     assert_eq!(io.borrow().previews.len(), 1);
     assert_eq!(
         io.borrow().previews[0].as_ref().unwrap().target.root,
         PathBuf::from("r")
     );
     assert_ne!(s.root(), Some(&PathBuf::from("r")));
-    let b = s.update_tab_preview(Some(2), 1024).unwrap();
+    let b = s.update_tab_preview(Some(1), 1024).unwrap();
     assert_eq!(io.borrow().previews[1].as_ref().unwrap().edge, 512);
     let result = |id, byte| BackgroundEvent::TabPreview {
         id: crate::ids::PreviewId::new(id),
@@ -108,13 +108,13 @@ fn background_tabs_and_empty_sidebar() {
     assert_eq!(s.tab_count(), 3);
     assert_eq!(s.active_index(), 0);
     assert!(!s.state().viewing);
-    s.execute(SelectTab(2));
+    s.execute(SelectTab(1));
     assert_eq!(s.state().selected, Some(2));
     s.execute(Next);
-    s.execute(SelectTab(1));
+    s.execute(SelectTab(2));
     assert_eq!(s.folder().cloned(), Some("r/sub".into()));
     s.execute(CloseTab(0));
-    s.execute(CloseTab(0));
+    s.execute(CloseTab(1));
     assert_eq!(s.state().selected, Some(3));
     assert!(!s.can_navigate(Step::Back));
     s.execute(Navigate(Step::Back));
@@ -168,7 +168,7 @@ fn middle_click_tabs_switch_left_and_keep_order() {
     for index in [3, 0, 2, 1, 3, 2, 0, 1] {
         s.execute(SelectTab(index));
         assert_eq!(s.active_index(), index);
-        for (i, name) in ["r", "r/b", "r/a", "r"].iter().enumerate() {
+        for (i, name) in ["r", "r/a", "r/b", "r"].iter().enumerate() {
             assert_eq!(s.tab_folder(i), Some(&PathBuf::from(name)));
         }
         assert_eq!(s.tab_progress(3), Some((3, 4)));
@@ -188,7 +188,7 @@ fn reorder_preserves_active_tab_and_history() {
     s.poll();
     s.execute(OpenItem(1));
     let generation = s.generation();
-    let mut order = ["r", "r/c", "r/b", "r/a"].to_vec();
+    let mut order = ["r", "r/a", "r/b", "r/c"].to_vec();
     for from in 0..4 {
         for to in 0..4 {
             s.execute(MoveTab(from, to));
