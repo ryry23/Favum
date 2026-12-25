@@ -97,7 +97,7 @@ impl Viewer {
 
 impl Viewer {
     fn handle_tab_hover(&mut self, index: usize, over: bool, cx: &mut Context<Self>) {
-        if over
+        let changed = if over
             && self.title_bar.read(cx).drag.is_none()
             && self.menu.is_none()
             && !self.service.view_model().is_picking()
@@ -116,10 +116,13 @@ impl Viewer {
                 })
                 .detach();
             }
+            started
         } else {
-            self.title_bar.update(cx, |t, _| t.end_tab_hover(index));
+            self.title_bar.update(cx, |t, _| t.end_tab_hover(index))
+        };
+        if changed {
+            cx.notify();
         }
-        cx.notify();
     }
 
     fn tab_select_area(

@@ -79,8 +79,11 @@ pub(crate) struct HomeState {
 }
 
 impl HomeState {
-    pub fn scroll(&mut self, delta: f32) {
-        self.offset = (self.offset - delta).clamp(0., self.max_scroll.max(0.));
+    pub fn scroll(&mut self, delta: f32) -> bool {
+        let next = (self.offset - delta).clamp(0., self.max_scroll.max(0.));
+        let changed = (next - self.offset).abs() > f32::EPSILON;
+        self.offset = next;
+        changed
     }
 
     pub fn clamp(&mut self) {

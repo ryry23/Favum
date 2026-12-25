@@ -214,8 +214,12 @@ impl Browser {
     pub(crate) fn set_reveal_tree(&mut self, reveal: bool) {
         self.reveal_tree = reveal;
     }
-    pub(crate) fn scroll_tree(&mut self, delta: f32) {
+    pub(crate) fn scroll_tree(&mut self, delta: f32) -> bool {
+        if delta.abs() <= f32::EPSILON {
+            return false;
+        }
         self.tree_offset -= delta;
+        true
     }
     pub(crate) fn anchor_offset(&mut self, old_pitch: f32, new_pitch: f32) {
         self.offset = layout::anchored_offset(

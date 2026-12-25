@@ -95,7 +95,7 @@
 - [x] **B-9 [中] `image_pane/media.rs` & `lib.rs` の動画再生中クローン・空キャッシュ `prepare`・フレーム複製**
   - 対象: `crates/favum-presentation/src/image_pane/media.rs:20-27`, `lib.rs:316-320`
   - 実施: `ImageCache::is_empty()` で空キャッシュ時の `present`/`prepare` をスキップし、`media_error_overlay` 分離で clippy `too_many_lines`（既存）を解消。`MediaSnapshot` 借用化・`frame.as_ref().clone()` は `Arc<Vec<u8>>` / `RenderImage` API 制約のため維持（必要なら別設計）。
-- [ ] **B-10 [中] 状態未変化時の不要な `cx.notify()` 削減**
+- [x] **B-10 [中] 状態未変化時の不要な `cx.notify()` 削減**
   - 対象: `crates/favum-presentation/src/tab_strip/mod.rs:102-125`, `title_bar.rs:272-281, 423-429`, `home/mod.rs:344-350`, `nav_tree/mod.rs:283-290`
   - 案: 各更新メソッドから `changed: bool` を返し、`true` のときだけ `cx.notify()`。
 

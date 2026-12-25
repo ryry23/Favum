@@ -288,8 +288,9 @@ impl Viewer {
                     return;
                 }
                 let delta = f32::from(e.delta.pixel_delta(px(28.)).y);
-                v.browser.update(cx, |b, _| b.scroll_tree(delta));
-                cx.notify();
+                if v.browser.update(cx, |b, _| b.scroll_tree(delta)) {
+                    cx.notify();
+                }
             }))
             .children(drawn);
         if !sticky_elements.is_empty() {

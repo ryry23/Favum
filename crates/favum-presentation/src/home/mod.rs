@@ -348,8 +348,9 @@ impl Viewer {
                     return;
                 }
                 let delta = f32::from(e.delta.pixel_delta(px(44.)).y);
-                v.home.update(cx, |h, _| h.scroll(delta));
-                cx.notify();
+                if v.home.update(cx, |h, _| h.scroll(delta)) {
+                    cx.notify();
+                }
             }))
             .child(
                 div()
