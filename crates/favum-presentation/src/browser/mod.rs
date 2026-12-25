@@ -123,6 +123,7 @@ impl Viewer {
         let (restore_offset, restore_reveal) = self.service.view_model().restore_position();
         self.browser.update(cx, |b, _| {
             if b.generation != Some(generation) {
+                b.suppress_second_click = b.generation.is_some();
                 b.generation = Some(generation);
                 (b.offset, b.reveal) = (restore_offset, restore_reveal);
                 b.reveal_tree = true;
@@ -162,9 +163,15 @@ impl Viewer {
         (title_bar::HEIGHT + breadcrumb::HEIGHT, Some(bar))
     }
 
-    fn browser_grid_frame(&self, split: f32, top: f32, cx: &mut Context<Self>) -> Stateful<Div> {
+    fn browser_grid_frame(
+        &self,
+        split: f32,
+        top: f32,
+        generation: u64,
+        cx: &mut Context<Self>,
+    ) -> Stateful<Div> {
         div()
-            .id("browser-grid")
+            .id(("browser-grid", generation))
             .absolute()
             .left(px(split))
             .top(px(top))
@@ -289,7 +296,8 @@ impl Viewer {
             inset: favum_application::settings::THUMBNAIL_GAP as f32 / 2.,
             offset: self.browser.read(cx).offset,
         };
-        let mut grid = self.browser_grid_frame(split, top, cx);
+        let generation = self.browser.read(cx).generation.unwrap_or(0);
+        let mut grid = self.browser_grid_frame(split, top, generation, cx);
         let scrolling = self.browser.read(cx).scroll_active;
         let mut image_wanted = Vec::new();
         let mut overscan = Vec::new();
@@ -370,8 +378,10 @@ impl Viewer {
             )
             .on_click(cx.listener(move |v, e: &ClickEvent, _, cx| {
                 cx.stop_propagation();
-                // A second click can land on a new tile after a folder change.
-                if e.click_count() == 1 {
+                // Suppress the second click of a folder double-click without locking out later clicks.
+                if v.browser
+                    .update(cx, |b, _| b.should_open_tile_click(e.click_count()))
+                {
                     v.command(ViewerCommand::OpenItem(i), cx);
                 }
             }))

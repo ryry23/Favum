@@ -11,6 +11,7 @@ pub(crate) struct Browser {
     pub(super) generation: Option<u64>,
     pub(super) scroll_active: bool,
     pub(super) scroll_token: u64,
+    pub(super) suppress_second_click: bool,
 }
 impl Browser {
     pub(crate) fn columns(&self) -> usize {
@@ -49,6 +50,17 @@ impl Browser {
     pub(crate) fn thumbnail_wheel_steps(&mut self, y: f32, precise: bool) -> i32 {
         layout::thumbnail_scroll_steps(&mut self.thumbnail_wheel, y, precise)
     }
+    pub(crate) fn should_open_tile_click(&mut self, click_count: usize) -> bool {
+        if click_count <= 1 {
+            self.suppress_second_click = false;
+            return true;
+        }
+        if self.suppress_second_click {
+            self.suppress_second_click = false;
+            return false;
+        }
+        true
+    }
 }
 impl Default for Browser {
     fn default() -> Self {
@@ -63,6 +75,7 @@ impl Default for Browser {
             generation: None,
             scroll_active: false,
             scroll_token: 0,
+            suppress_second_click: false,
         }
     }
 }
@@ -116,7 +129,7 @@ pub(super) fn empty_list_message(error: Option<String>) -> Div {
 
 #[cfg(test)]
 mod tests {
-    use super::visible;
+    use super::{Browser, visible};
     #[test]
     fn visible_rows_include_partial_edges_and_clamp_after_resize() {
         let mut y = 170.;
@@ -127,5 +140,16 @@ mod tests {
         assert_eq!(y, 0.);
         y = 332.;
         assert_eq!(visible(10, 2, 332., 332., &mut y), 2..4);
+    }
+    #[test]
+    fn suppresses_only_one_rapid_click_after_folder_change() {
+        let mut b = Browser::default();
+        assert!(b.should_open_tile_click(1));
+        b.suppress_second_click = true;
+        assert!(!b.should_open_tile_click(2));
+        assert!(b.should_open_tile_click(3));
+        b.suppress_second_click = true;
+        assert!(b.should_open_tile_click(1));
+        assert!(b.should_open_tile_click(2));
     }
 }
