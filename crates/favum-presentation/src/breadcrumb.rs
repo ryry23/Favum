@@ -1,4 +1,4 @@
-use crate::{Viewer, icons, theme, ui};
+use crate::{Viewer, icons, text, theme, ui};
 use favum_application::viewing::{ViewerCommand, ViewerService};
 use gpui::{
     App, Context, Div, InteractiveElement, MouseButton, ParentElement, StatefulInteractiveElement,
@@ -160,9 +160,9 @@ fn bookmark_toggle(
             .tooltip(move |_, cx| {
                 ui::tip_view(
                     if bookmarked {
-                        "ブックマークから外す (Ctrl+D)"
+                        text::BOOKMARK_REMOVE_SHORTCUT
                     } else {
-                        "ブックマークに追加 (Ctrl+D)"
+                        text::BOOKMARK_ADD_SHORTCUT
                     },
                     cx,
                 )

@@ -249,7 +249,7 @@ impl Viewer {
                         .absolute()
                         .left(px(rect[0] + left))
                         .top(px(rect[1] + top))
-                        .child("画像を読み込めません"),
+                        .child(text::IMAGE_LOAD_FAILED),
                 );
             }
         }
@@ -320,7 +320,7 @@ impl Viewer {
                                     .text_sm()
                                     .font_weight(FontWeight::SEMIBOLD)
                                     .text_color(rgb(theme::text_primary()))
-                                    .child("メディアを再生できません"),
+                                    .child(text::MEDIA_PLAY_FAILED),
                             )
                             .child(
                                 div()

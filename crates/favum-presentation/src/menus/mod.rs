@@ -160,15 +160,15 @@ fn tab_menu(
 ) -> Div {
     menu = menu.child(cmd_item(
         "tab-close-menu",
-        "閉じる",
+        text::CLOSE,
         move || ViewerCommand::CloseTab(index),
         cx,
     ));
     if let Some(path) = path {
         let label = if file {
-            "エクスプローラで表示"
+            text::REVEAL_IN_EXPLORER
         } else {
-            "エクスプローラで開く"
+            text::OPEN_IN_EXPLORER
         };
         menu = menu.child(explorer_item("tab-explorer", label, path, cx));
     }
@@ -187,20 +187,20 @@ fn library_menu(
     if is_open {
         menu = menu.child(cmd_item(
             "collapse",
-            "折りたたむ",
+            text::COLLAPSE,
             || ViewerCommand::CollapseTree,
             cx,
         ));
     }
     menu.child(cmd_item(
         "library-new-tab",
-        "新しいタブで開く",
+        text::OPEN_IN_NEW_TAB,
         move || ViewerCommand::BackgroundLibrary(open_bg.clone()),
         cx,
     ))
     .child(explorer_item(
         "library-explorer",
-        "エクスプローラで開く",
+        text::OPEN_IN_EXPLORER,
         reveal,
         cx,
     ))
@@ -213,7 +213,7 @@ fn library_menu(
     .child(separator())
     .child(cmd_item(
         "unlist",
-        "一覧から外す",
+        text::REMOVE_FROM_LIBRARY,
         move || ViewerCommand::RemoveLibrary(remove.clone()),
         cx,
     ))
@@ -223,19 +223,19 @@ fn bookmark_menu(menu: Div, folder: PathBuf, cx: &mut Context<Viewer>) -> Div {
     let (open_bg, reveal, remove) = (folder.clone(), folder.clone(), folder);
     menu.child(cmd_item(
         "bookmark-new-tab",
-        "新しいタブで開く",
+        text::OPEN_IN_NEW_TAB,
         move || ViewerCommand::BackgroundBookmark(open_bg.clone()),
         cx,
     ))
     .child(explorer_item(
         "bookmark-explorer",
-        "エクスプローラで開く",
+        text::OPEN_IN_EXPLORER,
         reveal,
         cx,
     ))
     .child(cmd_item(
         "unbookmark",
-        "ブックマークから外す",
+        text::BOOKMARK_REMOVE,
         move || ViewerCommand::RemoveBookmark(remove.clone()),
         cx,
     ))
@@ -245,7 +245,7 @@ fn tree_folder_menu(menu: Div, folder: PathBuf, bookmarked: bool, cx: &mut Conte
     let (open_bg, path) = (folder.clone(), folder.clone());
     menu.child(cmd_item(
         "tree-new-tab",
-        "新しいタブで開く",
+        text::OPEN_IN_NEW_TAB,
         move || ViewerCommand::BackgroundFolder(open_bg.clone()),
         cx,
     ))
@@ -257,7 +257,7 @@ fn tree_folder_menu(menu: Div, folder: PathBuf, bookmarked: bool, cx: &mut Conte
     ))
     .child(explorer_item(
         "explorer",
-        "エクスプローラで開く",
+        text::OPEN_IN_EXPLORER,
         folder,
         cx,
     ))
@@ -273,19 +273,19 @@ fn list_folder_menu(
     let (reveal, bookmark) = (path.clone(), path);
     menu.child(cmd_item(
         "list-open",
-        "開く",
+        text::OPEN,
         move || ViewerCommand::OpenItem(index),
         cx,
     ))
     .child(cmd_item(
         "list-new-tab",
-        "新しいタブで開く",
+        text::OPEN_IN_NEW_TAB,
         move || ViewerCommand::BackgroundItem(index),
         cx,
     ))
     .child(explorer_item(
         "list-explorer",
-        "エクスプローラで開く",
+        text::OPEN_IN_EXPLORER,
         reveal,
         cx,
     ))
@@ -301,13 +301,13 @@ fn list_executable_menu(menu: Div, path: PathBuf, cx: &mut Context<Viewer>) -> D
     let launch = path.clone();
     menu.child(cmd_item(
         "list-launch",
-        "起動",
+        text::LAUNCH,
         move || ViewerCommand::LaunchExecutable(launch.clone()),
         cx,
     ))
     .child(explorer_item(
         "list-explorer",
-        "エクスプローラで表示",
+        text::REVEAL_IN_EXPLORER,
         path,
         cx,
     ))
@@ -316,19 +316,19 @@ fn list_executable_menu(menu: Div, path: PathBuf, cx: &mut Context<Viewer>) -> D
 fn list_file_menu(menu: Div, index: usize, path: PathBuf, cx: &mut Context<Viewer>) -> Div {
     menu.child(cmd_item(
         "list-open",
-        "開く",
+        text::OPEN,
         move || ViewerCommand::OpenItem(index),
         cx,
     ))
     .child(cmd_item(
         "list-new-tab",
-        "新しいタブで開く",
+        text::OPEN_IN_NEW_TAB,
         move || ViewerCommand::BackgroundItem(index),
         cx,
     ))
     .child(explorer_item(
         "list-explorer",
-        "エクスプローラで表示",
+        text::REVEAL_IN_EXPLORER,
         path,
         cx,
     ))
@@ -336,9 +336,9 @@ fn list_file_menu(menu: Div, index: usize, path: PathBuf, cx: &mut Context<Viewe
 
 fn bookmark_toggle_label(bookmarked: bool) -> &'static str {
     if bookmarked {
-        "ブックマークから外す"
+        text::BOOKMARK_REMOVE
     } else {
-        "ブックマークに追加"
+        text::BOOKMARK_ADD
     }
 }
 
@@ -370,18 +370,18 @@ fn main_menu(
     let mut menu = panel(x, y);
     if viewing {
         if service.view_model().media_path().is_none() {
-            menu = menu.child(submenu("表示モード", cx));
+            menu = menu.child(submenu(text::DISPLAY_MODE, cx));
         }
         if let Some(path) = service.view_model().viewing_path().cloned() {
-            menu = menu.child(sibling_item("reveal", "エクスプローラで表示", cx).on_click(
-                cx.listener(move |v, _, _, cx| {
-                    v.command(ViewerCommand::OpenInExplorer(path.clone()), cx)
-                }),
-            ));
+            menu = menu.child(
+                sibling_item("reveal", text::REVEAL_IN_EXPLORER, cx).on_click(cx.listener(
+                    move |v, _, _, cx| v.command(ViewerCommand::OpenInExplorer(path.clone()), cx),
+                )),
+            );
         }
         if !fullscreen {
             menu = menu.child(
-                sibling_item("fullscreen", "全画面", cx)
+                sibling_item("fullscreen", text::FULLSCREEN, cx)
                     .child(shortcut_hint("F"))
                     .on_click(cx.listener(|v, _, window, cx| {
                         v.menu = None;
@@ -392,9 +392,9 @@ fn main_menu(
         }
         if fullscreen || service.view_model().can_navigate(Step::Back) {
             let label = if fullscreen {
-                "全画面を解除"
+                text::EXIT_FULLSCREEN
             } else {
-                "一覧に戻る"
+                text::BACK_TO_LIST
             };
             menu = menu.child(separator()).child(
                 sibling_item("close", label, cx)
@@ -412,18 +412,18 @@ fn main_menu(
             menu = panel_width(x, y, RECENT_MENU);
         }
         menu = menu.child(
-            sibling_item("open", "フォルダを開く…", cx)
+            sibling_item("open", text::OPEN_FOLDER, cx)
                 .child(shortcut_hint("Ctrl+O"))
                 .on_click(cx.listener(|v, _, _, cx| v.command(ViewerCommand::PickFolder, cx))),
         );
         if has_recent {
-            menu = menu.child(submenu("最近のフォルダ", cx));
+            menu = menu.child(submenu(text::RECENT_FOLDERS, cx));
         }
     }
     let mut menu = menu.child(separator());
     if show_licenses_item(is_main) {
         menu = menu.child(
-            sibling_item("licenses", "ライセンス", cx).on_click(cx.listener(|v, _, _, cx| {
+            sibling_item("licenses", text::LICENSES, cx).on_click(cx.listener(|v, _, _, cx| {
                 v.menu = None;
                 v.submenu_open = false;
                 v.licenses_open = true;
@@ -431,10 +431,9 @@ fn main_menu(
             })),
         );
     }
-    overlay =
-        overlay.child(menu.child(
-            sibling_item("quit", "終了", cx).on_click(|_, window, _| window.remove_window()),
-        ));
+    overlay = overlay.child(menu.child(
+        sibling_item("quit", text::QUIT, cx).on_click(|_, window, _| window.remove_window()),
+    ));
     if is_main && submenu_open {
         let recent: Vec<_> = service.view_model().recent().cloned().collect();
         if let Some(sub) = recent_submenu(recent, x, y, w, cx) {
@@ -539,9 +538,9 @@ fn display_mode_submenu(props: DisplayModeMenuProps, cx: &mut Context<Viewer>) -
     };
     let mut sub = panel_width(left, y, sub_w);
     for (id, label, mode) in [
-        ("single", "1枚表示", DisplayMode::Single),
-        ("to-left", "見開き（右開き）", DisplayMode::ToLeft),
-        ("to-right", "見開き（左開き）", DisplayMode::ToRight),
+        ("single", text::DISPLAY_SINGLE, DisplayMode::Single),
+        ("to-left", text::DISPLAY_TO_LEFT, DisplayMode::ToLeft),
+        ("to-right", text::DISPLAY_TO_RIGHT, DisplayMode::ToRight),
     ] {
         let mark = if current == mode { "●" } else { "○" };
         sub = sub.child(check_row(id, mark, label).on_click(
@@ -549,12 +548,10 @@ fn display_mode_submenu(props: DisplayModeMenuProps, cx: &mut Context<Viewer>) -
         ));
     }
     let check = if spread_cover { "✓" } else { "" };
-    sub =
-        sub.child(separator())
-            .child(
-                check_row("spread-cover", check, "表紙を単独表示").on_click(cx.listener(
-                    move |v, _, _, cx| v.command(ViewerCommand::SetSpreadCover(!spread_cover), cx),
-                )),
-            );
+    sub = sub.child(separator()).child(
+        check_row("spread-cover", check, text::SPREAD_COVER).on_click(cx.listener(
+            move |v, _, _, cx| v.command(ViewerCommand::SetSpreadCover(!spread_cover), cx),
+        )),
+    );
     sub
 }

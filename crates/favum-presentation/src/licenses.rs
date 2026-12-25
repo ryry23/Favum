@@ -53,7 +53,7 @@ pub(super) fn modal(width: f32, height: f32, cx: &mut Context<Viewer>) -> Statef
                                 .text_sm()
                                 .font_weight(FontWeight::SEMIBOLD)
                                 .text_color(rgb(theme::text_white()))
-                                .child("ライセンス"),
+                                .child(text::LICENSES),
                         )
                         .child(
                             div()
@@ -72,7 +72,7 @@ pub(super) fn modal(width: f32, height: f32, cx: &mut Context<Viewer>) -> Statef
                                     v.licenses_open = false;
                                     cx.notify();
                                 }))
-                                .child("閉じる"),
+                                .child(text::CLOSE),
                         ),
                 )
                 .child(

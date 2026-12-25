@@ -176,7 +176,7 @@ pub(super) fn empty_list_message(error: Option<String>) -> Div {
         div()
             .text_sm()
             .text_color(rgb(theme::text_muted()))
-            .child("空のフォルダ")
+            .child(super::super::text::EMPTY_FOLDER)
     };
     div()
         .size_full()
