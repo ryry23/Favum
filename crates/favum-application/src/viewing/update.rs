@@ -191,8 +191,12 @@ impl ViewerService {
         current: &[ImageRequest],
         missing: Vec<ImageRequest>,
     ) {
-        let (display, prefetch): (Vec<_>, Vec<_>) =
-            missing.into_iter().partition(|r| current.contains(r));
+        let (display, prefetch): (Vec<_>, Vec<_>) = if missing.is_empty() {
+            (Vec::new(), Vec::new())
+        } else {
+            let current_set: std::collections::HashSet<&ImageRequest> = current.iter().collect();
+            missing.into_iter().partition(|r| current_set.contains(r))
+        };
         self.model.loading.replace(wanted);
         if !self.model.loading.record_posted(&display, &prefetch) {
             return;

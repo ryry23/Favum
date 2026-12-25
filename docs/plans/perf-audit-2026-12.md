@@ -103,7 +103,7 @@
 
 ## バッチ C: Application / Domain 塵積一掃（優先度: 高〜塵積）
 
-- [ ] **C-1 [高] `request_images()` / `LoadingCoordinator::replace()` の毎度 `HashSet` 再構築・全件クローン・O(M×C)**
+- [x] **C-1 [高] `request_images()` / `LoadingCoordinator::replace()` の毎度 `HashSet` 再構築・全件クローン・O(M×C)**
   - 対象: `crates/favum-application/src/viewing/update.rs:195-210`, `loading/mod.rs:34-42, 126-140`
   - 案: `ImageRequest` のパス `Arc<Path>` 化、`wanted` 再利用、変化判定先行、`to_vec()` 二重保持解消。
 - [ ] **C-2 [高] `settle()` の毎 `poll()` `folder` / `media_path` 無条件クローン解消**

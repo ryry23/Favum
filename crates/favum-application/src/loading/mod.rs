@@ -125,7 +125,12 @@ impl LoadingCoordinator {
         }
     }
     pub fn replace(&mut self, wanted: &[ImageRequest]) {
-        self.wanted = wanted.iter().cloned().collect();
+        if self.wanted.len() == wanted.len() && wanted.iter().all(|r| self.wanted.contains(r)) {
+            return;
+        }
+        self.wanted.clear();
+        self.wanted.reserve(wanted.len());
+        self.wanted.extend(wanted.iter().cloned());
     }
     pub fn record_posted(&mut self, display: &[ImageRequest], prefetch: &[ImageRequest]) -> bool {
         if self
