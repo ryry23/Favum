@@ -77,7 +77,7 @@
 - [x] **B-3 [高] `ImageCache::prepare_view` / `prepare` の毎フレーム最大 5 `HashSet` 構築と線形探索**
   - 対象: `crates/favum-presentation/src/image_cache/mod.rs:32-49, 167-279`
   - 案: 入力不変時の早期スキップ、`HashSet` 再利用、`current.contains` の置換、`CachedAnimation` の `total_frame_bytes` 事前計算。
-- [ ] **B-4 [高] アニメーション画像の CPU/GPU 二重保持とフルフレーム clone**
+- [x] **B-4 [高] アニメーション画像の CPU/GPU 二重保持とフルフレーム clone**
   - 対象: `crates/favum-presentation/src/image_cache/mod.rs:16-19, 77-84`, `image_pane/state.rs:11, 130-137`
   - 案: `RenderImage` 化後の生バイト列保持方針を見直し、`frame.rgba.clone()` と 2 倍保持を解消。
 - [x] **B-5 [高] `ImageCache::resolve` のミス時 `PathBuf` クローン解消**

@@ -1,10 +1,8 @@
-use favum_application::loading::{
-    AnimationFrame, ImageRequest, ImageResult, frame_long_side, max_rgba_bytes,
-};
+use favum_application::loading::{ImageRequest, ImageResult, frame_long_side, max_rgba_bytes};
 use gpui::RenderImage;
 use std::{
     collections::{HashMap, HashSet},
-    sync::Arc,
+    sync::{Arc, Mutex},
 };
 
 const CACHE_BYTES: u64 = 1024 * 1024 * 1024;
@@ -13,10 +11,38 @@ type ResolveKey = (
     std::path::PathBuf,
     Option<u32>,
 );
+enum CachedFrame {
+    Raw { size: [usize; 2], rgba: Vec<u8> },
+    Ready(Arc<RenderImage>),
+    Empty,
+}
 pub(super) struct CachedAnimation {
     pub(super) first_delay_ms: u32,
     pub(super) total_frame_bytes: u64,
-    pub(super) frames: Vec<AnimationFrame>,
+    pub(super) delays: Vec<u32>,
+    frames: Mutex<Vec<CachedFrame>>,
+}
+impl CachedAnimation {
+    pub(super) fn take_frame_image(&self, extra_index: usize) -> Option<Arc<RenderImage>> {
+        let mut frames = self.frames.lock().unwrap();
+        let slot = frames.get_mut(extra_index)?;
+        match std::mem::replace(slot, CachedFrame::Empty) {
+            CachedFrame::Ready(image) => {
+                *slot = CachedFrame::Ready(Arc::clone(&image));
+                Some(image)
+            }
+            CachedFrame::Raw { size, rgba } => {
+                drop(frames);
+                let image = super::ui::render_image(size[0], size[1], rgba)?;
+                let mut frames = self.frames.lock().unwrap();
+                if let Some(slot) = frames.get_mut(extra_index) {
+                    *slot = CachedFrame::Ready(Arc::clone(&image));
+                }
+                Some(image)
+            }
+            CachedFrame::Empty => None,
+        }
+    }
 }
 #[derive(Default)]
 pub(super) struct ImageCache {
@@ -88,12 +114,22 @@ impl ImageCache {
                         if !image.frames.is_empty() {
                             let total_frame_bytes =
                                 image.frames.iter().map(|f| f.rgba.len() as u64).sum();
+                            let delays = image.frames.iter().map(|f| f.delay_ms).collect();
+                            let frames = image
+                                .frames
+                                .into_iter()
+                                .map(|f| CachedFrame::Raw {
+                                    size: f.size,
+                                    rgba: f.rgba,
+                                })
+                                .collect();
                             self.animations.insert(
                                 req.clone(),
                                 Arc::new(CachedAnimation {
                                     first_delay_ms: image.first_frame_delay_ms,
                                     total_frame_bytes,
-                                    frames: image.frames,
+                                    delays,
+                                    frames: Mutex::new(frames),
                                 }),
                             );
                         } else {
@@ -305,13 +341,13 @@ impl ImageCache {
 }
 
 fn shrink_map<K: Eq + std::hash::Hash, V>(map: &mut HashMap<K, V>) {
-    if map.capacity() > 64 && map.len().saturating_mul(4) < map.capacity() {
+    if map.capacity() > 256 && map.len().saturating_mul(4) < map.capacity() {
         map.shrink_to_fit();
     }
 }
 
 fn shrink_set<K: Eq + std::hash::Hash>(set: &mut HashSet<K>) {
-    if set.capacity() > 64 && set.len().saturating_mul(4) < set.capacity() {
+    if set.capacity() > 256 && set.len().saturating_mul(4) < set.capacity() {
         set.shrink_to_fit();
     }
 }
