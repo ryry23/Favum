@@ -149,7 +149,7 @@
   - 対象: `crates/favum-application/src/viewing/tabs/mod.rs:150-175, 202-207`
 - [ ] **C-17 [低] 存在確認・長さ取得だけの `Arc<FolderContents>` clone 解消**
   - 対象: `crates/favum-application/src/viewing/queries.rs:47-49, 106-112`, `update.rs:151-158`
-- [ ] **C-18 [低] `recompute_units()` の背面タブ遅延再計算**
+- [x] **C-18 [低] `recompute_units()` の背面タブ遅延再計算**
   - 対象: `crates/favum-application/src/viewing/update.rs:230-237`
 - [ ] **C-19 [低] `execute_shelf_or_tab_command` を所有値で受け取り `PathBuf` move**
   - 対象: `crates/favum-application/src/viewing/update.rs:365-395`
