@@ -255,7 +255,7 @@
   - 対象: `crates/favum-presentation/src/browser/mod.rs:22-48`, `breadcrumb.rs:41-66, 112-123`
 - [ ] **D-35 [低] `file_name_parts` / `full_path`（遅延化） / `display_name` / `media_time_label` の毎フレーム文字列確保削減**
   - 対象: `crates/favum-presentation/src/ui.rs:15-24`, `sidebar/mod.rs:69`, `nav_tree/mod.rs:88-91`, `volume.rs:300`
-- [ ] **D-36 [塵積] 距離閾値判定の不要な `.sqrt()` 除去**
+- [x] **D-36 [塵積] 距離閾値判定の不要な `.sqrt()` 除去**
   - 対象: `crates/favum-presentation/src/home/state.rs:38`, `window.rs:28`
 - [ ] **D-37 [塵積] `image_pane/mod.rs` の `groups.insert(0, ...)` と空アニメ分岐、`sticky_nav_items` の一時 `Vec` 削減**
   - 対象: `crates/favum-presentation/src/image_pane/mod.rs:116, 201`, `state.rs:124`, `nav_tree/model.rs:26-38, 89-145`

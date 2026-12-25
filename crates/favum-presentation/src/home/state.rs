@@ -37,7 +37,7 @@ impl BookmarkDrag {
     pub(super) fn update(&mut self, x: f32, y: f32) -> bool {
         let dx = x - self.start_x;
         let dy = y - self.start_y;
-        if !self.moving && (dx * dx + dy * dy).sqrt() >= DRAG_THRESHOLD {
+        if !self.moving && dx * dx + dy * dy >= DRAG_THRESHOLD * DRAG_THRESHOLD {
             self.moving = true;
         }
         if self.moving {

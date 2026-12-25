@@ -26,7 +26,7 @@ pub(super) fn in_window_move_area(x: f32, y: f32, left: f32, top: f32, bottom: f
 }
 
 pub(super) fn moved_enough_for_window_move(dx: f32, dy: f32) -> bool {
-    (dx * dx + dy * dy).sqrt() >= MOVE_THRESHOLD
+    dx * dx + dy * dy >= MOVE_THRESHOLD * MOVE_THRESHOLD
 }
 
 pub(super) fn window_move_enabled(
