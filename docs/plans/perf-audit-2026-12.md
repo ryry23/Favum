@@ -197,7 +197,7 @@
   - 対象: `crates/favum-infrastructure/src/background/mod.rs:198-206, 315-372`
 - [x] **D-7 [中] `ImagePool::replace` の `HashSet::with_capacity` と空キュー `notify_all()` 回避**
   - 対象: `crates/favum-infrastructure/src/background/image_pool.rs:16-39`
-- [ ] **D-8 [中] `document` 拡張子・`is_image_name` の `to_ascii_lowercase()` 排除と ZIP `Vec::with_capacity`**
+- [x] **D-8 [中] `document` 拡張子・`is_image_name` の `to_ascii_lowercase()` 排除と ZIP `Vec::with_capacity`**
   - 対象: `crates/favum-infrastructure/src/document/mod.rs:64-112`, `archive.rs:63-100`, `epub.rs:202-209`
 - [ ] **D-9 [中] `document::cache::insert_cached_index` の 64 件超過時全 `clear()` を改善**
   - 対象: `crates/favum-infrastructure/src/document/cache.rs:107-112`
@@ -209,7 +209,7 @@
   - 対象: `crates/favum-infrastructure/src/imaging/row_binner.rs:9-10, 18-21, 30-53, 176`
 - [ ] **D-13 [塵積] `exif_thumb` の `BufReader` 化とゼロ初期化回避**
   - 対象: `crates/favum-infrastructure/src/imaging/exif_thumb.rs:55-96`
-- [ ] **D-14 [塵積] `gif::decode_gif_animated` の `MAX_ALLOC` 超過前 `shrink` 回避**
+- [x] **D-14 [塵積] `gif::decode_gif_animated` の `MAX_ALLOC` 超過前 `shrink` 回避**
   - 対象: `crates/favum-infrastructure/src/imaging/gif.rs:42-52`
 - [x] **D-15 [塵積] `raw_preview::parse_ifd` の小 `Vec` スタック化**
   - 対象: `crates/favum-infrastructure/src/imaging/raw_preview.rs:52-53, 87-109, 148`

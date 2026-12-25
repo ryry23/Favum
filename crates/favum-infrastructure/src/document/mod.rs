@@ -67,11 +67,11 @@ pub(super) fn outline(
     if cancelled() {
         return Err(DocumentError::Cancelled);
     }
-    match extension(path).as_deref() {
-        Some("epub") => epub::outline(path, cancelled),
-        Some("pdf") => pdf::outline(path, cancelled),
-        Some("zip" | "cbz") => archive::outline(path, cancelled),
-        _ => Err(DocumentError::OpenFailed),
+    match extension_kind(path) {
+        Some(DocKind::Epub) => epub::outline(path, cancelled),
+        Some(DocKind::Pdf) => pdf::outline(path, cancelled),
+        Some(DocKind::Archive) => archive::outline(path, cancelled),
+        None => Err(DocumentError::OpenFailed),
     }
 }
 
@@ -81,18 +81,31 @@ pub(super) fn decode_frame(
     frame_w: u32,
     frame_h: u32,
 ) -> Result<DecodedImage, DocumentError> {
-    match extension(path).as_deref() {
-        Some("epub") => epub::decode_frame(path, frame, frame_w, frame_h),
-        Some("pdf") => pdf::decode_frame(path, frame, frame_w, frame_h),
-        Some("zip" | "cbz") => archive::decode_frame(path, frame, frame_w, frame_h),
-        _ => Err(DocumentError::OpenFailed),
+    match extension_kind(path) {
+        Some(DocKind::Epub) => epub::decode_frame(path, frame, frame_w, frame_h),
+        Some(DocKind::Pdf) => pdf::decode_frame(path, frame, frame_w, frame_h),
+        Some(DocKind::Archive) => archive::decode_frame(path, frame, frame_w, frame_h),
+        None => Err(DocumentError::OpenFailed),
     }
 }
 
-fn extension(path: &Path) -> Option<String> {
-    path.extension()
-        .and_then(|s| s.to_str())
-        .map(|s| s.to_ascii_lowercase())
+enum DocKind {
+    Epub,
+    Pdf,
+    Archive,
+}
+
+fn extension_kind(path: &Path) -> Option<DocKind> {
+    let ext = path.extension()?.to_str()?;
+    if ext.eq_ignore_ascii_case("epub") {
+        Some(DocKind::Epub)
+    } else if ext.eq_ignore_ascii_case("pdf") {
+        Some(DocKind::Pdf)
+    } else if ext.eq_ignore_ascii_case("zip") || ext.eq_ignore_ascii_case("cbz") {
+        Some(DocKind::Archive)
+    } else {
+        None
+    }
 }
 
 pub(super) fn stamp(path: &Path) -> Result<(SystemTime, u64), DocumentError> {
@@ -108,10 +121,12 @@ pub(super) fn is_image_name(path: &str) -> bool {
         .extension()
         .and_then(|s| s.to_str())
         .is_some_and(|s| {
-            matches!(
-                s.to_ascii_lowercase().as_str(),
-                "jpg" | "jpeg" | "png" | "webp" | "bmp" | "gif"
-            )
+            s.eq_ignore_ascii_case("jpg")
+                || s.eq_ignore_ascii_case("jpeg")
+                || s.eq_ignore_ascii_case("png")
+                || s.eq_ignore_ascii_case("webp")
+                || s.eq_ignore_ascii_case("bmp")
+                || s.eq_ignore_ascii_case("gif")
         })
 }
 

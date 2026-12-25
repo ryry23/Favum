@@ -38,7 +38,19 @@ pub(super) fn decode_gif_animated(
         };
         let (numer, denom) = frame.delay().numer_denom_ms();
         let delay_ms = normalize_gif_delay_ms(numer, denom);
-        let scaled = raster::shrink(frame.into_buffer(), edge);
+        let raw = frame.into_buffer();
+        if first_static.is_some() {
+            let (dst_w, dst_h) =
+                raster::fitted_size(raw.width(), raw.height(), edge).unwrap_or(raw.dimensions());
+            let est_bytes = u64::from(dst_w)
+                .saturating_mul(u64::from(dst_h))
+                .saturating_mul(4);
+            if total_bytes.saturating_add(est_bytes) > MAX_ALLOC {
+                exceeded = true;
+                break;
+            }
+        }
+        let scaled = raster::shrink(raw, edge);
         let frame_bytes = scaled.rgba.len() as u64;
         total_bytes = total_bytes.saturating_add(frame_bytes);
         if first_static.is_none() {
