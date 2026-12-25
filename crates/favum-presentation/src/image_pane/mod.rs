@@ -250,7 +250,7 @@ impl Viewer {
                         .absolute()
                         .left(px(rect[0] + left))
                         .top(px(rect[1] + top))
-                        .child("画像を読み込めません"),
+                        .child(text::IMAGE_LOAD_FAILED),
                 );
             }
         }

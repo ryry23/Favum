@@ -30,7 +30,7 @@ pub(super) fn render_nav_action_bar(
     if can_reveal {
         reveal_btn = reveal_btn
             .cursor_pointer()
-            .tooltip(|_, cx| ui::tip_view("現在のフォルダへ移動", cx))
+            .tooltip(|_, cx| ui::tip_view(text::NAV_REVEAL_CURRENT, cx))
             .hover(|s| {
                 s.bg(rgb(theme::bg_icon_hover()))
                     .text_color(rgb(theme::text_primary()))
@@ -53,7 +53,7 @@ pub(super) fn render_nav_action_bar(
     if !disabled {
         collapse_btn = collapse_btn
             .cursor_pointer()
-            .tooltip(|_, cx| ui::tip_view("すべて閉じる", cx))
+            .tooltip(|_, cx| ui::tip_view(text::NAV_COLLAPSE_ALL, cx))
             .hover(|s| {
                 s.bg(rgb(theme::bg_icon_hover()))
                     .text_color(rgb(theme::text_primary()))

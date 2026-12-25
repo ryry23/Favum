@@ -203,9 +203,9 @@ impl Viewer {
         cx: &mut Context<Self>,
     ) -> (Div, usize, usize) {
         let title = if is_bookmark {
-            "ブックマーク"
+            text::SECTION_BOOKMARKS
         } else {
-            "ライブラリ"
+            text::SECTION_LIBRARY
         };
         let count = paths.len();
         let cols = (((content_w + CARD_GAP) / (size.edge + CARD_GAP)).floor() as usize).max(1);
@@ -245,7 +245,7 @@ impl Viewer {
             .justify_center()
             .text_sm()
             .text_color(rgb(theme::text_muted()))
-            .child("「フォルダを開く…」または Ctrl+O でライブラリを追加")
+            .child(text::HOME_EMPTY_HINT)
             .into_any_element()
     }
 

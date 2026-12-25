@@ -152,10 +152,10 @@ impl EventEmitter<ViewerCommand> for TitleBar {}
 
 pub(super) const HEIGHT: f32 = 36.;
 const BUTTONS: [(&str, &str, Option<Step>); 4] = [
-    ("\u{e700}", "メニュー", None),
-    ("\u{e72b}", "戻る（Alt + ←）", Some(Step::Back)),
-    ("\u{e72a}", "進む（Alt + →）", Some(Step::Forward)),
-    ("\u{e74a}", "親フォルダへ（Backspace）", Some(Step::Up)),
+    ("\u{e700}", text::NAV_MENU, None),
+    ("\u{e72b}", text::NAV_BACK, Some(Step::Back)),
+    ("\u{e72a}", text::NAV_FORWARD, Some(Step::Forward)),
+    ("\u{e74a}", text::NAV_UP, Some(Step::Up)),
 ];
 pub(super) const CONTROLS: f32 = 3. * 46.;
 pub(super) const DRAG: f32 = 28.;
@@ -417,7 +417,7 @@ fn new_home_tab_button(disabled: bool, pressed: bool, cx: &mut Context<Viewer>) 
                 }))
                 .text_color(rgb(theme::text_primary()))
             })
-            .tooltip(|_, cx| ui::tip_view("新しいタブ", cx))
+            .tooltip(|_, cx| ui::tip_view(text::NEW_TAB, cx))
             .on_mouse_down(
                 MouseButton::Left,
                 cx.listener(|v, _, _, cx| {

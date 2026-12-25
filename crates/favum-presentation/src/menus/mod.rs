@@ -114,18 +114,18 @@ fn main_menu(
     let mut menu = panel(x, y);
     if viewing {
         if service.view_model().media_path().is_none() {
-            menu = menu.child(submenu("表示モード", cx));
+            menu = menu.child(submenu(text::DISPLAY_MODE, cx));
         }
         if let Some(path) = service.view_model().viewing_path().cloned() {
-            menu = menu.child(sibling_item("reveal", "エクスプローラで表示", cx).on_click(
-                cx.listener(move |v, _, _, cx| {
-                    v.command(ViewerCommand::OpenInExplorer(path.clone()), cx)
-                }),
-            ));
+            menu = menu.child(
+                sibling_item("reveal", text::REVEAL_IN_EXPLORER, cx).on_click(cx.listener(
+                    move |v, _, _, cx| v.command(ViewerCommand::OpenInExplorer(path.clone()), cx),
+                )),
+            );
         }
         if !fullscreen {
             menu = menu.child(
-                sibling_item("fullscreen", "全画面", cx)
+                sibling_item("fullscreen", text::FULLSCREEN, cx)
                     .child(shortcut_hint("F"))
                     .on_click(cx.listener(|v, _, window, cx| {
                         v.menu = None;
@@ -136,9 +136,9 @@ fn main_menu(
         }
         if fullscreen || service.view_model().can_navigate(Step::Back) {
             let label = if fullscreen {
-                "全画面を解除"
+                text::EXIT_FULLSCREEN
             } else {
-                "一覧に戻る"
+                text::BACK_TO_LIST
             };
             menu = menu.child(separator()).child(
                 sibling_item("close", label, cx)
@@ -156,18 +156,18 @@ fn main_menu(
             menu = panel_width(x, y, RECENT_MENU);
         }
         menu = menu.child(
-            sibling_item("open", "フォルダを開く…", cx)
+            sibling_item("open", text::OPEN_FOLDER, cx)
                 .child(shortcut_hint("Ctrl+O"))
                 .on_click(cx.listener(|v, _, _, cx| v.command(ViewerCommand::PickFolder, cx))),
         );
         if has_recent {
-            menu = menu.child(submenu("最近のフォルダ", cx));
+            menu = menu.child(submenu(text::RECENT_FOLDERS, cx));
         }
     }
     let mut menu = menu.child(separator());
     if show_licenses_item(is_main) {
         menu = menu.child(
-            sibling_item("licenses", "ライセンス", cx).on_click(cx.listener(|v, _, _, cx| {
+            sibling_item("licenses", text::LICENSES, cx).on_click(cx.listener(|v, _, _, cx| {
                 v.menu = None;
                 v.submenu_open = false;
                 v.licenses_open = true;
@@ -175,10 +175,9 @@ fn main_menu(
             })),
         );
     }
-    overlay =
-        overlay.child(menu.child(
-            sibling_item("quit", "終了", cx).on_click(|_, window, _| window.remove_window()),
-        ));
+    overlay = overlay.child(menu.child(
+        sibling_item("quit", text::QUIT, cx).on_click(|_, window, _| window.remove_window()),
+    ));
     if is_main && submenu_open {
         let recent: Vec<_> = service.view_model().recent().cloned().collect();
         if let Some(sub) = recent_submenu(recent, x, y, w, cx) {

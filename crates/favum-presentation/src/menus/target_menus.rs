@@ -79,15 +79,15 @@ fn tab_menu(
 ) -> Div {
     menu = menu.child(cmd_item(
         "tab-close-menu",
-        "閉じる",
+        text::CLOSE,
         move || ViewerCommand::CloseTab(index),
         cx,
     ));
     if let Some(path) = path {
         let label = if file {
-            "エクスプローラで表示"
+            text::REVEAL_IN_EXPLORER
         } else {
-            "エクスプローラで開く"
+            text::OPEN_IN_EXPLORER
         };
         menu = menu.child(explorer_item("tab-explorer", label, path, cx));
     }
@@ -106,20 +106,20 @@ fn library_menu(
     if is_open {
         menu = menu.child(cmd_item(
             "collapse",
-            "折りたたむ",
+            text::COLLAPSE,
             || ViewerCommand::CollapseTree,
             cx,
         ));
     }
     menu.child(cmd_item(
         "library-new-tab",
-        "新しいタブで開く",
+        text::OPEN_IN_NEW_TAB,
         move || ViewerCommand::BackgroundLibrary(open_bg.clone()),
         cx,
     ))
     .child(explorer_item(
         "library-explorer",
-        "エクスプローラで開く",
+        text::OPEN_IN_EXPLORER,
         reveal,
         cx,
     ))
@@ -132,7 +132,7 @@ fn library_menu(
     .child(separator())
     .child(cmd_item(
         "unlist",
-        "一覧から外す",
+        text::REMOVE_FROM_LIBRARY,
         move || ViewerCommand::RemoveLibrary(remove.clone()),
         cx,
     ))
@@ -142,19 +142,19 @@ fn bookmark_menu(menu: Div, folder: PathBuf, cx: &mut Context<Viewer>) -> Div {
     let (open_bg, reveal, remove) = (folder.clone(), folder.clone(), folder);
     menu.child(cmd_item(
         "bookmark-new-tab",
-        "新しいタブで開く",
+        text::OPEN_IN_NEW_TAB,
         move || ViewerCommand::BackgroundBookmark(open_bg.clone()),
         cx,
     ))
     .child(explorer_item(
         "bookmark-explorer",
-        "エクスプローラで開く",
+        text::OPEN_IN_EXPLORER,
         reveal,
         cx,
     ))
     .child(cmd_item(
         "unbookmark",
-        "ブックマークから外す",
+        text::BOOKMARK_REMOVE,
         move || ViewerCommand::RemoveBookmark(remove.clone()),
         cx,
     ))
@@ -164,7 +164,7 @@ fn tree_folder_menu(menu: Div, folder: PathBuf, bookmarked: bool, cx: &mut Conte
     let (open_bg, path) = (folder.clone(), folder.clone());
     menu.child(cmd_item(
         "tree-new-tab",
-        "新しいタブで開く",
+        text::OPEN_IN_NEW_TAB,
         move || ViewerCommand::BackgroundFolder(open_bg.clone()),
         cx,
     ))
@@ -176,7 +176,7 @@ fn tree_folder_menu(menu: Div, folder: PathBuf, bookmarked: bool, cx: &mut Conte
     ))
     .child(explorer_item(
         "explorer",
-        "エクスプローラで開く",
+        text::OPEN_IN_EXPLORER,
         folder,
         cx,
     ))
@@ -192,19 +192,19 @@ fn list_folder_menu(
     let (reveal, bookmark) = (path.clone(), path);
     menu.child(cmd_item(
         "list-open",
-        "開く",
+        text::OPEN,
         move || ViewerCommand::OpenItem(index),
         cx,
     ))
     .child(cmd_item(
         "list-new-tab",
-        "新しいタブで開く",
+        text::OPEN_IN_NEW_TAB,
         move || ViewerCommand::BackgroundItem(index),
         cx,
     ))
     .child(explorer_item(
         "list-explorer",
-        "エクスプローラで開く",
+        text::OPEN_IN_EXPLORER,
         reveal,
         cx,
     ))
@@ -220,13 +220,13 @@ fn list_executable_menu(menu: Div, path: PathBuf, cx: &mut Context<Viewer>) -> D
     let launch = path.clone();
     menu.child(cmd_item(
         "list-launch",
-        "起動",
+        text::LAUNCH,
         move || ViewerCommand::LaunchExecutable(launch.clone()),
         cx,
     ))
     .child(explorer_item(
         "list-explorer",
-        "エクスプローラで表示",
+        text::REVEAL_IN_EXPLORER,
         path,
         cx,
     ))
@@ -235,19 +235,19 @@ fn list_executable_menu(menu: Div, path: PathBuf, cx: &mut Context<Viewer>) -> D
 fn list_file_menu(menu: Div, index: usize, path: PathBuf, cx: &mut Context<Viewer>) -> Div {
     menu.child(cmd_item(
         "list-open",
-        "開く",
+        text::OPEN,
         move || ViewerCommand::OpenItem(index),
         cx,
     ))
     .child(cmd_item(
         "list-new-tab",
-        "新しいタブで開く",
+        text::OPEN_IN_NEW_TAB,
         move || ViewerCommand::BackgroundItem(index),
         cx,
     ))
     .child(explorer_item(
         "list-explorer",
-        "エクスプローラで表示",
+        text::REVEAL_IN_EXPLORER,
         path,
         cx,
     ))
@@ -255,8 +255,8 @@ fn list_file_menu(menu: Div, index: usize, path: PathBuf, cx: &mut Context<Viewe
 
 fn bookmark_toggle_label(bookmarked: bool) -> &'static str {
     if bookmarked {
-        "ブックマークから外す"
+        text::BOOKMARK_REMOVE
     } else {
-        "ブックマークに追加"
+        text::BOOKMARK_ADD
     }
 }

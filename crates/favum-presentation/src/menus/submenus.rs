@@ -89,9 +89,9 @@ pub(super) fn display_mode_submenu(props: DisplayModeMenuProps, cx: &mut Context
     };
     let mut sub = panel_width(left, y, sub_w);
     for (id, label, mode) in [
-        ("single", "1枚表示", DisplayMode::Single),
-        ("to-left", "見開き（右開き）", DisplayMode::ToLeft),
-        ("to-right", "見開き（左開き）", DisplayMode::ToRight),
+        ("single", text::DISPLAY_SINGLE, DisplayMode::Single),
+        ("to-left", text::DISPLAY_TO_LEFT, DisplayMode::ToLeft),
+        ("to-right", text::DISPLAY_TO_RIGHT, DisplayMode::ToRight),
     ] {
         let mark = if current == mode { "●" } else { "○" };
         sub = sub.child(check_row(id, mark, label).on_click(
@@ -99,12 +99,10 @@ pub(super) fn display_mode_submenu(props: DisplayModeMenuProps, cx: &mut Context
         ));
     }
     let check = if spread_cover { "✓" } else { "" };
-    sub =
-        sub.child(separator())
-            .child(
-                check_row("spread-cover", check, "表紙を単独表示").on_click(cx.listener(
-                    move |v, _, _, cx| v.command(ViewerCommand::SetSpreadCover(!spread_cover), cx),
-                )),
-            );
+    sub = sub.child(separator()).child(
+        check_row("spread-cover", check, text::SPREAD_COVER).on_click(cx.listener(
+            move |v, _, _, cx| v.command(ViewerCommand::SetSpreadCover(!spread_cover), cx),
+        )),
+    );
     sub
 }

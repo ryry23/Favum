@@ -385,11 +385,11 @@ fn attach_volume_popup_slider(
 
 fn control_meta(control: Control, playing: bool, volume: f32) -> (&'static str, &'static str) {
     match control {
-        Control::Previous => ("media-prev", "前へ"),
-        Control::Play if playing => ("media-play", "一時停止 (Space)"),
-        Control::Play => ("media-play", "再生 (Space)"),
-        Control::Next => ("media-next", "次へ"),
-        Control::Speaker if volume > 0. => ("media-speaker", "ミュート (M)"),
-        Control::Speaker => ("media-speaker", "ミュート解除 (M)"),
+        Control::Previous => ("media-prev", text::MEDIA_PREV),
+        Control::Play if playing => ("media-play", text::MEDIA_PAUSE),
+        Control::Play => ("media-play", text::MEDIA_PLAY),
+        Control::Next => ("media-next", text::MEDIA_NEXT),
+        Control::Speaker if volume > 0. => ("media-speaker", text::MEDIA_MUTE),
+        Control::Speaker => ("media-speaker", text::MEDIA_UNMUTE),
     }
 }
