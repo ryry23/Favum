@@ -66,7 +66,7 @@ Applicationが「何をいつ要求するか」と「どの結果を採用する
 
 ## 保存と検証
 
-設定は `viewer-data/app-settings.ron`、ウィンドウ状態は `viewer-data/window.ron` に保存する。以前の `viewer-data-gpui/` は、新しいフォルダが無いとき一度だけ移す。旧形式の spread_folders は最後のフォルダからアプリ共通の表示モードに変換する。読み込みの現行仕様は [LOADING.md](LOADING.md)。検証は [TESTING.md](TESTING.md) を参照。ビルドプロファイルは開発用（`dev`: `debug = "line-tables-only"`）、ローカル確認用（`release-fast`: `release` 継承、`lto = false`、`codegen-units = 16`）、リリース配布用（`release`: `opt-level = 2`、`strip = true`、`lto = "fat"`、`codegen-units = 1`）の3区分とする。`image`、`jpeg-decoder`、`fast_image_resize`、`png` は `dev`・`release`（および継承元の `release-fast`）すべてで `opt-level = 3`。`panic = "abort"` は使わない。
+設定は `viewer-data/app-settings.ron`、ウィンドウ状態は `viewer-data/window.ron` に保存する。以前の `viewer-data-gpui/` は、新しいフォルダが無いとき一度だけ移す。旧形式の spread_folders は最後のフォルダからアプリ共通の表示モードに変換する。読み込みの現行仕様は [LOADING.md](LOADING.md)。検証は [TESTING.md](TESTING.md) を参照。ビルドプロファイルは開発用（`dev`: `debug = "line-tables-only"`）、ローカル確認用（`release-fast`: `release` 継承、`lto = false`、`codegen-units = 16`）、リリース配布用（`release`: `opt-level = "s"`、`strip = true`、`lto = "fat"`、`codegen-units = 1`）の3区分とする。`image`、`jpeg-decoder`、`fast_image_resize`、`png` は `dev`・`release`（および継承元の `release-fast`）すべてで `opt-level = 3`。`panic = "abort"` は使わない。
 
 ## フォルダ移動
 
