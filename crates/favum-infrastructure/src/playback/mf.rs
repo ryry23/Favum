@@ -3,9 +3,9 @@ use windows::Win32::{
     Media::MediaFoundation::{
         IMFAttributes, IMFMediaType, IMFSample, MF_MT_AUDIO_BITS_PER_SAMPLE,
         MF_MT_AUDIO_NUM_CHANNELS, MF_MT_AUDIO_SAMPLES_PER_SECOND, MF_MT_MAJOR_TYPE, MF_MT_SUBTYPE,
-        MF_SOURCE_READER_CONSTANTS, MF_SOURCE_READER_ENABLE_ADVANCED_VIDEO_PROCESSING,
-        MFAudioFormat_Float, MFAudioFormat_PCM, MFCreateAttributes, MFCreateMediaType,
-        MFMediaType_Audio,
+        MF_READWRITE_ENABLE_HARDWARE_TRANSFORMS, MF_SOURCE_READER_CONSTANTS,
+        MF_SOURCE_READER_ENABLE_ADVANCED_VIDEO_PROCESSING, MFAudioFormat_Float, MFAudioFormat_PCM,
+        MFCreateAttributes, MFCreateMediaType, MFMediaType_Audio,
     },
     System::{
         Com::StructuredStorage::PROPVARIANT,
@@ -17,12 +17,14 @@ pub(super) fn reader_attributes() -> windows::core::Result<IMFAttributes> {
     let mut attributes = None;
     // SAFETY: out pointer is a stack local on the playback thread.
     unsafe {
-        MFCreateAttributes(&mut attributes, 1)?;
+        MFCreateAttributes(&mut attributes, 2)?;
     }
     let attributes = attributes.ok_or_else(windows::core::Error::from_win32)?;
     // SAFETY: attributes were just created on this thread.
     unsafe {
         attributes.SetUINT32(&MF_SOURCE_READER_ENABLE_ADVANCED_VIDEO_PROCESSING, 1)?;
+        // Best-effort hardware decode; Media Foundation falls back to software when unsupported.
+        let _ = attributes.SetUINT32(&MF_READWRITE_ENABLE_HARDWARE_TRANSFORMS, 1);
     }
     Ok(attributes)
 }

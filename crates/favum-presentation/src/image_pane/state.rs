@@ -8,8 +8,8 @@ pub(super) struct SlotAnimation {
     pub(super) animation: Arc<CachedAnimation>,
     pub(super) index: usize,
     pub(super) next_at: Instant,
-    /// Cached `RenderImage`s for frames 1..N (frame 0 reuses `ImageCache`).
-    pub(super) images: Vec<Option<Arc<RenderImage>>>,
+    /// Currently active GPU-bound frame for `index >= 1` (frame 0 reuses `ImageCache`).
+    pub(super) active_image: Option<Arc<RenderImage>>,
 }
 
 impl SlotAnimation {
@@ -29,15 +29,13 @@ impl SlotAnimation {
         if self.index == 0 {
             None
         } else {
-            self.images[self.index - 1].clone()
+            self.active_image.clone()
         }
     }
 
     pub(super) fn release_images(&mut self, window: &mut Window) {
-        for slot in &mut self.images {
-            if let Some(image) = slot.take() {
-                let _ = window.drop_image(image);
-            }
+        if let Some(image) = self.active_image.take() {
+            let _ = window.drop_image(image);
         }
     }
 }
@@ -114,13 +112,12 @@ impl ImagePane {
             if !animation.delays.is_empty() {
                 let delay =
                     std::time::Duration::from_millis(animation.first_delay_ms.max(20) as u64);
-                let extra_count = animation.delays.len();
                 self.animations.push(SlotAnimation {
                     request,
                     animation,
                     index: 0,
                     next_at: now + delay,
-                    images: vec![None; extra_count],
+                    active_image: None,
                 });
             }
         }
@@ -131,11 +128,11 @@ impl ImagePane {
                 let delay =
                     std::time::Duration::from_millis(slot.delay_ms(slot.index).max(20) as u64);
                 slot.next_at = now + delay;
-                if slot.index >= 1 {
-                    let image_slot = &mut slot.images[slot.index - 1];
-                    if image_slot.is_none() {
-                        *image_slot = slot.animation.take_frame_image(slot.index - 1);
-                    }
+                let next_image = (slot.index >= 1)
+                    .then(|| slot.animation.take_frame_image(slot.index - 1))
+                    .flatten();
+                if let Some(prev) = std::mem::replace(&mut slot.active_image, next_image) {
+                    let _ = window.drop_image(prev);
                 }
             }
             if let Some(img) = slot.current_image() {

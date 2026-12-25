@@ -67,9 +67,9 @@ impl Opened {
         self.video.is_some()
     }
 
-    pub(super) fn video_info(&self) -> (u32, u32, Option<Arc<Vec<u8>>>) {
-        match &self.video {
-            Some(video) => (video.width, video.height, video.first_frame.clone()),
+    pub(super) fn take_video_info(&mut self) -> (u32, u32, Option<Arc<Vec<u8>>>) {
+        match &mut self.video {
+            Some(video) => (video.width, video.height, video.first_frame.take()),
             None => (0, 0, None),
         }
     }
@@ -506,7 +506,11 @@ impl Opened {
             &mut frame_id,
             &mut width,
             &mut height,
-        )
+        )?;
+        if let Some(video) = &mut self.video {
+            video.first_frame = frame;
+        }
+        Ok(())
     }
 
     fn pull_due_video(
@@ -536,11 +540,9 @@ impl Opened {
             latest = Some((pending.bytes, video.format()));
         }
         if let Some((bytes, format)) = latest
-            && let Some(video) = &mut self.video
             && let Some(pixels) = VideoStream::pack_frame_with(format, bytes)
         {
-            video.first_frame = Some(Arc::new(pixels));
-            *frame = video.first_frame.clone();
+            *frame = Some(Arc::new(pixels));
             *frame_id = frame_id.saturating_add(1);
             *width = format.width;
             *height = format.height;

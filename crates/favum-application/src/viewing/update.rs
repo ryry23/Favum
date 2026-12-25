@@ -139,6 +139,9 @@ impl ViewerService {
     pub fn take_tab_preview(&mut self) -> Option<DecodedImage> {
         self.model.preview.take_result()
     }
+    pub fn take_media_frame(&mut self) -> Option<std::sync::Arc<Vec<u8>>> {
+        self.model.media_state.take_frame()
+    }
     pub fn request_cover(&mut self, folder: PathBuf) {
         if self
             .contents(&folder)

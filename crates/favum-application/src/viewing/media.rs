@@ -79,6 +79,10 @@ impl MediaState {
         &self.snapshot
     }
 
+    pub(super) fn take_frame(&mut self) -> Option<std::sync::Arc<Vec<u8>>> {
+        self.snapshot.bgra.take()
+    }
+
     pub(super) fn autoplay(&self) -> bool {
         self.autoplay
     }
@@ -144,6 +148,12 @@ impl MediaState {
         }
         let ended = !has_error && was_playing && snapshot.ended;
         snapshot.volume = self.snapshot.volume;
+        if snapshot.bgra.is_none()
+            && snapshot.generation == self.snapshot.generation
+            && snapshot.frame_id == self.snapshot.frame_id
+        {
+            snapshot.bgra = self.snapshot.bgra.take();
+        }
         self.snapshot = snapshot;
         if let Some(err) = self.snapshot.error.clone() {
             return Accepted::Error(err);
@@ -348,6 +358,31 @@ mod tests {
         ));
         assert!(!state.autoplay());
         assert!(state.snapshot().playing);
+    }
+
+    #[test]
+    fn media_state_preserves_unconsumed_frame_and_allows_unique_take() {
+        use std::sync::Arc;
+
+        let mut state = MediaState::new(1.0, Vec::new());
+        let frame = Arc::new(vec![9u8, 8, 7, 6]);
+        state.accept(MediaSnapshot {
+            generation: Generation::new(3),
+            frame_id: 2,
+            position: 0.5,
+            bgra: Some(frame),
+            ..Default::default()
+        });
+        state.accept(MediaSnapshot {
+            generation: Generation::new(3),
+            frame_id: 2,
+            position: 0.6,
+            bgra: None,
+            ..Default::default()
+        });
+        let taken = state.take_frame().unwrap();
+        assert_eq!(Arc::try_unwrap(taken).unwrap(), vec![9u8, 8, 7, 6]);
+        assert!(state.take_frame().is_none());
     }
 
     #[test]

@@ -52,7 +52,7 @@ impl Playback {
                 && current.error != self.error.as_ref().map(PlaybackError::to_viewer_error))
     }
 
-    pub(super) fn snapshot(&self, volume: f32) -> MediaSnapshot {
+    pub(super) fn take_snapshot(&mut self, volume: f32) -> MediaSnapshot {
         MediaSnapshot {
             generation: Generation::new(self.generation),
             path: self.path.clone(),
@@ -63,7 +63,7 @@ impl Playback {
             has_video: self.has_video,
             width: self.width,
             height: self.height,
-            bgra: self.bgra.clone(),
+            bgra: self.bgra.take(),
             frame_id: self.frame_id,
             error: self.error.as_ref().map(PlaybackError::to_viewer_error),
             ready: true,
@@ -202,7 +202,7 @@ pub(super) fn open_playback(
     }
     #[cfg(windows)]
     {
-        let opened = engine.open(path)?;
+        let mut opened = engine.open(path)?;
         let has_video = opened.has_video();
         let (width, height, first_frame) = if !has_video && cover::is_audio(path) {
             match cover::extract_cover(path) {
@@ -210,8 +210,9 @@ pub(super) fn open_playback(
                 None => (0, 0, None),
             }
         } else {
-            opened.video_info()
+            opened.take_video_info()
         };
+        let frame_id = u64::from(first_frame.is_some());
         let mut playback = Playback {
             generation,
             path: path.to_path_buf(),
@@ -221,8 +222,8 @@ pub(super) fn open_playback(
             has_video,
             width,
             height,
-            bgra: first_frame.clone(),
-            frame_id: u64::from(first_frame.is_some()),
+            bgra: first_frame,
+            frame_id,
             error: None,
             inner: opened,
             clock: None,

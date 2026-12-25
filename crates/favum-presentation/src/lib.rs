@@ -308,7 +308,6 @@ impl Viewer {
         media: &favum_application::ports::MediaSnapshot,
         cx: &mut Context<Self>,
     ) -> Option<Arc<gpui::RenderImage>> {
-        let frame = media.bgra.as_ref()?;
         if media.width == 0 || media.height == 0 {
             return None;
         }
@@ -319,11 +318,9 @@ impl Viewer {
         {
             return Some(image);
         }
-        let image = ui::render_image(
-            media.width as usize,
-            media.height as usize,
-            frame.as_ref().clone(),
-        )?;
+        let frame = self.service.take_media_frame()?;
+        let bytes = Arc::try_unwrap(frame).unwrap_or_else(|arc| (*arc).clone());
+        let image = ui::render_image(media.width as usize, media.height as usize, bytes)?;
         let ratio = if media.height > 0 {
             media.width as f32 / media.height as f32
         } else {

@@ -1,5 +1,6 @@
 mod image_pool;
 use image_pool::ImagePool;
+mod priority;
 mod timings;
 mod workers;
 
@@ -94,6 +95,7 @@ impl WorkerBackend {
             let display_tx = display_tx.clone();
             let prefetch_tx = prefetch_tx.clone();
             handles.push(thread::spawn(move || {
+                priority::lower_current_thread();
                 loop {
                     let (request, ahead, enqueued_at) = {
                         let (lock, ready) = &*queue;
@@ -199,6 +201,7 @@ impl WorkerBackend {
         let tx = self.tx.clone();
         let wake = self.wake.clone();
         let handle = thread::spawn(move || {
+            priority::lower_current_thread();
             let _ = tx.send(job());
             wake();
         });
@@ -319,6 +322,7 @@ impl BackgroundPort for WorkerBackend {
         let tx = self.tx.clone();
         let wake = self.wake.clone();
         let handle = thread::spawn(move || {
+            priority::lower_current_thread();
             let cancelled = || {
                 stopped.load(Ordering::Relaxed) || token.load(Ordering::Relaxed) != generation.get()
             };
@@ -354,6 +358,7 @@ impl BackgroundPort for WorkerBackend {
         let tx = self.tx.clone();
         let wake = self.wake.clone();
         let handle = thread::spawn(move || {
+            priority::lower_current_thread();
             let count = contents.images.len();
             let start = super::perf::enabled().then(Instant::now);
             let metadata = header_list(contents, generation.get(), &token, &stopped);

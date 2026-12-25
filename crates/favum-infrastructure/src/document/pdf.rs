@@ -135,10 +135,12 @@ fn downsample(
     let src = Image::from_vec_u8(width, height, rgba, PixelType::U8x4)
         .map_err(|_| DocumentError::OpenFailed)?;
     let mut dest = Image::new(dst_w, dst_h, PixelType::U8x4);
-    let mut resizer = Resizer::new();
     let options = ResizeOptions::new().resize_alg(ResizeAlg::Convolution(FilterType::Box));
-    resizer
-        .resize(&src, &mut dest, &options)
+    thread_local! {
+        static RESIZER: std::cell::RefCell<Resizer> = std::cell::RefCell::new(Resizer::new());
+    }
+    RESIZER
+        .with(|resizer| resizer.borrow_mut().resize(&src, &mut dest, &options))
         .map_err(|_| DocumentError::OpenFailed)?;
     Ok(DecodedImage::rgba(
         [dst_w as usize, dst_h as usize],

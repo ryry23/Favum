@@ -104,6 +104,7 @@ pub(super) fn preview_worker(
 ) {
     let (sender, receiver) = async_channel::bounded::<Option<TabPreviewRequest>>(1);
     let handle = thread::spawn(move || {
+        super::priority::lower_current_thread();
         while let Ok(job) = receiver.recv_blocking() {
             let Some(request) = job else { continue };
             let target = request.target;
@@ -160,6 +161,7 @@ pub(super) fn cover_pool(
         let wake = wake.clone();
         let timings = timings.clone();
         handles.push(thread::spawn(move || {
+            super::priority::lower_current_thread();
             loop {
                 let Ok(job) = rx.recv_blocking() else {
                     return;
@@ -218,6 +220,7 @@ pub(super) fn header_list(
     let token_rest = Arc::clone(token);
     let stopped_rest = Arc::clone(stopped);
     let rest = thread::spawn(move || {
+        super::priority::lower_current_thread();
         read_headers(
             &contents_rest.images[mid..],
             generation,

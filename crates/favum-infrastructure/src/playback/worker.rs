@@ -53,7 +53,7 @@ pub(super) fn run(rx: mpsc::Receiver<Command>, snapshot: Arc<Mutex<MediaSnapshot
                 match state::open_playback(&mut engine, generation, &root, &path) {
                     Ok(mut opened) => {
                         opened.set_volume(volume);
-                        publish(&snapshot, opened.snapshot(volume), &wake);
+                        publish(&snapshot, opened.take_snapshot(volume), &wake);
                         playback = Some(opened);
                     }
                     Err(error) => publish(
@@ -78,13 +78,13 @@ pub(super) fn run(rx: mpsc::Receiver<Command>, snapshot: Arc<Mutex<MediaSnapshot
                     if let Some(error) = seek_err.or_else(|| playback.play().err()) {
                         playback.set_error(error);
                     }
-                    publish(&snapshot, playback.snapshot(volume), &wake);
+                    publish(&snapshot, playback.take_snapshot(volume), &wake);
                 }
             }
             Some(Command::Pause) => {
                 if let Some(playback) = playback.as_mut() {
                     playback.pause();
-                    publish(&snapshot, playback.snapshot(volume), &wake);
+                    publish(&snapshot, playback.take_snapshot(volume), &wake);
                 }
             }
             Some(Command::Seek(seconds)) => {
@@ -94,14 +94,14 @@ pub(super) fn run(rx: mpsc::Receiver<Command>, snapshot: Arc<Mutex<MediaSnapshot
                     if let Err(error) = playback.seek(seconds) {
                         playback.set_error(error);
                     }
-                    publish(&snapshot, playback.snapshot(volume), &wake);
+                    publish(&snapshot, playback.take_snapshot(volume), &wake);
                 }
             }
             Some(Command::Volume(next)) => {
                 volume = favum_application::ports::clamp_volume(next);
                 if let Some(playback) = playback.as_mut() {
                     playback.set_volume(volume);
-                    publish(&snapshot, playback.snapshot(volume), &wake);
+                    publish(&snapshot, playback.take_snapshot(volume), &wake);
                 } else {
                     snapshot.lock().unwrap().volume = volume;
                     wake();
@@ -125,7 +125,7 @@ pub(super) fn run(rx: mpsc::Receiver<Command>, snapshot: Arc<Mutex<MediaSnapshot
                         playback.set_error(error);
                     }
                     if playback.snapshot_differs(&snapshot.lock().unwrap()) {
-                        publish(&snapshot, playback.snapshot(volume), &wake);
+                        publish(&snapshot, playback.take_snapshot(volume), &wake);
                     }
                 }
             }
@@ -155,11 +155,55 @@ pub(super) fn coalesce_command(
     Some(current)
 }
 
-pub(super) fn publish(snapshot: &Mutex<MediaSnapshot>, next: MediaSnapshot, wake: &Wake) {
-    *snapshot.lock().unwrap() = next;
+pub(super) fn publish(snapshot: &Mutex<MediaSnapshot>, mut next: MediaSnapshot, wake: &Wake) {
+    let mut guard = snapshot.lock().unwrap();
+    if next.bgra.is_none() && guard.generation == next.generation && guard.frame_id == next.frame_id
+    {
+        next.bgra = guard.bgra.take();
+    }
+    *guard = next;
+    drop(guard);
     wake();
 }
 
 pub(super) fn video_frame_due(time: f64, position: f64) -> bool {
     time <= position
+}
+
+#[cfg(test)]
+mod tests {
+    use super::publish;
+    use favum_application::{ids::Generation, ports::MediaSnapshot};
+    use std::sync::{Arc, Mutex};
+
+    #[test]
+    fn publish_preserves_unconsumed_frame_on_position_update() {
+        let shared = Mutex::new(MediaSnapshot::default());
+        let wake: super::Wake = Arc::new(|| {});
+        let frame = Arc::new(vec![1u8, 2, 3, 4]);
+        publish(
+            &shared,
+            MediaSnapshot {
+                generation: Generation::new(1),
+                frame_id: 7,
+                position: 1.0,
+                bgra: Some(frame),
+                ..Default::default()
+            },
+            &wake,
+        );
+        publish(
+            &shared,
+            MediaSnapshot {
+                generation: Generation::new(1),
+                frame_id: 7,
+                position: 1.02,
+                bgra: None,
+                ..Default::default()
+            },
+            &wake,
+        );
+        let taken = shared.lock().unwrap().bgra.take().unwrap();
+        assert_eq!(Arc::try_unwrap(taken).unwrap(), vec![1u8, 2, 3, 4]);
+    }
 }
