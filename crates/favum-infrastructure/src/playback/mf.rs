@@ -49,6 +49,29 @@ pub(super) fn pcm_type(rate: u32, channels: u16) -> Result<IMFMediaType, Playbac
     }
 }
 
+pub(super) fn format_mf_error(step: &str, hresult: i32, message: &str) -> String {
+    let message = message.trim();
+    if message.is_empty() {
+        format!("[playback] {step} failed: hr=0x{:08X}", hresult as u32)
+    } else {
+        format!(
+            "[playback] {step} failed: hr=0x{:08X} ({message})",
+            hresult as u32
+        )
+    }
+}
+
+pub(super) fn log_error(step: &str, err: &windows::core::Error) {
+    eprintln!("{}", format_mf_error(step, err.code().0, &err.message()));
+}
+
+pub(super) fn log_error_with_context(step: &str, context: &str, err: &windows::core::Error) {
+    eprintln!(
+        "{} [{context}]",
+        format_mf_error(step, err.code().0, &err.message())
+    );
+}
+
 pub(super) fn sample_bytes(sample: &IMFSample) -> Result<Vec<u8>, PlaybackError> {
     struct UnlockGuard<'a>(&'a windows::Win32::Media::MediaFoundation::IMFMediaBuffer);
     impl Drop for UnlockGuard<'_> {
@@ -61,16 +84,21 @@ pub(super) fn sample_bytes(sample: &IMFSample) -> Result<Vec<u8>, PlaybackError>
     }
     // SAFETY: sample was returned by ReadSample on this playback thread.
     unsafe {
-        let buffer = sample
-            .ConvertToContiguousBuffer()
-            .map_err(|_| PlaybackError::OpenFailed)?;
+        let buffer = sample.ConvertToContiguousBuffer().map_err(|err| {
+            log_error("ConvertToContiguousBuffer", &err);
+            PlaybackError::OpenFailed
+        })?;
         let mut ptr = std::ptr::null_mut();
         let mut length = 0u32;
         buffer
             .Lock(&mut ptr, None, Some(&mut length))
-            .map_err(|_| PlaybackError::OpenFailed)?;
+            .map_err(|err| {
+                log_error("IMFMediaBuffer::Lock", &err);
+                PlaybackError::OpenFailed
+            })?;
         let _guard = UnlockGuard(&buffer);
         if ptr.is_null() {
+            eprintln!("[playback] IMFMediaBuffer::Lock returned null pointer");
             return Err(PlaybackError::OpenFailed);
         }
         let bytes = std::slice::from_raw_parts(ptr, length as usize).to_vec();
@@ -94,4 +122,25 @@ pub(super) fn variant_u64(value: &PROPVARIANT) -> Option<u64> {
 
 pub(super) fn stream(value: MF_SOURCE_READER_CONSTANTS) -> u32 {
     value.0 as u32
+}
+
+#[cfg(test)]
+mod tests {
+    use super::format_mf_error;
+
+    #[test]
+    fn format_mf_error_prints_hex_hresult_and_message() {
+        assert_eq!(
+            format_mf_error(
+                "video SetCurrentMediaType",
+                -1072875852,
+                "No suitable transform"
+            ),
+            "[playback] video SetCurrentMediaType failed: hr=0xC00D36B4 (No suitable transform)"
+        );
+        assert_eq!(
+            format_mf_error("Flush", -2147467259, "  "),
+            "[playback] Flush failed: hr=0x80004005"
+        );
+    }
 }

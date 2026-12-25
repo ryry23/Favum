@@ -261,13 +261,32 @@ fn video_format_from_attributes(
 fn read_video_format(media_type: &IMFMediaType) -> Result<VideoFormat, PlaybackError> {
     // SAFETY: media_type is a valid IMFMediaType on this playback thread.
     unsafe {
-        let packed = media_type
-            .GetUINT64(&MF_MT_FRAME_SIZE)
-            .map_err(|_| PlaybackError::UnsupportedFile)?;
+        let packed = media_type.GetUINT64(&MF_MT_FRAME_SIZE).map_err(|err| {
+            mf::log_error("video GetUINT64(MF_MT_FRAME_SIZE)", &err);
+            PlaybackError::UnsupportedFile
+        })?;
         let default_stride = media_type.GetUINT32(&MF_MT_DEFAULT_STRIDE).ok();
         let frame_rate = media_type.GetUINT64(&MF_MT_FRAME_RATE).ok();
         video_format_from_attributes(packed, default_stride, frame_rate)
     }
+}
+
+fn native_subtype(reader: &IMFSourceReader, stream_index: u32) -> String {
+    // SAFETY: reader was created on this playback thread.
+    unsafe {
+        reader
+            .GetNativeMediaType(stream_index, 0)
+            .and_then(|media_type| media_type.GetGUID(&MF_MT_SUBTYPE))
+            .map(|guid| format!("{guid:?}"))
+            .unwrap_or_else(|_| "unknown".to_string())
+    }
+}
+
+fn file_label(path: &Path) -> String {
+    path.file_name()
+        .and_then(|name| name.to_str())
+        .unwrap_or("<unknown>")
+        .to_string()
 }
 
 fn read_audio_format(
@@ -302,12 +321,19 @@ impl Opened {
     }
 
     pub(super) fn open(path: &Path) -> Result<Self, PlaybackError> {
+        let label = file_label(path);
         let simplified = dunce::simplified(path);
         let url = HSTRING::from(simplified.as_os_str());
         // SAFETY: URL is a live wide string on the playback thread after MFStartup.
         let reader = unsafe {
-            let attributes = mf::reader_attributes().map_err(|_| PlaybackError::OpenFailed)?;
-            MFCreateSourceReaderFromURL(&url, &attributes).map_err(|_| PlaybackError::OpenFailed)?
+            let attributes = mf::reader_attributes().map_err(|err| {
+                mf::log_error_with_context("MFCreateAttributes", &label, &err);
+                PlaybackError::OpenFailed
+            })?;
+            MFCreateSourceReaderFromURL(&url, &attributes).map_err(|err| {
+                mf::log_error_with_context("MFCreateSourceReaderFromURL", &label, &err);
+                PlaybackError::OpenFailed
+            })?
         };
         let mut opened = Self {
             reader,
@@ -317,53 +343,87 @@ impl Opened {
             audio: None,
             volume: 1.,
         };
-        opened.configure()?;
+        opened.configure(&label)?;
         opened.duration = opened.read_duration().unwrap_or(0.);
         if opened.video.is_some() {
             opened.present_due_video(0., 32)?;
         }
         if opened.video.is_none() && opened.audio.is_none() {
+            eprintln!("[playback] no video or audio stream found [{label}]");
             return Err(PlaybackError::OpenFailed);
         }
         Ok(opened)
     }
 
-    fn configure(&mut self) -> Result<(), PlaybackError> {
+    fn configure(&mut self, label: &str) -> Result<(), PlaybackError> {
         let video_idx = mf::stream(MF_SOURCE_READER_FIRST_VIDEO_STREAM);
         let audio_idx = mf::stream(MF_SOURCE_READER_FIRST_AUDIO_STREAM);
         // SAFETY: reader was created on this playback thread.
         unsafe {
             if self.reader.GetNativeMediaType(video_idx, 0).is_ok() {
+                let subtype = native_subtype(&self.reader, video_idx);
+                let context = format!("{label}, subtype={subtype}");
                 self.reader
                     .SetStreamSelection(video_idx, true)
-                    .map_err(|_| PlaybackError::OpenFailed)?;
-                let media_type = MFCreateMediaType().map_err(|_| PlaybackError::OpenFailed)?;
+                    .map_err(|err| {
+                        mf::log_error_with_context("video SetStreamSelection", &context, &err);
+                        PlaybackError::OpenFailed
+                    })?;
+                let media_type = MFCreateMediaType().map_err(|err| {
+                    mf::log_error_with_context("video MFCreateMediaType", &context, &err);
+                    PlaybackError::OpenFailed
+                })?;
                 media_type
                     .SetGUID(&MF_MT_MAJOR_TYPE, &MFMediaType_Video)
-                    .map_err(|_| PlaybackError::OpenFailed)?;
+                    .map_err(|err| {
+                        mf::log_error_with_context(
+                            "video SetGUID(MF_MT_MAJOR_TYPE)",
+                            &context,
+                            &err,
+                        );
+                        PlaybackError::OpenFailed
+                    })?;
                 media_type
                     .SetGUID(&MF_MT_SUBTYPE, &MFVideoFormat_RGB32)
-                    .map_err(|_| PlaybackError::OpenFailed)?;
+                    .map_err(|err| {
+                        mf::log_error_with_context("video SetGUID(MF_MT_SUBTYPE)", &context, &err);
+                        PlaybackError::OpenFailed
+                    })?;
                 self.reader
                     .SetCurrentMediaType(video_idx, None, &media_type)
-                    .map_err(|_| PlaybackError::UnsupportedFile)?;
-                let current = self
-                    .reader
-                    .GetCurrentMediaType(video_idx)
-                    .map_err(|_| PlaybackError::UnsupportedFile)?;
+                    .map_err(|err| {
+                        mf::log_error_with_context(
+                            "video SetCurrentMediaType(RGB32)",
+                            &context,
+                            &err,
+                        );
+                        PlaybackError::UnsupportedFile
+                    })?;
+                let current = self.reader.GetCurrentMediaType(video_idx).map_err(|err| {
+                    mf::log_error_with_context("video GetCurrentMediaType", &context, &err);
+                    PlaybackError::UnsupportedFile
+                })?;
                 let format = read_video_format(&current)?;
                 self.video = Some(VideoStream::new(format));
             } else {
                 let _ = self.reader.SetStreamSelection(video_idx, false);
             }
             if self.reader.GetNativeMediaType(audio_idx, 0).is_ok() {
+                let subtype = native_subtype(&self.reader, audio_idx);
+                let context = format!("{label}, subtype={subtype}");
                 self.reader
                     .SetStreamSelection(audio_idx, true)
-                    .map_err(|_| PlaybackError::OpenFailed)?;
+                    .map_err(|err| {
+                        mf::log_error_with_context("audio SetStreamSelection", &context, &err);
+                        PlaybackError::OpenFailed
+                    })?;
                 let native = self
                     .reader
                     .GetNativeMediaType(audio_idx, 0)
-                    .map_err(|_| PlaybackError::OpenFailed)?;
+                    .map_err(|err| {
+                        mf::log_error_with_context("audio GetNativeMediaType", &context, &err);
+                        PlaybackError::OpenFailed
+                    })?;
                 let rate = native
                     .GetUINT32(&MF_MT_AUDIO_SAMPLES_PER_SECOND)
                     .unwrap_or(44100);
@@ -371,11 +431,18 @@ impl Opened {
                 let media_type = mf::pcm_type(rate, channels)?;
                 self.reader
                     .SetCurrentMediaType(audio_idx, None, &media_type)
-                    .map_err(|_| PlaybackError::UnsupportedFile)?;
-                let current = self
-                    .reader
-                    .GetCurrentMediaType(audio_idx)
-                    .map_err(|_| PlaybackError::UnsupportedFile)?;
+                    .map_err(|err| {
+                        mf::log_error_with_context(
+                            "audio SetCurrentMediaType(PCM)",
+                            &context,
+                            &err,
+                        );
+                        PlaybackError::UnsupportedFile
+                    })?;
+                let current = self.reader.GetCurrentMediaType(audio_idx).map_err(|err| {
+                    mf::log_error_with_context("audio GetCurrentMediaType", &context, &err);
+                    PlaybackError::UnsupportedFile
+                })?;
                 let (sample_rate, channels) = read_audio_format(&current, rate, channels);
                 self.audio = Some(AudioStream::new(sample_rate, channels));
             } else {
@@ -463,10 +530,16 @@ impl Opened {
             (*position.Anonymous.Anonymous).Anonymous.hVal = ticks;
             self.reader
                 .Flush(mf::stream(MF_SOURCE_READER_ANY_STREAM))
-                .map_err(|_| PlaybackError::SeekFailed)?;
+                .map_err(|err| {
+                    mf::log_error("Flush", &err);
+                    PlaybackError::SeekFailed
+                })?;
             self.reader
                 .SetCurrentPosition(&GUID::zeroed(), &position)
-                .map_err(|_| PlaybackError::SeekFailed)?;
+                .map_err(|err| {
+                    mf::log_error("SetCurrentPosition", &err);
+                    PlaybackError::SeekFailed
+                })?;
         }
         if self.video.is_some() {
             if let Some(video) = &mut self.video {
@@ -508,9 +581,10 @@ impl Opened {
         let video_idx = mf::stream(MF_SOURCE_READER_FIRST_VIDEO_STREAM);
         // SAFETY: reader was created on this playback thread.
         let current = unsafe {
-            self.reader
-                .GetCurrentMediaType(video_idx)
-                .map_err(|_| PlaybackError::UnsupportedFile)?
+            self.reader.GetCurrentMediaType(video_idx).map_err(|err| {
+                mf::log_error("video refresh GetCurrentMediaType", &err);
+                PlaybackError::UnsupportedFile
+            })?
         };
         let format = read_video_format(&current)?;
         if let Some(video) = &mut self.video {
@@ -523,9 +597,10 @@ impl Opened {
         let audio_idx = mf::stream(MF_SOURCE_READER_FIRST_AUDIO_STREAM);
         // SAFETY: reader was created on this playback thread.
         let current = unsafe {
-            self.reader
-                .GetCurrentMediaType(audio_idx)
-                .map_err(|_| PlaybackError::UnsupportedFile)?
+            self.reader.GetCurrentMediaType(audio_idx).map_err(|err| {
+                mf::log_error("audio refresh GetCurrentMediaType", &err);
+                PlaybackError::UnsupportedFile
+            })?
         };
         let Some(audio) = &mut self.audio else {
             return Ok(());
@@ -718,9 +793,15 @@ impl Opened {
                     Some(&mut timestamp),
                     Some(&mut sample),
                 )
-                .map_err(|_| PlaybackError::OpenFailed)?;
+                .map_err(|err| {
+                    mf::log_error_with_context("ReadSample", &format!("stream={stream:#x}"), &err);
+                    PlaybackError::OpenFailed
+                })?;
         }
         if flags & MF_SOURCE_READERF_ERROR.0 as u32 != 0 {
+            eprintln!(
+                "[playback] ReadSample returned MF_SOURCE_READERF_ERROR [stream={stream:#x}, flags={flags:#x}]"
+            );
             return Err(PlaybackError::OpenFailed);
         }
         let data = match sample {
