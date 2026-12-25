@@ -48,6 +48,19 @@ impl TitleBar {
         self.highlight_tab = None;
         self.highlight_at = None;
     }
+    pub(super) fn on_tab_moved(&mut self, from: usize, to: usize) {
+        if let Some(index) = self.highlight_tab {
+            self.highlight_tab = Some(tab_strip::highlight_after_move(index, from, to));
+        }
+    }
+    pub(super) fn on_tab_closed(&mut self, closed: usize) {
+        self.highlight_tab = self
+            .highlight_tab
+            .and_then(|highlight| tab_strip::highlight_after_close(highlight, closed));
+        if self.highlight_tab.is_none() {
+            self.highlight_at = None;
+        }
+    }
     pub(super) fn sync_highlight(&mut self, tab_count: usize) {
         if self.highlight_tab.is_some_and(|index| {
             index >= tab_count || !tab_highlight_active(self.highlight_at, Instant::now())

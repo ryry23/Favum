@@ -263,21 +263,10 @@ impl Viewer {
         };
         self.service.execute(command);
         if let Some((from, to)) = moved {
-            self.title_bar.update(cx, |t, _| {
-                if let Some(index) = t.highlight_tab {
-                    t.highlight_tab = Some(tab_strip::highlight_after_move(index, from, to));
-                }
-            });
+            self.title_bar.update(cx, |t, _| t.on_tab_moved(from, to));
         }
         if let Some(index) = closed {
-            self.title_bar.update(cx, |t, _| {
-                t.highlight_tab = t
-                    .highlight_tab
-                    .and_then(|highlight| tab_strip::highlight_after_close(highlight, index));
-                if t.highlight_tab.is_none() {
-                    t.highlight_at = None;
-                }
-            });
+            self.title_bar.update(cx, |t, _| t.on_tab_closed(index));
         }
         if let Some(index) = tab_strip::added_tab_index(
             before_count,

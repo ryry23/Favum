@@ -81,6 +81,86 @@ impl ImagePane {
         }
     }
 
+    pub(super) fn sync_animations(
+        &mut self,
+        displayed: &[favum_application::loading::ImageRequest],
+        displayed_animations: Vec<(
+            favum_application::loading::ImageRequest,
+            Arc<CachedAnimation>,
+        )>,
+        now: Instant,
+        window: &mut Window,
+    ) -> (
+        Vec<(favum_application::loading::ImageRequest, Arc<RenderImage>)>,
+        Option<Instant>,
+    ) {
+        let mut i = 0;
+        while i < self.animations.len() {
+            if !displayed.contains(&self.animations[i].request) {
+                let mut removed = self.animations.swap_remove(i);
+                removed.release_images(window);
+            } else {
+                i += 1;
+            }
+        }
+        for (request, animation) in displayed_animations {
+            if self.animations.iter().any(|s| s.request == request) {
+                continue;
+            }
+            if !animation.frames.is_empty() {
+                let delay =
+                    std::time::Duration::from_millis(animation.first_delay_ms.max(20) as u64);
+                let extra_count = animation.frames.len();
+                self.animations.push(SlotAnimation {
+                    request,
+                    animation,
+                    index: 0,
+                    next_at: now + delay,
+                    images: vec![None; extra_count],
+                });
+            }
+        }
+        let mut animated_images = Vec::new();
+        for slot in &mut self.animations {
+            if now >= slot.next_at {
+                slot.index = (slot.index + 1) % slot.frame_count();
+                let delay =
+                    std::time::Duration::from_millis(slot.delay_ms(slot.index).max(20) as u64);
+                slot.next_at = now + delay;
+                if slot.index >= 1 {
+                    let image_slot = &mut slot.images[slot.index - 1];
+                    if image_slot.is_none() {
+                        let frame = &slot.animation.frames[slot.index - 1];
+                        *image_slot = super::super::ui::render_image(
+                            frame.size[0],
+                            frame.size[1],
+                            frame.rgba.clone(),
+                        );
+                    }
+                }
+            }
+            if let Some(img) = slot.current_image() {
+                animated_images.push((slot.request.clone(), img));
+            }
+        }
+        let earliest_next = self.animations.iter().map(|s| s.next_at).min();
+        (animated_images, earliest_next)
+    }
+
+    pub(super) fn needs_anim_timer(&self, wake_at: Instant) -> bool {
+        self.anim_wake_at.is_none_or(|prev| prev != wake_at)
+    }
+
+    pub(super) fn set_anim_timer(&mut self, wake_at: Instant, task: Task<()>) {
+        self.anim_wake_at = Some(wake_at);
+        self.anim_task = Some(task);
+    }
+
+    pub(super) fn clear_anim_timer(&mut self) {
+        self.anim_wake_at = None;
+        self.anim_task = None;
+    }
+
     pub fn clear_media_frame(&mut self, window: &mut Window) {
         if let Some((_, image)) = self.media_frame.take() {
             let _ = window.drop_image(image);
