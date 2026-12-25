@@ -1,6 +1,8 @@
 use super::super::*;
 use favum_application::loading::AnimationFrame;
 
+const WHEEL_COOLDOWN_MS: u128 = 100;
+
 pub(super) struct SlotAnimation {
     pub(super) request: favum_application::loading::ImageRequest,
     pub(super) frames: Arc<Vec<AnimationFrame>>,
@@ -92,7 +94,7 @@ impl ImagePane {
         self.wheel_input = Some(now);
         if self
             .wheel_step
-            .is_some_and(|t| now.duration_since(t).as_millis() < 180)
+            .is_some_and(|t| now.duration_since(t).as_millis() < WHEEL_COOLDOWN_MS)
         {
             self.wheel_sum = 0.;
             return false;
@@ -156,7 +158,16 @@ pub(crate) fn horizontal_command(key: &str, to_left: bool) -> ViewerCommand {
 
 #[cfg(test)]
 mod input_tests {
-    use super::{ViewerCommand, horizontal_command, in_maximize_band};
+    use super::{ImagePane, ViewerCommand, horizontal_command, in_maximize_band};
+    use std::time::{Duration, Instant};
+    #[test]
+    fn wheel_steps_after_cooldown() {
+        let mut pane = ImagePane::default();
+        let start = Instant::now();
+        assert!(pane.step_wheel(start, -3., false));
+        assert!(!pane.step_wheel(start + Duration::from_millis(99), -3., false));
+        assert!(pane.step_wheel(start + Duration::from_millis(100), -3., false));
+    }
     #[test]
     fn maximize_covers_the_content_width() {
         assert!(in_maximize_band(0., 1000.));

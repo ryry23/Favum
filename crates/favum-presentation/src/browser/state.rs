@@ -16,6 +16,9 @@ impl Browser {
     pub(crate) fn columns(&self) -> usize {
         self.columns
     }
+    pub(crate) fn scroll_active(&self) -> bool {
+        self.scroll_active
+    }
     pub(crate) fn set_reveal(&mut self, reveal: bool) {
         self.reveal = reveal;
     }

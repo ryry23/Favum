@@ -200,12 +200,27 @@ impl Viewer {
             .flatten();
         if viewing {
             let is_picking = self.service.view_model().is_picking();
+            let mut drop_count = 0usize;
+            let mut drop_ms = 0.0f64;
+            let track_drop = perf::enabled();
             let (retained, missing) = self.image_cache.update(cx, |cache, _| {
                 cache.present(&current, &ratios);
                 cache.prepare_view(&current, &groups, is_picking, |image| {
+                    let start = track_drop.then(Instant::now);
                     let _ = window.drop_image(image);
+                    if let Some(start) = start {
+                        drop_count += 1;
+                        drop_ms += perf::ms(start.elapsed());
+                    }
                 })
             });
+            if track_drop && drop_count > 0 && (drop_ms >= 1.0 || drop_count >= 10) {
+                perf::write_fields(|| {
+                    format!(
+                        r#""kind":"image_drop","scope":"view","count":{drop_count},"drop_ms":{drop_ms:.3}"#
+                    )
+                });
+            }
             self.service.request_images(&retained, &current, missing);
         }
         error_text
@@ -260,12 +275,26 @@ impl Viewer {
             );
         }
         let cache = self.image_cache.read(cx);
+        let mut presented_pending = false;
         for (request, rect) in displayed.iter().zip(rects) {
             let animated = animated_images
                 .iter()
                 .find(|(req, _)| req == request)
                 .map(|(_, img)| img.clone());
             if let Some(image) = animated.or_else(|| cache.get(request)) {
+                if let Some((pending_path, opened_at)) = self.pending_open.as_ref()
+                    && &request.path == pending_path
+                {
+                    let elapsed_ms = perf::ms(opened_at.elapsed());
+                    let escaped = perf::json_escape(&request.path.to_string_lossy());
+                    let (rw, rh) = (request.width, request.height);
+                    perf::write_fields(|| {
+                        format!(
+                            r#""kind":"image_presented","open_to_present_ms":{elapsed_ms:.3},"w":{rw},"h":{rh},"path":"{escaped}""#
+                        )
+                    });
+                    presented_pending = true;
+                }
                 root = root.child(
                     img(image)
                         .absolute()
@@ -284,6 +313,9 @@ impl Viewer {
                         .child("画像を読み込めません"),
                 );
             }
+        }
+        if presented_pending {
+            self.pending_open = None;
         }
         root
     }

@@ -54,6 +54,8 @@ pub struct Viewer {
     seek: Entity<seek_bar::SeekBar>,
     volume: Entity<volume::VolumePopup>,
     window_move_from: Option<(f32, f32)>,
+    last_render_at: Option<Instant>,
+    pending_open: Option<(std::path::PathBuf, Instant)>,
     _wake: Task<()>,
 }
 
@@ -116,6 +118,8 @@ impl Viewer {
             seek,
             volume,
             window_move_from: None,
+            last_render_at: None,
+            pending_open: None,
             _wake: wake,
         }
     }
@@ -201,9 +205,26 @@ impl Viewer {
                 self.image_pane
                     .update(cx, |p, _| p.set_direction(Direction::Previous));
             }
-            ViewerCommand::Next | ViewerCommand::OpenItem(_) => {
+            ViewerCommand::Next => {
                 self.image_pane
                     .update(cx, |p, _| p.set_direction(Direction::Next));
+            }
+            ViewerCommand::OpenItem(index) => {
+                self.image_pane
+                    .update(cx, |p, _| p.set_direction(Direction::Next));
+                if perf::enabled()
+                    && let Some(path) = self
+                        .service
+                        .view_model()
+                        .current_contents()
+                        .and_then(|c| c.path_at(index).map(std::path::Path::to_path_buf))
+                {
+                    let escaped = perf::json_escape(&path.to_string_lossy());
+                    perf::write_fields(|| {
+                        format!(r#""kind":"open_item","index":{index},"path":"{escaped}""#)
+                    });
+                    self.pending_open = Some((path, Instant::now()));
+                }
             }
             ViewerCommand::Seek(index) => {
                 let current = self.service.view_model().state().selected.unwrap_or(0);
@@ -431,12 +452,35 @@ impl Viewer {
 
 impl Render for Viewer {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        let render_start = perf::enabled().then(Instant::now);
+        let frame_gap_ms = render_start.and_then(|now| {
+            let gap = self
+                .last_render_at
+                .map(|prev| perf::ms(now.saturating_duration_since(prev)));
+            self.last_render_at = Some(now);
+            gap
+        });
         let viewport = window.viewport_size();
         let width = f32::from(viewport.width);
         let height = f32::from(viewport.height);
         let fullscreen = window.is_fullscreen();
         self.poll_and_sync(window, fullscreen, cx);
         let frame = self.frame_for(width, height, fullscreen, cx);
-        self.assemble_root(window, width, height, fullscreen, frame, cx)
+        let root = self.assemble_root(window, width, height, fullscreen, frame, cx);
+        if let Some(start) = render_start {
+            let render_ms = perf::ms(start.elapsed());
+            let gap = frame_gap_ms.unwrap_or(0.0);
+            let viewing = self.service.view_model().state().viewing;
+            let scrolling = self.browser.read(cx).scroll_active();
+            if render_ms >= 4.0 || ((viewing || scrolling) && (20.0..=500.0).contains(&gap)) {
+                let spike = render_ms >= 16.6 || gap >= 25.0;
+                perf::write_fields(|| {
+                    format!(
+                        r#""kind":"ui_frame","render_ms":{render_ms:.3},"frame_gap_ms":{gap:.3},"viewing":{viewing},"scrolling":{scrolling},"spike":{spike}"#
+                    )
+                });
+            }
+        }
+        root
     }
 }
