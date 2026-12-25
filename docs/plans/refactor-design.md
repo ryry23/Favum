@@ -433,10 +433,10 @@ flowchart TD
 
 ## 5. 完了時の目標指標（Before / After）
 
-| 指標 | Before（2026-12-25 時点） | After（全フェーズ完了時） | 現状（本 PR 時点） |
+| 指標 | Before（2026-12-25 時点） | After（全フェーズ完了時） | 現状（Part 2 PR 時点） |
 |---|---|---|---|
-| `impl ViewerService` 分散ファイル数 | 8 ファイル | 3 ファイル以下 | 8 ファイル（長大関数分割済み） |
-| `Viewer` からの子 Entity 直接フィールド書換 | 5 Entity | 0 Entity | 1 Entity（`TitleBar` の残り一部のみ） |
+| `impl ViewerService` 分散ファイル数 | 8 ファイル | 3 ファイル以下 | 8 ファイル（長大関数分割済み・集約は Part 3 候補） |
+| `Viewer` からの子 Entity 直接フィールド書換 | 5 Entity | 0 Entity | 0 Entity（完全解消済み） |
 | 120 行超の描画組み立て関数 | 4 関数 | 0 関数 | 0 関数（解消済み） |
 | `theme.rs` 外の色直書き | 3 箇所（`folder_card.rs`） | 0 箇所 | 0 箇所（解消済み） |
 | `#[expect(clippy::too_many_lines)]` | 5 箇所（テスト） | 0 箇所 | 4 箇所（`keymap/tests`, `command_reset` 解消済み） |
@@ -446,3 +446,4 @@ flowchart TD
 | JPEG デコード実装の重複 | 2 経路 | 1 ヘルパー | 1 ヘルパー（`imaging/jpeg.rs` へ統合済み） |
 | `imaging/raster.rs` の単体テスト | 0 件 | 主要経路・境界値を網羅 | 2 件追加済み |
 | `favum-presentation` の `unsafe` | 3 箇所（2 ファイル） | 2 箇所（`window.rs` のみ） | 2 箇所（`breadcrumb.rs` 解消済み） |
+| 主要ファイルのテスト外出し | 未分離 | 分離済み | `background_tabs`, `restore`, `layout`, `persistence`, `document`, `imaging`, `filesystem`, `playback/reader` 完了、`theme/palettes` 分離済み |

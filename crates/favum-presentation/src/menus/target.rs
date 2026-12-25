@@ -24,20 +24,28 @@ pub(crate) enum MenuTarget {
     },
 }
 
+const MENU_PAD_Y: f32 = 12.;
+const MENU_ROW_H: f32 = 32.;
+const MENU_SEP_H: f32 = 8.;
+
+const fn menu_height(rows: usize, seps: usize) -> f32 {
+    MENU_PAD_Y + rows as f32 * MENU_ROW_H + seps as f32 * MENU_SEP_H
+}
+
 impl MenuTarget {
     pub(super) fn reserve_height(&self) -> f32 {
         match self {
-            Self::TreeFolder(_) => 108.,
-            Self::Library(_) => 180.,
-            Self::Bookmark(_) => 108.,
-            Self::ListFolder { .. } => 140.,
-            Self::ListFile { .. } => 108.,
-            Self::ListExecutable { .. } => 84.,
+            Self::TreeFolder(_) => menu_height(3, 0),
+            Self::Library(_) => menu_height(5, 1),
+            Self::Bookmark(_) => menu_height(3, 0),
+            Self::ListFolder { .. } => menu_height(4, 0),
+            Self::ListFile { .. } => menu_height(3, 0),
+            Self::ListExecutable { .. } => menu_height(2, 1),
             Self::Tab { path, .. } => {
                 if path.is_some() {
-                    84.
+                    menu_height(2, 1)
                 } else {
-                    48.
+                    menu_height(1, 0) + 4.
                 }
             }
         }
