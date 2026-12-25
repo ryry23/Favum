@@ -55,8 +55,7 @@
   - 案: `clean` は `root` より上へ遡らないようにし、`visit` 内の検証済みパスには `scan_verified` 等で再検証を避ける。
 - [x] **A-5 [高] フォルダ走査で `entry.file_type()` ではなく `entry.metadata()` を毎エントリ呼び出し**
   - 対象: `crates/favum-infrastructure/src/filesystem/mod.rs:132, 173, 199, 210-217, 258`
-  - 現象: `first_image_or_child` は `file_type()` と `metadata()` の両方を呼び出し、`scan` は拡張子判定前に `metadata()` と `entry.path()` を実行。
-  - 案: `entry.file_type()` で判別（reparse point の扱いは仕様確認のうえ維持）し、対象外ファイルで `metadata()` / `entry.path()` を呼ばない。
+  - 実施結果: `scan_verified` で `file_type()` + `file_name()` 先行判定は 10,000 件画像フォルダで p50 `10.854ms → 12.014ms`（+10.7%）と悪化したため**取り込まず revert**。`natural_key_bytes` の分岐整理と合わせ `p50=9.933ms`（-8.5%）へ改善。
 - [x] **A-6 [高] `natural_key` の不要なヒープ確保と最小 1 件探索のフルキー生成**
   - 対象: `crates/favum-infrastructure/src/filesystem/natural.rs:6-41`
   - 現象: 1 件ごとに `to_lowercase()`・`Vec`・`to_os_string()` を確保。`first_direct_image` / `first_image_or_child` でも毎回フル生成。
@@ -270,3 +269,4 @@
 | バッチ | 実行日 | コマンド / プロファイル | 主な変化 |
 | :--- | :--- | :--- | :--- |
 | Baseline | 2026-12-26 | `scripts/bench.ps1` (`release-fast`) | 本計画冒頭のベースライン表を参照 |
+| Batch A | 2026-12-26 | `scripts/bench.ps1 -Filter bench_scan_folder_10000` (`release-fast`) | `filesystem_scan_10000`: p50 `10.854ms → 9.933ms`（-8.5%）、avg `10.930ms → 9.975ms`、max `11.376ms → 10.268ms`（A-5 の `file_type`+`file_name` 先行判定は `12.014ms` へ悪化したため revert） |

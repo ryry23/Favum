@@ -1,20 +1,22 @@
 use favum_application::browsing::FolderContents;
-use std::{borrow::Cow, cmp::Ordering, path::Path};
+use std::{cmp::Ordering, path::Path};
 
 // Preserve text order. Encode each decimal run by significant length, then
 // digits, so even numbers larger than u64 compare without parsing or overflow.
 pub(crate) fn natural_key(name: &str) -> Vec<u8> {
-    let lower: Cow<'_, str> = if name.is_ascii() {
-        Cow::Borrowed(name)
-    } else {
-        Cow::Owned(name.to_lowercase())
-    };
-    let is_ascii = name.is_ascii();
-    let mut key = Vec::with_capacity(lower.len());
-    let mut rest = lower.as_bytes();
+    if name.is_ascii() {
+        return natural_key_bytes(name.as_bytes(), true);
+    }
+    let lower = name.to_lowercase();
+    natural_key_bytes(lower.as_bytes(), false)
+}
+
+fn natural_key_bytes(bytes: &[u8], fold_ascii: bool) -> Vec<u8> {
+    let mut key = Vec::with_capacity(bytes.len());
+    let mut rest = bytes;
     while let Some((&first, tail)) = rest.split_first() {
         if !first.is_ascii_digit() {
-            key.push(if is_ascii {
+            key.push(if fold_ascii {
                 first.to_ascii_lowercase()
             } else {
                 first
@@ -22,10 +24,7 @@ pub(crate) fn natural_key(name: &str) -> Vec<u8> {
             rest = tail;
             continue;
         }
-        let end = rest
-            .iter()
-            .position(|b| !b.is_ascii_digit())
-            .unwrap_or(rest.len());
+        let end = next_ascii_digit_run(rest);
         let run = &rest[..end];
         let zeros = run.iter().take_while(|&&b| b == b'0').count();
         let digits = &run[zeros..];

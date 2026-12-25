@@ -151,47 +151,23 @@ fn scan_verified(path: &Path) -> FolderContents {
                     Ok(entry) => entry,
                     Err(_) => continue,
                 };
-                let Ok(file_type) = entry.file_type() else {
+                let Ok(kind) = entry.metadata() else {
                     continue;
                 };
-                if file_type.is_symlink() {
+                if linked(&kind) {
                     continue;
                 }
-                if file_type.is_dir() {
-                    let Ok(kind) = entry.metadata() else {
-                        continue;
-                    };
-                    if linked(&kind) || !kind.is_dir() {
-                        continue;
-                    }
-                    contents.folders.push(entry.path());
-                } else if file_type.is_file() {
-                    let file_name = entry.file_name();
-                    let name_path = Path::new(&file_name);
-                    let is_image = super::imaging::supported(name_path);
-                    let is_doc = !is_image && super::document::is_document(name_path);
-                    let is_media = !is_image && !is_doc && super::playback::is_media(name_path);
-                    let is_exe = !is_image
-                        && !is_doc
-                        && !is_media
-                        && super::exe_icon::is_executable(name_path);
-                    if !is_image && !is_doc && !is_media && !is_exe {
-                        continue;
-                    }
-                    let Ok(kind) = entry.metadata() else {
-                        continue;
-                    };
-                    if linked(&kind) || !kind.is_file() {
-                        continue;
-                    }
-                    let path = entry.path();
-                    if is_image {
+                let path = entry.path();
+                if kind.is_dir() {
+                    contents.folders.push(path);
+                } else if kind.is_file() {
+                    if super::imaging::supported(&path) {
                         contents.images.push(Image { path });
-                    } else if is_doc {
+                    } else if super::document::is_document(&path) {
                         contents.documents.push(path);
-                    } else if is_media {
+                    } else if super::playback::is_media(&path) {
                         contents.media.push(path);
-                    } else {
+                    } else if super::exe_icon::is_executable(&path) {
                         contents.executables.push(path);
                     }
                 }
