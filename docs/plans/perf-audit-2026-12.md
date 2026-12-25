@@ -106,7 +106,7 @@
 - [x] **C-1 [高] `request_images()` / `LoadingCoordinator::replace()` の毎度 `HashSet` 再構築・全件クローン・O(M×C)**
   - 対象: `crates/favum-application/src/viewing/update.rs:195-210`, `loading/mod.rs:34-42, 126-140`
   - 案: `ImageRequest` のパス `Arc<Path>` 化、`wanted` 再利用、変化判定先行、`to_vec()` 二重保持解消。
-- [ ] **C-2 [高] `settle()` の毎 `poll()` `folder` / `media_path` 無条件クローン解消**
+- [x] **C-2 [高] `settle()` の毎 `poll()` `folder` / `media_path` 無条件クローン解消**
   - 対象: `crates/favum-application/src/viewing/visit/mod.rs:450-467`
   - 案: キャッシュ存在・`needs_open` を `&Path` で事前判定。
 - [ ] **C-3 [高] `apply_media_snapshot()` の不要な `snapshot.path.clone()`**
@@ -143,7 +143,7 @@
   - 対象: `crates/favum-application/src/viewing/preview.rs:36-45`, `tab.rs:193-210`
 - [ ] **C-14 [低] `display_units()` の `with_capacity` 欠如**
   - 対象: `crates/favum-domain/src/viewing/display_unit.rs:10-28`
-- [ ] **C-15 [低] `settle()` の `metadata.clone()` 解消**
+- [x] **C-15 [低] `settle()` の `metadata.clone()` 解消**
   - 対象: `crates/favum-application/src/viewing/visit/mod.rs:495`
 - [ ] **C-16 [低] `local_step()` + `restore_image()` の二重線形探索解消**
   - 対象: `crates/favum-application/src/viewing/tabs/mod.rs:150-175, 202-207`
