@@ -221,3 +221,42 @@ fn media_auto_next_on_natural_end_only() {
         assert_eq!(s.error().as_deref(), Some("再生できません。"));
     }
 }
+
+#[test]
+fn opening_another_folder_records_current_media_position() {
+    let (mut s, io, saved) = setup();
+    s.execute(ViewerCommand::OpenRoot("root".into()));
+    s.poll();
+    folder(&io, s.generation(), "root", 0);
+    if let BackgroundEvent::Folder { contents, .. } = &mut io.borrow_mut().events[0] {
+        contents.media.push("root/clip.mp4".into());
+    }
+    s.poll();
+    s.execute(ViewerCommand::OpenItem(0));
+    s.poll();
+    {
+        let mut b = io.borrow_mut();
+        b.media.generation = crate::ids::Generation::new(s.generation());
+        b.media.path = "root/clip.mp4".into();
+        b.media.ready = true;
+        b.media.duration = 120.;
+        b.media.position = 42.5;
+        b.media.playing = true;
+    }
+    s.poll();
+
+    s.execute(ViewerCommand::OpenRoot("other".into()));
+    s.poll();
+    s.poll();
+
+    assert_eq!(
+        saved
+            .borrow()
+            .settings
+            .media_positions
+            .iter()
+            .find(|(p, _)| p == &PathBuf::from("root/clip.mp4"))
+            .map(|(_, pos)| *pos),
+        Some(42.5)
+    );
+}
