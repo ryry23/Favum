@@ -1,9 +1,10 @@
 use super::{TabKind, ViewerState, tab_content::TabContent};
+#[cfg(test)]
+use crate::ports::TabPreviewTarget;
 use crate::{
     browsing::{BrowserState, FolderContents},
     ids::OpenId,
     navigation::Navigation,
-    ports::TabPreviewTarget,
 };
 use std::{path::PathBuf, sync::Arc};
 
@@ -184,7 +185,9 @@ impl TabState {
         })
         .unwrap_or_else(|| "一覧".into())
     }
-    pub(super) fn preview_target(&self) -> Option<TabPreviewTarget> {
+    pub(super) fn preview_target_ref(
+        &self,
+    ) -> Option<(&std::path::Path, &std::path::Path, Option<u32>)> {
         let frame = match &self.content {
             TabContent::Image(_) if self.image().is_some() => None,
             TabContent::Document { frames, viewer, .. } => {
@@ -195,9 +198,14 @@ impl TabState {
             }
             _ => return None,
         };
+        Some((self.root.as_deref()?, self.image()?.as_path(), frame))
+    }
+    #[cfg(test)]
+    pub(super) fn preview_target(&self) -> Option<TabPreviewTarget> {
+        let (root, path, frame) = self.preview_target_ref()?;
         Some(TabPreviewTarget {
-            root: self.root.clone()?,
-            path: self.image()?.clone(),
+            root: root.to_path_buf(),
+            path: path.to_path_buf(),
             frame,
         })
     }

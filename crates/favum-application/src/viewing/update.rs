@@ -119,8 +119,16 @@ impl ViewerService {
         index: Option<usize>,
         edge: u32,
     ) -> Option<crate::ids::PreviewId> {
-        let target = index.and_then(|i| self.model.tab_at(i)?.preview_target());
-        let update = self.model.preview.update(target, edge);
+        let tab_count = self.model.tab_count();
+        let target = index.filter(|&i| i < tab_count).and_then(|i| {
+            let tab = if i == self.model.background_tabs.active() {
+                &self.model.tab
+            } else {
+                self.model.background_tabs.get(i)?
+            };
+            tab.preview_target_ref()
+        });
+        let update = self.model.preview.update_ref(target, edge);
         if let Some(request) = update.effect {
             self.model.effects.push(Effect::TabPreview(request));
             self.flush_effects();
