@@ -263,14 +263,19 @@ fn spread_headers_keep_source_order() {
             Image { path }
         })
         .collect();
+    let contents = Arc::new(favum_application::browsing::FolderContents {
+        images,
+        ..Default::default()
+    });
+    let empty = Arc::new(favum_application::browsing::FolderContents::default());
     let token = Arc::new(AtomicU64::new(7));
     let stopped = Arc::new(AtomicBool::new(false));
     assert!(
-        super::header_list(Vec::new(), 7, &token, &stopped)
+        super::header_list(empty, 7, &token, &stopped)
             .unwrap()
             .is_empty()
     );
-    let metadata = super::header_list(images.clone(), 7, &token, &stopped).unwrap();
+    let metadata = super::header_list(Arc::clone(&contents), 7, &token, &stopped).unwrap();
     assert_eq!(
         metadata
             .iter()
@@ -279,10 +284,10 @@ fn spread_headers_keep_source_order() {
         sizes
     );
     stopped.store(true, Ordering::Relaxed);
-    assert!(super::header_list(images.clone(), 7, &token, &stopped).is_none());
+    assert!(super::header_list(Arc::clone(&contents), 7, &token, &stopped).is_none());
     stopped.store(false, Ordering::Relaxed);
     token.store(8, Ordering::Relaxed);
-    assert!(super::header_list(images, 7, &token, &stopped).is_none());
+    assert!(super::header_list(contents, 7, &token, &stopped).is_none());
 }
 
 #[test]

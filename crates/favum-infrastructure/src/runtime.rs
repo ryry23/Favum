@@ -61,8 +61,11 @@ impl EffectRunner for Runtime {
                 Effect::ScanTree { epoch, scope, path } => {
                     self.backend.scan_tree(epoch, scope, path);
                 }
-                Effect::ReadMetadata { generation, images } => {
-                    self.backend.read_metadata(generation, images);
+                Effect::ReadMetadata {
+                    generation,
+                    contents,
+                } => {
+                    self.backend.read_metadata(generation, contents);
                 }
                 Effect::ReadFrames {
                     generation,

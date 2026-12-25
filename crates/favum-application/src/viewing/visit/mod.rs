@@ -516,10 +516,10 @@ pub(super) fn settle(model: &mut Model) {
     {
         model.state_mut().metadata_pending = true;
         let generation = model.loading.generation();
-        let images = contents.images.clone();
-        model
-            .effects
-            .push(crate::effect::Effect::ReadMetadata { generation, images });
+        model.effects.push(crate::effect::Effect::ReadMetadata {
+            generation,
+            contents,
+        });
     }
 }
 

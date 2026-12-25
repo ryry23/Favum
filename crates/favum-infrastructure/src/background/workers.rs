@@ -7,7 +7,7 @@ use favum_application::{
     loading::{DecodedImage, ImageRequest, PixelOrder},
     ports::{BackgroundEvent, TabPreviewRequest},
 };
-use favum_domain::image::{ImageList, ImageMetadata};
+use favum_domain::image::ImageMetadata;
 use std::{
     collections::{HashMap, HashSet, VecDeque},
     path::{Path, PathBuf},
@@ -203,19 +203,28 @@ pub(super) fn cover_pool(
 /// Folder scan already rejected links and checked the root, so each image skips canonicalize.
 /// The list stays in its original order. Two threads split it; either half aborting drops the result.
 pub(super) fn header_list(
-    mut images: ImageList,
+    contents: Arc<favum_application::browsing::FolderContents>,
     generation: u64,
     token: &Arc<AtomicU64>,
     stopped: &Arc<AtomicBool>,
 ) -> Option<Vec<ImageMetadata>> {
-    if images.len() < 16 {
-        return read_headers(images, generation, token, stopped);
+    let total = contents.images.len();
+    if total < 16 {
+        return read_headers(&contents.images, generation, token, stopped);
     }
-    let rest = images.split_off(images.len() / 2);
+    let mid = total / 2;
+    let contents_rest = Arc::clone(&contents);
     let token_rest = Arc::clone(token);
     let stopped_rest = Arc::clone(stopped);
-    let rest = thread::spawn(move || read_headers(rest, generation, &token_rest, &stopped_rest));
-    let first = read_headers(images, generation, token, stopped);
+    let rest = thread::spawn(move || {
+        read_headers(
+            &contents_rest.images[mid..],
+            generation,
+            &token_rest,
+            &stopped_rest,
+        )
+    });
+    let first = read_headers(&contents.images[..mid], generation, token, stopped);
     let second = rest.join().ok().flatten();
     let mut metadata = first?;
     metadata.extend(second?);
@@ -223,7 +232,7 @@ pub(super) fn header_list(
 }
 
 fn read_headers(
-    images: ImageList,
+    images: &[favum_domain::image::Image],
     generation: u64,
     token: &AtomicU64,
     stopped: &AtomicBool,

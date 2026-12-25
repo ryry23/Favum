@@ -6,7 +6,7 @@
 
 ## Application / Domain（14 件）
 
-- [ ] **C-4 [高] `Effect::ReadMetadata` の `ImageList` 全件ディープクローン解消**
+- [x] **C-4 [高] `Effect::ReadMetadata` の `ImageList` 全件ディープクローン解消**
 - [ ] **C-5 [高] `save_settings()` の `AppSettings` 全体フルクローン削減（Infra 側含む）**
 - [ ] **C-6 [中] `BrowserState::contents` / `covers` の上限なし肥大化と `hand_over` 全件移送**
 - [ ] **C-7 [中] `ClosedTab` の `BrowserState` / `metadata` / `units` 丸ごと保持**

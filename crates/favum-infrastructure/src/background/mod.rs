@@ -12,7 +12,6 @@ use favum_application::{
     navigation::Destination,
     ports::{BackgroundEvent, BackgroundPort, MediaSnapshot, TabPreviewRequest},
 };
-use favum_domain::image::ImageList;
 use std::{
     path::PathBuf,
     sync::{
@@ -344,15 +343,19 @@ impl BackgroundPort for WorkerBackend {
         });
         self.track_handle(handle);
     }
-    fn read_metadata(&mut self, generation: Generation, images: ImageList) {
+    fn read_metadata(
+        &mut self,
+        generation: Generation,
+        contents: Arc<favum_application::browsing::FolderContents>,
+    ) {
         let token = self.generation.clone();
         let stopped = self.stopped.clone();
         let tx = self.tx.clone();
         let wake = self.wake.clone();
         let handle = thread::spawn(move || {
-            let count = images.len();
+            let count = contents.images.len();
             let start = super::perf::enabled().then(Instant::now);
-            let metadata = header_list(images, generation.get(), &token, &stopped);
+            let metadata = header_list(contents, generation.get(), &token, &stopped);
             if let Some(start) = start {
                 let ms = super::perf::ms(start.elapsed());
                 let completed = metadata.is_some();

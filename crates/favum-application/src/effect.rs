@@ -1,12 +1,12 @@
 use crate::{
+    browsing::FolderContents,
     ids::{Epoch, Generation, OpenId, VisitId},
     loading::ImageRequest,
     navigation::Destination,
     ports::TabPreviewRequest,
     settings::AppSettings,
 };
-use favum_domain::image::ImageList;
-use std::path::PathBuf;
+use std::{path::PathBuf, sync::Arc};
 
 #[derive(Clone, Debug)]
 pub enum Effect {
@@ -39,7 +39,7 @@ pub enum Effect {
     },
     ReadMetadata {
         generation: Generation,
-        images: ImageList,
+        contents: Arc<FolderContents>,
     },
     ReadFrames {
         generation: Generation,
