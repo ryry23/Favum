@@ -5,6 +5,25 @@ pub(super) const NAV_ACTION_BAR: f32 = 28.;
 pub(super) const NAV_ROW: f32 = 28.;
 pub(super) const NAV_STICKY_MAX: usize = 5;
 pub(super) const NAV_STICKY_ELLIPSIS: f32 = 20.;
+const NAV_ROW_INDENT_STEP: f32 = 14.;
+const NAV_ROW_CHROME_WIDTH: f32 = 72.;
+const NAV_CHAR_WIDTH_ASCII: f32 = 7.5;
+const NAV_CHAR_WIDTH_WIDE: f32 = 13.5;
+
+/// Estimates the rendered pixel width of a sidebar row without synchronous text shaping.
+pub(super) fn estimate_nav_row_width(depth: usize, label: &str) -> f32 {
+    let text_width: f32 = label
+        .chars()
+        .map(|ch| {
+            if ch.is_ascii() {
+                NAV_CHAR_WIDTH_ASCII
+            } else {
+                NAV_CHAR_WIDTH_WIDE
+            }
+        })
+        .sum();
+    depth as f32 * NAV_ROW_INDENT_STEP + NAV_ROW_CHROME_WIDTH + text_width
+}
 
 fn sticky_nav_height(rows: &[NavRow], heights: &[f32], offset: f32, max_rows: usize) -> f32 {
     sticky_nav_items(rows, heights, offset, max_rows)
@@ -391,5 +410,13 @@ mod tests {
         ];
         assert_eq!(find_active_nav_index(&rows, &root, &root), Some(0));
         assert_eq!(find_active_nav_index(&rows, &root, &child), Some(1));
+    }
+    #[test]
+    fn estimate_nav_row_width_accounts_for_depth_and_wide_chars() {
+        let base = super::estimate_nav_row_width(0, "abc");
+        let deeper = super::estimate_nav_row_width(2, "abc");
+        let wide = super::estimate_nav_row_width(0, "あいう");
+        assert!(deeper > base);
+        assert!(wide > base);
     }
 }
