@@ -11,6 +11,7 @@ pub(crate) struct Browser {
     pub(super) generation: Option<u64>,
     pub(super) scroll_active: bool,
     pub(super) scroll_token: u64,
+    pub(super) hovered: Option<usize>,
 }
 impl Browser {
     pub(crate) fn columns(&self) -> usize {
@@ -63,6 +64,7 @@ impl Default for Browser {
             generation: None,
             scroll_active: false,
             scroll_token: 0,
+            hovered: None,
         }
     }
 }

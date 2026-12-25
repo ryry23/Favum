@@ -60,18 +60,10 @@ fn icon_tile(
     tile: Stateful<Div>,
     is_selected: bool,
     icon: AnyElement,
-    label: String,
+    path: &std::path::Path,
 ) -> AnyElement {
-    card_tile(tile, is_selected)
-        .flex()
-        .flex_col()
-        .items_center()
-        .justify_center()
-        .overflow_hidden()
-        .gap_3()
-        .px_2()
-        .child(icon)
-        .child(div().w_full().text_center().truncate().child(label))
+    let (stem, ext) = ui::file_name_parts(path);
+    folder_card::decorate_icon_card(card_tile(tile, is_selected), icon, stem, ext)
         .into_any_element()
 }
 
@@ -127,6 +119,7 @@ impl Viewer {
                 b.reveal_tree = true;
                 b.scroll_active = false;
                 b.scroll_token = b.scroll_token.wrapping_add(1);
+                b.hovered = None;
             }
         });
     }
@@ -420,20 +413,45 @@ impl Viewer {
         &self,
         mut tile: Stateful<Div>,
         path: PathBuf,
+        item: &TileItem,
         grid: &GridLayout,
         image_wanted: &mut Vec<ImageRequest>,
-        cx: &App,
+        cx: &mut Context<Self>,
     ) -> AnyElement {
+        let index = item.index;
+        let hovered = self.browser.read(cx).hovered == Some(index);
         let cache = self.image_cache.read(cx);
-        let r = cache.resolve(
-            &self
-                .service
-                .request(path, grid.request_edge, grid.request_edge),
-        );
+        let r = cache.resolve(&self.service.request(
+            path.clone(),
+            grid.request_edge,
+            grid.request_edge,
+        ));
+        tile = tile
+            .overflow_hidden()
+            .on_hover(cx.listener(move |v, over: &bool, _, cx| {
+                let changed = v.browser.update(cx, |b, _| {
+                    let next = if *over {
+                        Some(index)
+                    } else if b.hovered == Some(index) {
+                        None
+                    } else {
+                        return false;
+                    };
+                    if b.hovered == next {
+                        false
+                    } else {
+                        b.hovered = next;
+                        true
+                    }
+                });
+                if changed {
+                    cx.notify();
+                }
+            }));
         if let Some(image) = cache.get(&r) {
             let image_edge = (grid.drawn - 2.).max(1.);
             let rect = layout::rects(image_edge, image_edge, &[cache.ratio(&r).unwrap_or(1.)])[0];
-            tile = tile.overflow_hidden().child(
+            tile = tile.child(
                 img(image)
                     .absolute()
                     .left(px(rect[0]))
@@ -454,6 +472,11 @@ impl Viewer {
                     .text_color(rgb(theme::text_muted()))
                     .child("×"),
             );
+        }
+        if hovered {
+            let (stem, ext) = ui::file_name_parts(&path);
+            let compact = grid.drawn <= 112.;
+            tile = tile.child(folder_card::image_label_overlay(stem, ext, compact));
         }
         image_wanted.push(r);
         tile.into_any_element()
@@ -487,13 +510,12 @@ impl Viewer {
                     }
                 }),
             );
-        let label = ui::file_name_label(&path);
         let cache = self.image_cache.read(cx);
-        let req = cache.resolve(
-            &self
-                .service
-                .request(path, grid.request_edge, grid.request_edge),
-        );
+        let req = cache.resolve(&self.service.request(
+            path.clone(),
+            grid.request_edge,
+            grid.request_edge,
+        ));
         let icon = if let Some(image) = cache.get(&req) {
             let icon_edge = (grid.drawn * 0.5).clamp(32., 96.);
             img(image)
@@ -506,7 +528,7 @@ impl Viewer {
             icons::executable_icon().into_any_element()
         };
         image_wanted.push(req);
-        icon_tile(tile, item.is_selected, icon, label)
+        icon_tile(tile, item.is_selected, icon, &path)
     }
     fn thumbnail_tile(
         &mut self,
@@ -542,25 +564,30 @@ impl Viewer {
             ));
         }
         if let Some(index) = c.document_index(i) {
-            let label = ui::file_name_label(&c.documents[index]);
             return Some(icon_tile(
                 tile,
                 is_selected,
                 icons::document_icon().into_any_element(),
-                label,
+                &c.documents[index],
             ));
         }
         if let Some(index) = c.media_index(i) {
-            let label = ui::file_name_label(&c.media[index]);
             return Some(icon_tile(
                 tile,
                 is_selected,
                 icons::media_icon().into_any_element(),
-                label,
+                &c.media[index],
             ));
         }
         let index = c.image_index(i)?;
-        Some(self.image_tile(tile, c.images[index].path.clone(), grid, image_wanted, cx))
+        Some(self.image_tile(
+            tile,
+            c.images[index].path.clone(),
+            &item,
+            grid,
+            image_wanted,
+            cx,
+        ))
     }
     fn open_list_menu(&mut self, index: usize, position: Point<Pixels>, cx: &mut Context<Self>) {
         if self.service.view_model().is_picking() {
