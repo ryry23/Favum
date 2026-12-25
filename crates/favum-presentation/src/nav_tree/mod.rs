@@ -173,12 +173,7 @@ impl Viewer {
         tree_offset: f32,
         cx: &mut Context<Self>,
     ) -> Vec<AnyElement> {
-        let active_idx = self
-            .active_nav_target()
-            .and_then(|(active_origin, active_folder)| {
-                find_active_nav_index(nav, &active_origin, &active_folder)
-            });
-        sticky_nav_items(nav, heights, tree_offset, NAV_STICKY_MAX, active_idx)
+        sticky_nav_items(nav, heights, tree_offset, NAV_STICKY_MAX)
             .into_iter()
             .filter_map(|item| match item {
                 StickyNavItem::Row(idx) => {
@@ -223,7 +218,7 @@ impl Viewer {
                     find_active_nav_index(&nav, &active_origin, &active_folder)
             {
                 let y = heights.iter().take(active_idx).sum::<f32>();
-                let next = reveal_nav_offset(&nav, &heights, active_idx, y, NAV_STICKY_MAX);
+                let next = reveal_nav_offset(&nav, &heights, y, NAV_STICKY_MAX);
                 self.browser.update(cx, |b, _| {
                     b.set_tree_offset(next);
                 });
