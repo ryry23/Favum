@@ -13,10 +13,67 @@ try {
         exit 0
     }
 
-    # 複合コマンドを区切りで分割し、各コマンドの git サブコマンドを判定する
-    $segments = $cmd -split '(?:;|&&|\|\||\r?\n)'
+    # 引用符（'...' / "..."）の外側だけで複合コマンドを区切る
+    function Split-CommandSegments([string]$text) {
+        $result = New-Object System.Collections.Generic.List[string]
+        $sb = New-Object System.Text.StringBuilder
+        $inSingle = $false
+        $inDouble = $false
+        for ($i = 0; $i -lt $text.Length; $i++) {
+            $ch = $text[$i]
+            if ($inSingle) {
+                if ($ch -eq '''') { $inSingle = $false }
+                [void]$sb.Append($ch)
+                continue
+            }
+            if ($inDouble) {
+                if ($ch -eq '`') {
+                    [void]$sb.Append($ch)
+                    if ($i + 1 -lt $text.Length) {
+                        $i++
+                        [void]$sb.Append($text[$i])
+                    }
+                    continue
+                }
+                if ($ch -eq '"') { $inDouble = $false }
+                [void]$sb.Append($ch)
+                continue
+            }
+            if ($ch -eq '''') {
+                $inSingle = $true
+                [void]$sb.Append($ch)
+                continue
+            }
+            if ($ch -eq '"') {
+                $inDouble = $true
+                [void]$sb.Append($ch)
+                continue
+            }
+            if ($ch -eq ';' -or $ch -eq "`r" -or $ch -eq "`n") {
+                $result.Add($sb.ToString())
+                [void]$sb.Clear()
+                continue
+            }
+            if (($ch -eq '&' -or $ch -eq '|') -and ($i + 1 -lt $text.Length) -and ($text[$i + 1] -eq $ch)) {
+                $result.Add($sb.ToString())
+                [void]$sb.Clear()
+                $i++
+                continue
+            }
+            [void]$sb.Append($ch)
+        }
+        if ($sb.Length -gt 0) { $result.Add($sb.ToString()) }
+        return $result
+    }
+
+    function Remove-QuotedText([string]$text) {
+        return ($text -replace '"(?:`.|[^"])*"|''[^'']*''', '')
+    }
+
+    $gitPrefix = '(?i)^\s*(?:&\s*)?(?:[''"](?:[^''"]*[/\\])?git(?:\.exe)?[''"]|(?:[^\s''"]*[/\\])?git(?:\.exe)?)'
+    $segments = Split-CommandSegments $cmd
     foreach ($seg in $segments) {
-        if ($seg -match '(?i)(?:^|\s|&)\s*[''"]?(?:[^\s''"]*[/\\])?git(?:\.exe)?[''"]?(?:\s+(?:-[Cc]\s+\S+|-[^\s]+|--[^\s=]+=\S+))*\s+tag(?:\s|$)') {
+        if ($seg -match "$gitPrefix(?:\s+(?:-[Cc]\s+(?:""[^""]*""|'[^']*'|\S+)|-[^\s]+|--[^\s=]+=\S+))*\s+tag(?:\s|$)") {
             $out = @{
                 decision = 'deny'
                 reason   = 'タグ作成・削除は禁止です（AGENTS.md）。'
@@ -25,10 +82,8 @@ try {
             exit 0
         }
 
-        if ($seg -match '(?i)(?:^|\s|&)\s*[''"]?(?:[^\s''"]*[/\\])?git(?:\.exe)?[''"]?(?:\s+(?:-[Cc]\s+\S+|-[^\s]+|--[^\s=]+=\S+))*\s+push(?:\s+(?<rest>.*))?$') {
-            $rest = [string]$Matches['rest']
-            # 引用符内を除外してオプションや refspec を判定する
-            $unquoted = $rest -replace '"[^"]*"|''[^'']*''', ''
+        if ($seg -match "$gitPrefix(?:\s+(?:-[Cc]\s+(?:""[^""]*""|'[^']*'|\S+)|-[^\s]+|--[^\s=]+=\S+))*\s+push(?:\s+(?<rest>.*))?$") {
+            $unquoted = Remove-QuotedText ([string]$Matches['rest'])
             $denyReason = $null
             if ($unquoted -match '(?:^|\s)(--force-with-lease|--force|-f)(?:\s|$)') {
                 $denyReason = 'force push は禁止です（AGENTS.md）。'
@@ -54,7 +109,7 @@ try {
             }
         }
 
-        if ($seg -match '(?i)(?:^|\s|&)\s*[''"]?(?:[^\s''"]*[/\\])?git(?:\.exe)?[''"]?(?<opts>(?:\s+(?:-[Cc]\s+(?:"[^"]*"|''[^'']*''|\S+)|-[^\s]+|--[^\s=]+=\S+))*)\s+commit(?:\s|$)') {
+        if ($seg -match "$gitPrefix(?<opts>(?:\s+(?:-[Cc]\s+(?:""[^""]*""|'[^']*'|\S+)|-[^\s]+|--[^\s=]+=\S+))*)\s+commit(?:\s|$)") {
             $opts = [string]$Matches['opts']
             $gitDir = $null
             if ($opts -match '-C\s+(?:"([^"]+)"|''([^'']+)''|(\S+))') {
@@ -79,7 +134,7 @@ try {
         }
     }
 
-    if ($cmd -match '\b(rustup|cargo\s+install)\b') {
+    if ((Remove-QuotedText $cmd) -match '\b(rustup|cargo\s+install)\b') {
         $out = @{
             decision = 'deny'
             reason   = '開発ツールは PATH や ~/.cargo へ入れず toolchain/ を使います（AGENTS.md / toolchain.md）。'
