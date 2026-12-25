@@ -1,5 +1,67 @@
 use super::super::*;
 
+pub(super) const SCROLLBAR_WIDTH: f32 = 8.;
+pub(super) const SCROLLBAR_MARGIN: f32 = 2.;
+pub(super) const SCROLLBAR_MIN_THUMB: f32 = 28.;
+
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub(crate) struct ScrollbarMetrics {
+    pub(crate) track_y: f32,
+    pub(crate) track_h: f32,
+    pub(crate) thumb_y: f32,
+    pub(crate) thumb_h: f32,
+    pub(crate) max_offset: f32,
+}
+
+impl ScrollbarMetrics {
+    pub(crate) fn compute(
+        total_height: f32,
+        view_height: f32,
+        offset: f32,
+        track_y: f32,
+    ) -> Option<Self> {
+        if view_height <= 0. || total_height <= view_height {
+            return None;
+        }
+        let max_offset = (total_height - view_height).max(0.);
+        let clamped_offset = offset.clamp(0., max_offset);
+        let track_h = (view_height - SCROLLBAR_MARGIN * 2.).max(0.);
+        if track_h <= 0. {
+            return None;
+        }
+        let raw_thumb = track_h * (view_height / total_height);
+        let thumb_h = raw_thumb.clamp(SCROLLBAR_MIN_THUMB.min(track_h), track_h);
+        let travel = (track_h - thumb_h).max(0.);
+        let thumb_y = track_y
+            + SCROLLBAR_MARGIN
+            + if max_offset > 0. {
+                (clamped_offset / max_offset) * travel
+            } else {
+                0.
+            };
+        Some(Self {
+            track_y: track_y + SCROLLBAR_MARGIN,
+            track_h,
+            thumb_y,
+            thumb_h,
+            max_offset,
+        })
+    }
+
+    pub(crate) fn offset_for_thumb_top(self, thumb_top: f32) -> f32 {
+        let travel = (self.track_h - self.thumb_h).max(0.);
+        if travel <= 0. {
+            return 0.;
+        }
+        let ratio = ((thumb_top - self.track_y) / travel).clamp(0., 1.);
+        ratio * self.max_offset
+    }
+
+    pub(crate) fn offset_for_track_y(self, pointer_y: f32) -> f32 {
+        self.offset_for_thumb_top(pointer_y - self.thumb_h / 2.)
+    }
+}
+
 pub(crate) struct Browser {
     columns: usize,
     reveal: bool,
@@ -12,6 +74,8 @@ pub(crate) struct Browser {
     scroll_active: bool,
     scroll_token: u64,
     hovered: Option<usize>,
+    scrollbar: Option<ScrollbarMetrics>,
+    scrollbar_drag: Option<f32>,
 }
 impl Browser {
     pub(crate) fn columns(&self) -> usize {
@@ -57,7 +121,52 @@ impl Browser {
             self.scroll_active = false;
             self.scroll_token = self.scroll_token.wrapping_add(1);
             self.hovered = None;
+            self.scrollbar = None;
+            self.scrollbar_drag = None;
         }
+    }
+    pub(crate) fn update_scrollbar(
+        &mut self,
+        total_height: f32,
+        view_height: f32,
+        track_y: f32,
+    ) -> Option<ScrollbarMetrics> {
+        let metrics = ScrollbarMetrics::compute(total_height, view_height, self.offset, track_y);
+        self.scrollbar = metrics;
+        if metrics.is_none() {
+            self.scrollbar_drag = None;
+        }
+        metrics
+    }
+    pub(crate) fn is_dragging_scrollbar(&self) -> bool {
+        self.scrollbar_drag.is_some()
+    }
+    pub(crate) fn start_scrollbar_drag(&mut self, pointer_y: f32, on_thumb: bool) -> bool {
+        let Some(metrics) = self.scrollbar else {
+            return false;
+        };
+        if on_thumb {
+            self.scrollbar_drag = Some(pointer_y - metrics.thumb_y);
+            true
+        } else {
+            self.offset = metrics.offset_for_track_y(pointer_y);
+            self.scrollbar_drag = Some(metrics.thumb_h / 2.);
+            true
+        }
+    }
+    pub(crate) fn drag_scrollbar(&mut self, pointer_y: f32) -> bool {
+        let (Some(metrics), Some(grab_offset)) = (self.scrollbar, self.scrollbar_drag) else {
+            return false;
+        };
+        let next = metrics.offset_for_thumb_top(pointer_y - grab_offset);
+        if (next - self.offset).abs() < 0.01 {
+            return false;
+        }
+        self.offset = next;
+        true
+    }
+    pub(crate) fn stop_scrollbar_drag(&mut self) -> bool {
+        self.scrollbar_drag.take().is_some()
     }
     pub(crate) fn begin_scroll(&mut self) -> u64 {
         self.scroll_active = true;
@@ -135,6 +244,8 @@ impl Default for Browser {
             scroll_active: false,
             scroll_token: 0,
             hovered: None,
+            scrollbar: None,
+            scrollbar_drag: None,
         }
     }
 }
@@ -188,7 +299,32 @@ pub(super) fn empty_list_message(error: Option<String>) -> Div {
 
 #[cfg(test)]
 mod tests {
-    use super::visible;
+    use super::{SCROLLBAR_MIN_THUMB, ScrollbarMetrics, visible};
+    #[test]
+    fn scrollbar_hidden_when_content_fits_and_clamps_thumb_and_drag() {
+        assert_eq!(ScrollbarMetrics::compute(400., 400., 0., 36.), None);
+        assert_eq!(ScrollbarMetrics::compute(200., 400., 0., 36.), None);
+        assert_eq!(ScrollbarMetrics::compute(800., 0., 0., 36.), None);
+
+        let top = ScrollbarMetrics::compute(1000., 500., 0., 40.).expect("visible scrollbar");
+        assert_eq!(top.max_offset, 500.);
+        assert_eq!(top.thumb_y, top.track_y);
+        assert!((top.thumb_h - top.track_h * 0.5).abs() < 0.001);
+
+        let bottom =
+            ScrollbarMetrics::compute(1000., 500., 500., 40.).expect("visible scrollbar");
+        assert!((bottom.thumb_y + bottom.thumb_h - (bottom.track_y + bottom.track_h)).abs() < 0.01);
+
+        let tiny = ScrollbarMetrics::compute(100_000., 200., 0., 0.).expect("visible scrollbar");
+        assert_eq!(tiny.thumb_h, SCROLLBAR_MIN_THUMB);
+        assert_eq!(tiny.offset_for_thumb_top(-100.), 0.);
+        assert_eq!(tiny.offset_for_thumb_top(10_000.), tiny.max_offset);
+        assert_eq!(tiny.offset_for_track_y(-100.), 0.);
+        assert_eq!(tiny.offset_for_track_y(10_000.), tiny.max_offset);
+
+        let mid = tiny.offset_for_thumb_top(tiny.track_y + (tiny.track_h - tiny.thumb_h) / 2.);
+        assert!((mid - tiny.max_offset / 2.).abs() < 1.);
+    }
     #[test]
     fn visible_rows_include_partial_edges_and_clamp_after_resize() {
         let mut y = 170.;

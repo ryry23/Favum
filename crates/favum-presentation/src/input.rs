@@ -98,6 +98,18 @@ impl Viewer {
                 cx.notify();
             }
         }
+        if self.browser.read(cx).is_dragging_scrollbar() {
+            if left_pressed {
+                let y = f32::from(e.position.y);
+                if self.browser.update(cx, |b, _| b.drag_scrollbar(y)) {
+                    self.mark_scroll_active(cx);
+                    cx.notify();
+                }
+            } else if self.browser.update(cx, |b, _| b.stop_scrollbar_drag()) {
+                cx.notify();
+            }
+            return;
+        }
         if self.sidebar.read(cx).is_resizing() {
             let x = f32::from(e.position.x);
             if self
@@ -153,6 +165,7 @@ impl Viewer {
         } else {
             false
         };
+        self.browser.update(cx, |b, _| b.stop_scrollbar_drag());
         self.sidebar.update(cx, |s, _| s.stop_resizing());
         if let Some((is_bookmark, from, to)) = self.home.update(cx, |h, _| h.handle_mouse_up()) {
             let cmd = if is_bookmark {
