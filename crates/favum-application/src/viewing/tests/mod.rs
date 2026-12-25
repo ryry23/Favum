@@ -230,7 +230,7 @@ fn nav_expand_is_exclusive_persistent_and_separate_from_selection() {
     assert_eq!(s.folder().cloned(), Some("photos".into()));
     assert!(s.tree_open().is_none());
     s.execute(ViewerCommand::ToggleBranch("downloads".into()));
-    s.execute(ViewerCommand::OpenHome);
+    s.execute(ViewerCommand::CloseTab(0));
     assert!(s.is_home());
     assert_eq!(s.tab_count(), 1);
     s.execute(ViewerCommand::RemoveBookmark("photos/trip".into()));

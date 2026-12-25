@@ -31,7 +31,7 @@ pub enum ViewerCommand {
     CollapseTree,
     CollapseAllBranches,
     RevealCurrentFolder,
-    OpenHome,
+    NewHomeTab,
     BackgroundFolder(PathBuf),
     BackgroundItem(usize),
     ToggleBranch(PathBuf),

@@ -7,7 +7,7 @@ use metrics::{
     PREVIEW_HEIGHT, PREVIEW_WIDTH, TAB_GAP, TAB_ICON, TAB_PAD, TAB_TIP_DELAY, should_show_tab_tip,
     tab_close_right, tab_close_slot, tab_close_width, tip_bounds,
 };
-pub(crate) use metrics::{TabDrag, TabPreview, tab_margin, tab_tip_ready, tab_width};
+pub(crate) use metrics::{TAB_NEW, TabDrag, TabPreview, tab_margin, tab_tip_ready, tab_width};
 
 fn tab_icon(kind: TabKind, active: bool, icon_size: f32) -> Div {
     let glyph = match kind {

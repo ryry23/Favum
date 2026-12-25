@@ -362,4 +362,12 @@ mod tests {
         s.execute(ViewerCommand::SetThumbnailEdge(224));
         assert_eq!(saved.borrow().settings.thumbnail_edge, 224);
     }
+    #[test]
+    fn startup_without_saved_tabs_opens_one_home_tab() {
+        let (s, _, _) = setup();
+        assert_eq!(s.tab_count(), 1);
+        assert_eq!(s.active_index(), 0);
+        assert_eq!(s.tab_kind(0), crate::viewing::TabKind::Home);
+        assert!(s.is_home());
+    }
 }

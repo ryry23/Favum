@@ -92,7 +92,7 @@ fn allowed_while_picking(cmd: &ViewerCommand) -> bool {
         | ViewerCommand::MoveBookmark(..)
         | ViewerCommand::MoveLibrary(..)
         | ViewerCommand::RemoveLibrary(_)
-        | ViewerCommand::OpenHome
+        | ViewerCommand::NewHomeTab
         | ViewerCommand::BackgroundFolder(_)
         | ViewerCommand::BackgroundItem(_)
         | ViewerCommand::ToggleBranch(_)
@@ -234,7 +234,7 @@ fn picking_permission_table_covers_every_command_variant() {
             ActiveMode::List,
             ViewerCommand::CollapseTree,
         ),
-        ("OpenHome", ActiveMode::List, ViewerCommand::OpenHome),
+        ("NewHomeTab", ActiveMode::List, ViewerCommand::NewHomeTab),
         (
             "BackgroundFolder",
             ActiveMode::List,

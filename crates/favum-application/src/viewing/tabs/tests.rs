@@ -379,7 +379,8 @@ fn tab_kind_operation_table_covers_all_five_kinds() {
         // Item indices in `root/sub`: 0 = child folder, 1 = book.epub, 2 = clip.mp4, 3 = 0.png, 4 = 1.png, 5 = 2.png.
         match kind {
             TabKind::Home => {
-                s.execute(OpenHome);
+                s.execute(NewHomeTab);
+                s.execute(CloseTab(1));
             }
             TabKind::Folder => {
                 s.execute(Next); // None (default 0) + 1 => selection = Some(1)
@@ -1017,4 +1018,65 @@ fn media_back_and_forward_step_between_neighbor_media() {
     s.poll();
     assert_eq!(s.media_path(), Some(&PathBuf::from("r/b.mp4")));
     assert!(s.state().viewing);
+}
+
+#[test]
+fn new_home_tab_appends_and_selects_without_replacing_existing_tabs() {
+    use crate::viewing::TabKind;
+    use ViewerCommand::*;
+    let (mut s, _, _) = setup();
+    s.execute(OpenRoot("root".into()));
+    s.poll();
+    assert_eq!(s.tab_count(), 1);
+    assert_eq!(s.tab_kind(0), TabKind::Folder);
+
+    s.execute(NewHomeTab);
+    assert_eq!(s.tab_count(), 2);
+    assert_eq!(s.active_index(), 1);
+    assert_eq!(s.tab_kind(0), TabKind::Folder);
+    assert_eq!(s.tab_folder(0), Some(&PathBuf::from("root")));
+    assert_eq!(s.tab_kind(1), TabKind::Home);
+    assert!(s.is_home());
+
+    s.execute(NewHomeTab);
+    assert_eq!(s.tab_count(), 3);
+    assert_eq!(s.active_index(), 2);
+    assert_eq!(s.tab_kind(0), TabKind::Folder);
+    assert_eq!(s.tab_kind(1), TabKind::Home);
+    assert_eq!(s.tab_kind(2), TabKind::Home);
+}
+
+#[test]
+fn closing_the_last_non_home_tab_turns_it_into_home() {
+    use crate::viewing::TabKind;
+    use ViewerCommand::*;
+    let (mut s, _, _) = setup();
+    s.execute(OpenRoot("root".into()));
+    s.poll();
+    s.execute(CloseTab(0));
+    assert_eq!(s.tab_count(), 1);
+    assert_eq!(s.active_index(), 0);
+    assert_eq!(s.tab_kind(0), TabKind::Home);
+    assert!(s.folder().is_none());
+}
+
+#[test]
+fn last_home_tab_cannot_be_closed() {
+    use crate::viewing::TabKind;
+    use ViewerCommand::*;
+    let (mut s, _, _) = setup();
+    assert_eq!(s.tab_count(), 1);
+    assert_eq!(s.tab_kind(0), TabKind::Home);
+    s.execute(CloseTab(0));
+    assert_eq!(s.tab_count(), 1);
+    assert_eq!(s.tab_kind(0), TabKind::Home);
+
+    s.execute(NewHomeTab);
+    assert_eq!(s.tab_count(), 2);
+    s.execute(CloseTab(1));
+    assert_eq!(s.tab_count(), 1);
+    assert_eq!(s.tab_kind(0), TabKind::Home);
+    s.execute(CloseTab(0));
+    assert_eq!(s.tab_count(), 1);
+    assert_eq!(s.tab_kind(0), TabKind::Home);
 }

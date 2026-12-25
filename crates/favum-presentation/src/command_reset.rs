@@ -35,7 +35,7 @@ pub(super) fn reset_for(command: &ViewerCommand) -> Reset {
             | ViewerCommand::BackgroundLibrary(_)
             | ViewerCommand::OpenRoot(_)
             | ViewerCommand::OpenRecent(_)
-            | ViewerCommand::OpenHome
+            | ViewerCommand::NewHomeTab
             | ViewerCommand::OpenBookmark(_)
             | ViewerCommand::OpenLibrary(_)
             | ViewerCommand::CloseTab(_)
@@ -259,7 +259,7 @@ mod tests {
                 },
             ),
             (
-                ViewerCommand::OpenHome,
+                ViewerCommand::NewHomeTab,
                 Reset {
                     seek: true,
                     volume: true,
