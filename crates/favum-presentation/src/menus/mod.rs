@@ -523,8 +523,8 @@ fn display_mode_submenu(props: DisplayModeMenuProps, cx: &mut Context<Viewer>) -
     let mut sub = panel_width(left, y, sub_w);
     for (id, label, mode) in [
         ("single", "1枚表示", DisplayMode::Single),
-        ("to-left", "見開き（右→左）", DisplayMode::ToLeft),
-        ("to-right", "見開き（左→右）", DisplayMode::ToRight),
+        ("to-left", "見開き（右開き）", DisplayMode::ToLeft),
+        ("to-right", "見開き（左開き）", DisplayMode::ToRight),
     ] {
         let mark = if current == mode { "●" } else { "○" };
         sub = sub.child(check_row(id, mark, label).on_click(

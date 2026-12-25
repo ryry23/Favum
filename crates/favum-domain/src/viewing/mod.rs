@@ -7,9 +7,9 @@ pub use display_unit::{
 pub enum DisplayMode {
     #[default]
     Single,
-    /// 見開き（右→左）。先の画像を右に置く。
+    /// 見開き（右開き）。先の画像を右に置く。
     ToLeft,
-    /// 見開き（左→右）。先の画像を左に置く。
+    /// 見開き（左開き）。先の画像を左に置く。
     ToRight,
 }
 impl DisplayMode {
