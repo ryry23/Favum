@@ -13,12 +13,13 @@ pub(super) fn file_name_label(path: &Path) -> String {
 /// Splits a path's file name into `(stem, uppercase_ext)`.
 /// Dotfiles without a trailing extension keep the full name as stem.
 pub(super) fn file_name_parts(path: &Path) -> (String, Option<String>) {
-    let label = file_name_label(path);
+    let mut label = file_name_label(path);
     match label.rfind('.') {
-        Some(idx) if idx > 0 && idx + 1 < label.len() => (
-            label[..idx].to_string(),
-            Some(label[idx + 1..].to_ascii_uppercase()),
-        ),
+        Some(idx) if idx > 0 && idx + 1 < label.len() => {
+            let ext = label[idx + 1..].to_ascii_uppercase();
+            label.truncate(idx);
+            (label, Some(ext))
+        }
         _ => (label, None),
     }
 }

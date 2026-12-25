@@ -37,6 +37,6 @@
 - [ ] **D-32 [低] `command()` の no-op 時 `cx.notify()` / 不要な `title_bar` 更新削減**
 - [ ] **D-33 [低] `menus/` の毎フレーム `target.clone()` / `recent` クローン / `wrapped_path` キャッシュ**
 - [ ] **D-34 [低] `breadcrumb_segments` の `(root, current)` キャッシュ**
-- [ ] **D-35 [低] `file_name_parts` / `full_path`（遅延化） / `display_name` / `media_time_label` の毎フレーム文字列確保削減**
-- [ ] **D-37 [塵積] `image_pane/mod.rs` の `groups.insert(0, ...)` と空アニメ分岐、`sticky_nav_items` の一時 `Vec` 削減**
+- [x] **D-35 [低] `file_name_parts` / `full_path`（遅延化） / `display_name` / `media_time_label` の毎フレーム文字列確保削減**
+- [x] **D-37 [塵積] `image_pane/mod.rs` の `groups.insert(0, ...)` と空アニメ分岐、`sticky_nav_items` の一時 `Vec` 削減**
 - [ ] **D-38 [塵積] `render()` の `poll_and_sync()` を必要契機へ絞る検討**
