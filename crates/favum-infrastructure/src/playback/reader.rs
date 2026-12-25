@@ -33,7 +33,10 @@ enum SampleRead {
     Eos,
     Empty,
     Gap,
-    FormatChanged(Option<SampleData>),
+    FormatChanged {
+        data: Option<SampleData>,
+        eos: bool,
+    },
     Data(SampleData),
 }
 fn native_subtype(reader: &IMFSourceReader, stream_index: u32) -> String {
@@ -469,12 +472,15 @@ impl Opened {
                 }
                 SampleRead::Empty => break,
                 SampleRead::Gap => {}
-                SampleRead::FormatChanged(data) => {
+                SampleRead::FormatChanged { data, eos } => {
                     self.refresh_audio_format()?;
                     if let Some(SampleData { bytes, time }) = data
                         && let Some(audio) = &mut self.audio
                     {
                         audio.append_sample(time, &bytes, max_time);
+                    }
+                    if eos && let Some(audio) = &mut self.audio {
+                        audio.eos = true;
                     }
                     format_changes += 1;
                     if format_changes >= 8 {
@@ -571,10 +577,16 @@ impl Opened {
                 }
                 SampleRead::Empty => break,
                 SampleRead::Gap => {}
-                SampleRead::FormatChanged(data) => {
+                SampleRead::FormatChanged { data, eos } => {
                     self.refresh_video_format()?;
+                    if eos && let Some(video) = &mut self.video {
+                        video.eos = true;
+                    }
                     if let Some(SampleData { bytes, time }) = data {
                         self.store_pending_video(bytes, time);
+                        break;
+                    }
+                    if eos {
                         break;
                     }
                 }
@@ -621,7 +633,8 @@ impl Opened {
             None => None,
         };
         if flags & MF_SOURCE_READERF_CURRENTMEDIATYPECHANGED.0 as u32 != 0 {
-            return Ok(SampleRead::FormatChanged(data));
+            let eos = flags & MF_SOURCE_READERF_ENDOFSTREAM.0 as u32 != 0;
+            return Ok(SampleRead::FormatChanged { data, eos });
         }
         if let Some(data) = data {
             return Ok(SampleRead::Data(data));
