@@ -186,7 +186,16 @@ impl Viewer {
                     return;
                 }
                 let delta = f32::from(e.delta.pixel_delta(px(44.)).y);
+                let prev_offset = v.browser.read(cx).offset;
                 v.browser.update(cx, |b, _| b.offset -= delta);
+                if perf::enabled() {
+                    let precise = matches!(e.delta, ScrollDelta::Pixels(_));
+                    perf::write_fields(|| {
+                        format!(
+                            r#""kind":"list_scroll","delta":{delta:.2},"offset":{prev_offset:.1},"precise":{precise}"#
+                        )
+                    });
+                }
                 v.mark_scroll_active(cx);
                 cx.notify();
             }))
@@ -305,11 +314,26 @@ impl Viewer {
                 }
             }
         }
+        let mut drop_count = 0usize;
+        let mut drop_ms = 0.0f64;
+        let track_drop = perf::enabled();
         let (keep, missing) = self.image_cache.update(cx, |cache, _| {
             cache.prepare(&image_wanted, &overscan, |image| {
+                let start = track_drop.then(Instant::now);
                 let _ = window.drop_image(image);
+                if let Some(start) = start {
+                    drop_count += 1;
+                    drop_ms += perf::ms(start.elapsed());
+                }
             })
         });
+        if track_drop && drop_count > 0 && (drop_ms >= 1.0 || drop_count >= 10) {
+            perf::write_fields(|| {
+                format!(
+                    r#""kind":"image_drop","scope":"list","count":{drop_count},"drop_ms":{drop_ms:.3}"#
+                )
+            });
+        }
         if !scrolling {
             self.service.request_images(&keep, &image_wanted, missing);
         }

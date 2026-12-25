@@ -77,10 +77,26 @@ impl ImageCache {
                         } else {
                             self.animations.remove(&req);
                         }
-                        self.ready.insert(
-                            result.request,
-                            Arc::new(RenderImage::new(vec![image::Frame::new(buffer)])),
-                        );
+                        let build_start = super::perf::enabled().then(std::time::Instant::now);
+                        let bytes = buffer.as_raw().len();
+                        let w = image.size[0];
+                        let h = image.size[1];
+                        let render_image =
+                            Arc::new(RenderImage::new(vec![image::Frame::new(buffer)]));
+                        if let Some(start) = build_start {
+                            let build_ms = super::perf::ms(start.elapsed());
+                            if build_ms >= 2.0 || w.max(h) >= 1000 {
+                                let escaped = super::perf::json_escape(
+                                    &result.request.path.to_string_lossy(),
+                                );
+                                super::perf::write_fields(|| {
+                                    format!(
+                                        r#""kind":"image_accept","build_ms":{build_ms:.3},"w":{w},"h":{h},"bytes":{bytes},"path":"{escaped}""#
+                                    )
+                                });
+                            }
+                        }
+                        self.ready.insert(result.request, render_image);
                         let entries = self.ready_by_asset.entry(key).or_default();
                         if !entries.contains(&req) {
                             entries.push(req);

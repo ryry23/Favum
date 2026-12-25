@@ -307,6 +307,13 @@ impl Viewer {
         let should_step = self
             .image_pane
             .update(cx, |p, _| p.step_wheel(now, y, precise));
+        if perf::enabled() {
+            perf::write_fields(|| {
+                format!(
+                    r#""kind":"view_scroll","y":{y:.3},"precise":{precise},"stepped":{should_step}"#
+                )
+            });
+        }
         if !should_step {
             return;
         }
