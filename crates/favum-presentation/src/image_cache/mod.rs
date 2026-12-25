@@ -28,6 +28,13 @@ pub(super) struct ImageCache {
     displayed_ratios: Vec<f32>,
 }
 impl ImageCache {
+    pub fn is_empty(&self) -> bool {
+        self.ready.is_empty()
+            && self.animations.is_empty()
+            && self.errors.is_empty()
+            && self.displayed.is_empty()
+            && self.previous_frame.is_empty()
+    }
     /// Commit a whole display unit. A failed image is terminal, so it cannot
     /// keep the previous unit visible forever. Never retain another folder.
     pub fn present(&mut self, current: &[ImageRequest], ratios: &[f32]) {
