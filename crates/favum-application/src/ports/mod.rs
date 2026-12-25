@@ -6,7 +6,7 @@ use crate::{
     loading::{DecodedImage, ImageRequest, ImageResult},
     settings::AppSettings,
 };
-use favum_domain::image::{ImageList, ImageMetadata};
+use favum_domain::image::ImageMetadata;
 use std::{path::PathBuf, sync::Arc};
 
 #[derive(Clone)]
@@ -129,7 +129,11 @@ pub trait BackgroundPort {
     fn scan_folder(&mut self, epoch: Epoch, scope: PathBuf, path: PathBuf);
     fn scan_cover(&mut self, epoch: Epoch, scope: PathBuf, path: PathBuf);
     fn scan_tree(&mut self, epoch: Epoch, scope: PathBuf, path: PathBuf);
-    fn read_metadata(&mut self, generation: Generation, images: ImageList);
+    fn read_metadata(
+        &mut self,
+        generation: Generation,
+        contents: std::sync::Arc<crate::browsing::FolderContents>,
+    );
     fn read_frames(&mut self, generation: Generation, scope: PathBuf, path: PathBuf);
     fn set_generation(&mut self, generation: Generation);
     /// Replaces queued decodes. `display` never waits behind `prefetch`; each list is in priority order.

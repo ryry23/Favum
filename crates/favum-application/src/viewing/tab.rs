@@ -1,9 +1,10 @@
 use super::{TabKind, ViewerState, tab_content::TabContent};
+#[cfg(test)]
+use crate::ports::TabPreviewTarget;
 use crate::{
     browsing::{BrowserState, FolderContents},
     ids::OpenId,
     navigation::Navigation,
-    ports::TabPreviewTarget,
 };
 use std::{path::PathBuf, sync::Arc};
 
@@ -83,10 +84,11 @@ impl TabState {
         let Some(image) = c.images.get(index) else {
             return;
         };
+        let path = image.path.clone();
         self.browser.selection = c.image_item(index);
         self.nav
             .history
-            .remember(Some(image.path.clone()), self.nav.offset);
+            .remember(Some(path.clone()), self.nav.offset);
         self.nav.history.commit(folder, None);
         self.clear_home_trail();
         self.content = TabContent::Image(ViewerState {
@@ -94,23 +96,26 @@ impl TabState {
             selected: Some(index),
             ..Default::default()
         });
-        self.record_image();
+        self.nav.history.record_image(path);
     }
     pub(super) fn show_document(&mut self, path: PathBuf, from_list: bool) {
         let Some(folder) = self.folder().cloned() else {
             return;
         };
-        let Some(contents) = self.current().cloned() else {
-            return;
-        };
         if from_list {
+            let Some(contents) = self.current() else {
+                return;
+            };
             self.browser.selection = contents.index_of(&path);
             self.nav
                 .history
                 .remember(Some(path.clone()), self.nav.offset);
             self.nav.history.commit(folder, None);
             self.clear_home_trail();
+        } else if self.current().is_none() {
+            return;
         }
+        self.nav.history.record_image(path.clone());
         self.content = TabContent::Document {
             path,
             frames: 0,
@@ -120,25 +125,26 @@ impl TabState {
                 ..Default::default()
             },
         };
-        self.record_image();
     }
     pub(super) fn show_media(&mut self, path: PathBuf, from_list: bool) {
         let Some(folder) = self.folder().cloned() else {
             return;
         };
-        let Some(contents) = self.current().cloned() else {
-            return;
-        };
         if from_list {
+            let Some(contents) = self.current() else {
+                return;
+            };
             self.browser.selection = contents.index_of(&path);
             self.nav
                 .history
                 .remember(Some(path.clone()), self.nav.offset);
             self.nav.history.commit(folder, None);
             self.clear_home_trail();
+        } else if self.current().is_none() {
+            return;
         }
+        self.nav.history.record_image(path.clone());
         self.content = TabContent::Media { path };
-        self.record_image();
     }
     pub(super) fn kind(&self) -> TabKind {
         match &self.content {
@@ -184,7 +190,9 @@ impl TabState {
         })
         .unwrap_or_else(|| "一覧".into())
     }
-    pub(super) fn preview_target(&self) -> Option<TabPreviewTarget> {
+    pub(super) fn preview_target_ref(
+        &self,
+    ) -> Option<(&std::path::Path, &std::path::Path, Option<u32>)> {
         let frame = match &self.content {
             TabContent::Image(_) if self.image().is_some() => None,
             TabContent::Document { frames, viewer, .. } => {
@@ -195,9 +203,14 @@ impl TabState {
             }
             _ => return None,
         };
+        Some((self.root.as_deref()?, self.image()?.as_path(), frame))
+    }
+    #[cfg(test)]
+    pub(super) fn preview_target(&self) -> Option<TabPreviewTarget> {
+        let (root, path, frame) = self.preview_target_ref()?;
         Some(TabPreviewTarget {
-            root: self.root.clone()?,
-            path: self.image()?.clone(),
+            root: root.to_path_buf(),
+            path: path.to_path_buf(),
             frame,
         })
     }

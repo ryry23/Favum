@@ -136,16 +136,15 @@ impl ViewerService {
         }
         self.model.tab.browser.covers.get(folder).cloned().flatten()
     }
-    pub fn tree_folders(&self, folder: &Path) -> Vec<PathBuf> {
-        if let Some(contents) = self.contents(folder) {
-            return contents.folders.clone();
+    pub fn tree_folders(&self, folder: &Path) -> &[PathBuf] {
+        if let Some(contents) = self.model.tab.browser.contents.get(folder) {
+            return &contents.folders;
         }
         self.model
             .tree
             .branches
             .get(folder)
-            .cloned()
-            .unwrap_or_default()
+            .map_or(&[], Vec::as_slice)
     }
     pub fn restore_position(&self) -> (f32, bool) {
         (self.model.tab.nav.offset, self.model.tab.nav.reveal)

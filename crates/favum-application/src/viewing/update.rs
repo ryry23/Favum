@@ -119,8 +119,16 @@ impl ViewerService {
         index: Option<usize>,
         edge: u32,
     ) -> Option<crate::ids::PreviewId> {
-        let target = index.and_then(|i| self.model.tab_at(i)?.preview_target());
-        let update = self.model.preview.update(target, edge);
+        let tab_count = self.model.tab_count();
+        let target = index.filter(|&i| i < tab_count).and_then(|i| {
+            let tab = if i == self.model.background_tabs.active() {
+                &self.model.tab
+            } else {
+                self.model.background_tabs.get(i)?
+            };
+            tab.preview_target_ref()
+        });
+        let update = self.model.preview.update_ref(target, edge);
         if let Some(request) = update.effect {
             self.model.effects.push(Effect::TabPreview(request));
             self.flush_effects();
@@ -325,9 +333,9 @@ impl ViewerService {
         }
     }
     pub(super) fn execute_command(&mut self, command: ViewerCommand) {
-        if self.execute_shelf_or_tab_command(&command) {
+        let Some(command) = self.execute_shelf_or_tab_command(command) else {
             return;
-        }
+        };
         match command {
             ViewerCommand::OpenFolder(path) => {
                 if self.root().is_some_and(|root| contains(root, &path)) {
@@ -389,43 +397,43 @@ impl ViewerService {
         }
     }
 
-    fn execute_shelf_or_tab_command(&mut self, command: &ViewerCommand) -> bool {
+    fn execute_shelf_or_tab_command(&mut self, command: ViewerCommand) -> Option<ViewerCommand> {
         match command {
-            ViewerCommand::OpenRoot(path) => self.open_registered(path.clone()),
+            ViewerCommand::OpenRoot(path) => self.open_registered(path),
             ViewerCommand::OpenRecent(path) => {
-                tabs::queue_own_root(&mut self.model, &mut *self.store, path.clone(), true);
+                tabs::queue_own_root(&mut self.model, &mut *self.store, path, true);
             }
-            ViewerCommand::OpenBookmark(path) => self.open_bookmark(path.clone()),
-            ViewerCommand::OpenLibrary(path) => self.open_nav(path.clone()),
+            ViewerCommand::OpenBookmark(path) => self.open_bookmark(path),
+            ViewerCommand::OpenLibrary(path) => self.open_nav(path),
             ViewerCommand::BackgroundBookmark(path) => {
-                tabs::queue_bookmark(&mut self.model, &mut *self.store, path.clone());
+                tabs::queue_bookmark(&mut self.model, &mut *self.store, path);
             }
             ViewerCommand::BackgroundLibrary(path) => {
-                tabs::queue_own_root(&mut self.model, &mut *self.store, path.clone(), false);
+                tabs::queue_own_root(&mut self.model, &mut *self.store, path, false);
             }
             ViewerCommand::BackgroundFolder(path) => {
-                tabs::queue_folder(&mut self.model, &mut *self.store, path.clone());
+                tabs::queue_folder(&mut self.model, &mut *self.store, path);
             }
             ViewerCommand::BackgroundItem(i) if !self.state().viewing => {
-                tabs::open_item(&mut self.model, &mut *self.store, *i, true);
+                tabs::open_item(&mut self.model, &mut *self.store, i, true);
             }
-            ViewerCommand::AddBookmark(path) if self.can_bookmark(path) => {
-                self.add_bookmark(path.clone());
+            ViewerCommand::AddBookmark(path) if self.can_bookmark(&path) => {
+                self.add_bookmark(path);
             }
-            ViewerCommand::RemoveBookmark(path) => self.remove_bookmark(path.clone()),
-            ViewerCommand::MoveBookmark(from, to) => self.move_bookmark(*from, *to),
-            ViewerCommand::MoveLibrary(from, to) => self.move_library(*from, *to),
-            ViewerCommand::RemoveLibrary(path) => self.remove_library(path.clone()),
+            ViewerCommand::RemoveBookmark(path) => self.remove_bookmark(path),
+            ViewerCommand::MoveBookmark(from, to) => self.move_bookmark(from, to),
+            ViewerCommand::MoveLibrary(from, to) => self.move_library(from, to),
+            ViewerCommand::RemoveLibrary(path) => self.remove_library(path),
             ViewerCommand::ToggleBookmark(path)
-                if self.is_bookmarked(path) || self.can_bookmark(path) =>
+                if self.is_bookmarked(&path) || self.can_bookmark(&path) =>
             {
-                if self.is_bookmarked(path) {
-                    self.remove_bookmark(path.clone());
+                if self.is_bookmarked(&path) {
+                    self.remove_bookmark(path);
                 } else {
-                    self.add_bookmark(path.clone());
+                    self.add_bookmark(path);
                 }
             }
-            ViewerCommand::ToggleBranch(path) => self.toggle_nav(path.clone()),
+            ViewerCommand::ToggleBranch(path) => self.toggle_nav(path),
             ViewerCommand::CollapseTree => {
                 self.model.nav.collapse_root();
                 self.save();
@@ -441,14 +449,14 @@ impl ViewerService {
             }
             ViewerCommand::NewHomeTab => tabs::new_home_tab(&mut self.model, &mut *self.store),
             ViewerCommand::MoveTab(from, to) => {
-                tabs::move_tab(&mut self.model, &mut *self.store, *from, *to);
+                tabs::move_tab(&mut self.model, &mut *self.store, from, to);
             }
-            ViewerCommand::SelectTab(i) => tabs::select_tab(&mut self.model, &mut *self.store, *i),
-            ViewerCommand::CloseTab(i) => tabs::close_tab(&mut self.model, &mut *self.store, *i),
+            ViewerCommand::SelectTab(i) => tabs::select_tab(&mut self.model, &mut *self.store, i),
+            ViewerCommand::CloseTab(i) => tabs::close_tab(&mut self.model, &mut *self.store, i),
             ViewerCommand::RestoreTab => tabs::restore_tab(&mut self.model, &mut *self.store),
-            _ => return false,
+            other => return Some(other),
         }
-        true
+        None
     }
 
     fn execute_step_command(&mut self, command: ViewerCommand) {

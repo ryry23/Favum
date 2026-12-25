@@ -19,7 +19,7 @@ fn tabs_with(names: &[&str], active: usize, mru: &[usize]) -> Tabs {
         active,
         mru: mru.to_vec(),
         last_opened: None,
-        closed: Vec::new(),
+        closed: VecDeque::new(),
         queue: VecDeque::new(),
         sequence: OpenId::default(),
     }

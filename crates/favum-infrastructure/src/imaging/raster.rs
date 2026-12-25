@@ -1,4 +1,4 @@
-use super::row_binner::{bin_rows, bin_rows_png};
+use super::row_binner::bin_rows_png;
 use super::{MAX_SIDE, exceeds_alloc};
 use favum_application::loading::DecodedImage;
 use image::metadata::Orientation;
@@ -214,33 +214,32 @@ fn downscale_bmp(
     }
     let channels = (bits / 8) as usize;
     let stride = (width as usize * channels).div_ceil(4) * 4;
+    let row_bytes = width as usize * channels;
     let mut stored = vec![0u8; stride];
-    let mut source_y = 0u32;
-    let rgba = bin_rows(width, height, dst_w, dst_h, channels, |into| {
+    let mut binner = super::row_binner::RowBinner::new(width, height, dst_w, dst_h, channels);
+    for source_y in 0..height {
+        binner.begin_row(source_y);
         let file_row = if top_down {
             source_y
         } else {
             height - 1 - source_y
         };
-        source_y += 1;
         file.seek(SeekFrom::Start(
             u64::from(pixel_offset) + u64::from(file_row) * stride as u64,
         ))
         .map_err(|e| super::ImagingError::Message(e.to_string()))?;
         file.read_exact(&mut stored)
             .map_err(|e| super::ImagingError::Message(e.to_string()))?;
-        for (dst, src) in into
-            .chunks_exact_mut(channels)
-            .zip(stored.chunks_exact(channels))
-        {
-            dst[..3].copy_from_slice(&[src[2], src[1], src[0]]);
+        for px in stored[..row_bytes].chunks_exact_mut(channels) {
+            px.swap(0, 2);
             if channels == 4 {
                 // BI_RGB 32-bit BMP treats the 4th byte as reserved padding (often 0), so output opaque alpha.
-                dst[3] = 255;
+                px[3] = 255;
             }
         }
-        Ok(true)
-    })?;
+        binner.push_row(&stored[..row_bytes]);
+    }
+    let rgba = binner.finish()?;
     Ok(Some(DecodedImage::rgba(
         [dst_w as usize, dst_h as usize],
         rgba,

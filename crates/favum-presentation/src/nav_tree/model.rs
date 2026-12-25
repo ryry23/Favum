@@ -221,7 +221,8 @@ fn collect_tree(
     });
     if service.view_model().is_expanded(origin, &path) {
         service.ensure_tree(path.clone());
-        for child in service.view_model().tree_folders(&path) {
+        let children = service.view_model().tree_folders(&path).to_vec();
+        for child in children {
             collect_tree(service, origin, child, depth + 1, rows);
         }
     }
@@ -240,7 +241,8 @@ pub(super) fn nav_rows(service: &mut ViewerService) -> Vec<NavRow> {
         });
         if service.view_model().is_expanded(path, path) {
             service.ensure_tree(path.clone());
-            for child in service.view_model().tree_folders(path) {
+            let children = service.view_model().tree_folders(path).to_vec();
+            for child in children {
                 collect_tree(service, path, child, 1, &mut rows);
             }
         }

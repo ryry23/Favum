@@ -18,10 +18,19 @@ pub(super) struct PreviewUpdate {
 }
 
 impl PreviewState {
-    pub(super) fn update(&mut self, target: Option<TabPreviewTarget>, edge: u32) -> PreviewUpdate {
+    pub(super) fn update_ref(
+        &mut self,
+        target: Option<(&std::path::Path, &std::path::Path, Option<u32>)>,
+        edge: u32,
+    ) -> PreviewUpdate {
         let edge = edge.clamp(1, 512);
         if let Some(request) = &self.request {
-            if Some(&request.target) == target.as_ref() && request.edge == edge {
+            if let Some((root, path, frame)) = target
+                && request.target.root.as_path() == root
+                && request.target.path.as_path() == path
+                && request.target.frame == frame
+                && request.edge == edge
+            {
                 return PreviewUpdate {
                     id: Some(request.id),
                     effect: None,
@@ -35,9 +44,13 @@ impl PreviewState {
         }
         self.id = self.id.next();
         self.result = None;
-        self.request = target.map(|target| TabPreviewRequest {
+        self.request = target.map(|(root, path, frame)| TabPreviewRequest {
             id: self.id,
-            target,
+            target: TabPreviewTarget {
+                root: root.to_path_buf(),
+                path: path.to_path_buf(),
+                frame,
+            },
             edge,
         });
         let emitted = self.request.clone();

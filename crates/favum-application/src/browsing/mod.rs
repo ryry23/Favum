@@ -115,6 +115,18 @@ pub struct BrowserState {
     pub pending: HashSet<PathBuf>,
     pub pending_covers: HashSet<PathBuf>,
 }
+const MAX_CACHED_FOLDERS: usize = 128;
+const MAX_CACHED_COVERS: usize = 512;
+
+fn evict_excess<V>(map: &mut HashMap<PathBuf, V>, max: usize, keep: &std::path::Path) {
+    while map.len() >= max {
+        let Some(victim) = map.keys().find(|p| p.as_path() != keep).cloned() else {
+            break;
+        };
+        map.remove(&victim);
+    }
+}
+
 impl BrowserState {
     pub fn reset(&mut self) {
         self.epoch = self.epoch.next();
@@ -126,12 +138,18 @@ impl BrowserState {
     pub fn accept(&mut self, epoch: Epoch, folder: PathBuf, contents: FolderContents) {
         if epoch == self.epoch {
             self.pending.remove(&folder);
+            if !self.contents.contains_key(&folder) {
+                evict_excess(&mut self.contents, MAX_CACHED_FOLDERS, &folder);
+            }
             self.contents.insert(folder, Arc::new(contents));
         }
     }
     pub fn accept_cover(&mut self, epoch: Epoch, folder: PathBuf, image: Option<PathBuf>) {
         if epoch == self.epoch {
             self.pending_covers.remove(&folder);
+            if !self.covers.contains_key(&folder) {
+                evict_excess(&mut self.covers, MAX_CACHED_COVERS, &folder);
+            }
             self.covers.insert(folder, image);
         }
     }
@@ -141,15 +159,24 @@ impl BrowserState {
             src: &mut HashMap<PathBuf, V>,
             dst: &mut HashMap<PathBuf, V>,
             keep: Option<&std::path::Path>,
+            max: usize,
         ) {
             for (path, value) in std::mem::take(src) {
                 if keep == Some(path.as_path()) {
                     src.insert(path.clone(), value.clone());
                 }
+                if !dst.contains_key(&path) && dst.len() >= max {
+                    continue;
+                }
                 dst.entry(path).or_insert(value);
             }
         }
-        transfer(&mut old.contents, &mut self.contents, keep);
-        transfer(&mut old.covers, &mut self.covers, keep);
+        transfer(
+            &mut old.contents,
+            &mut self.contents,
+            keep,
+            MAX_CACHED_FOLDERS,
+        );
+        transfer(&mut old.covers, &mut self.covers, keep, MAX_CACHED_COVERS);
     }
 }

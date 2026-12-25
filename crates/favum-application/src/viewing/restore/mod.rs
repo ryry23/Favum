@@ -79,9 +79,13 @@ pub(super) fn snapshot(model: &Model) -> Vec<SavedTab> {
 }
 
 pub(super) fn snapshot_active(model: &Model) -> usize {
-    let persistable = |i: usize| model.tab_at(i).is_some_and(|tab| !tab.is_placeholder());
-    let chosen = if persistable(model.active_index()) {
-        model.active_index()
+    let tab_count = model.tab_count();
+    let persistable: Vec<bool> = (0..tab_count)
+        .map(|i| model.tab_at(i).is_some_and(|tab| !tab.is_placeholder()))
+        .collect();
+    let active = model.active_index();
+    let chosen = if persistable.get(active).copied().unwrap_or(false) {
+        active
     } else {
         model
             .background_tabs
@@ -89,11 +93,11 @@ pub(super) fn snapshot_active(model: &Model) -> usize {
             .iter()
             .rev()
             .copied()
-            .find(|&i| persistable(i))
-            .or_else(|| (0..model.tab_count()).rev().find(|&i| persistable(i)))
+            .find(|&i| persistable.get(i).copied().unwrap_or(false))
+            .or_else(|| persistable.iter().rposition(|&ok| ok))
             .unwrap_or(0)
     };
-    (0..chosen).filter(|&i| persistable(i)).count()
+    persistable.iter().take(chosen).filter(|&&ok| ok).count()
 }
 
 // Reuse the validated folder visitor. Scan each distinct directory once,

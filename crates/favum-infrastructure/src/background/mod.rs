@@ -12,7 +12,6 @@ use favum_application::{
     navigation::Destination,
     ports::{BackgroundEvent, BackgroundPort, MediaSnapshot, TabPreviewRequest},
 };
-use favum_domain::image::ImageList;
 use std::{
     path::PathBuf,
     sync::{
@@ -32,8 +31,8 @@ type Wake = Arc<dyn Fn() + Send + Sync>;
 
 pub struct WorkerBackend {
     preview: async_channel::Sender<Option<TabPreviewRequest>>,
-    cover_tx: Option<mpsc::Sender<CoverJob>>,
-    scope: Arc<Mutex<PathBuf>>,
+    cover_tx: Option<async_channel::Sender<CoverJob>>,
+    scope: Arc<Mutex<Arc<std::path::Path>>>,
     images: ImagePool,
     cover_timings: CoverTimings,
     generation: Arc<AtomicU64>,
@@ -47,13 +46,14 @@ pub struct WorkerBackend {
 
 impl WorkerBackend {
     pub fn new(wake: Wake) -> Self {
-        let scope = Arc::new(Mutex::new(PathBuf::new()));
+        let scope: Arc<Mutex<Arc<std::path::Path>>> =
+            Arc::new(Mutex::new(Arc::from(std::path::Path::new(""))));
         let current = scope.clone();
         let mut backend =
             Self::with_loader(wake, PixelOrder::Bgra, decoder_count(), move |request| {
-                let root = match request.scope.as_deref() {
-                    Some(scope) => scope.to_path_buf(),
-                    None => current.lock().unwrap().clone(),
+                let root: Arc<std::path::Path> = match request.scope.as_deref() {
+                    Some(scope) => Arc::from(scope),
+                    None => Arc::clone(&current.lock().unwrap()),
                 };
                 decode_scoped(
                     &root,
@@ -171,7 +171,7 @@ impl WorkerBackend {
         Self {
             preview,
             cover_tx: Some(cover_tx),
-            scope: Default::default(),
+            scope: Arc::new(Mutex::new(Arc::from(std::path::Path::new("")))),
             images: ImagePool {
                 queue,
                 timings: image_timings,
@@ -225,7 +225,7 @@ impl BackgroundPort for WorkerBackend {
         });
     }
     fn set_scope(&mut self, root: PathBuf) {
-        *self.scope.lock().unwrap() = root;
+        *self.scope.lock().unwrap() = Arc::from(root);
         super::document::clear_caches();
     }
     fn open_in_explorer(&mut self, scope: PathBuf, path: PathBuf) {
@@ -284,7 +284,7 @@ impl BackgroundPort for WorkerBackend {
     fn scan_cover(&mut self, epoch: Epoch, scope: PathBuf, path: PathBuf) {
         let enqueued_at = super::perf::enabled().then(Instant::now);
         if let Some(cover_tx) = &self.cover_tx {
-            let _ = cover_tx.send(CoverJob {
+            let _ = cover_tx.send_blocking(CoverJob {
                 epoch,
                 root: scope,
                 path,
@@ -344,15 +344,19 @@ impl BackgroundPort for WorkerBackend {
         });
         self.track_handle(handle);
     }
-    fn read_metadata(&mut self, generation: Generation, images: ImageList) {
+    fn read_metadata(
+        &mut self,
+        generation: Generation,
+        contents: Arc<favum_application::browsing::FolderContents>,
+    ) {
         let token = self.generation.clone();
         let stopped = self.stopped.clone();
         let tx = self.tx.clone();
         let wake = self.wake.clone();
         let handle = thread::spawn(move || {
-            let count = images.len();
+            let count = contents.images.len();
             let start = super::perf::enabled().then(Instant::now);
-            let metadata = header_list(images, generation.get(), &token, &stopped);
+            let metadata = header_list(contents, generation.get(), &token, &stopped);
             if let Some(start) = start {
                 let ms = super::perf::ms(start.elapsed());
                 let completed = metadata.is_some();
@@ -381,7 +385,7 @@ impl BackgroundPort for WorkerBackend {
         self.images.replace(display, prefetch);
     }
     fn open_media(&mut self, generation: Generation, path: PathBuf) {
-        let root = self.scope.lock().unwrap().clone();
+        let root = Arc::clone(&self.scope.lock().unwrap()).to_path_buf();
         self.player.open(generation.get(), root, path);
     }
     fn play_media(&mut self) {

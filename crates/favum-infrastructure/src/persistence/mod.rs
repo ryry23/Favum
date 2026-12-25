@@ -131,7 +131,7 @@ fn write_settings(directory: PathBuf, slot: Arc<(Mutex<SaveSlot>, Condvar)>) {
         };
         let mark = guard.queued;
         drop(guard);
-        if let Err(err) = write_file(&directory, &settings) {
+        if let Err(err) = write_file(&directory, settings) {
             eprintln!("設定の保存に失敗しました: {err}");
         }
         let mut guard = lock.lock().unwrap();
@@ -149,7 +149,7 @@ fn write_settings(directory: PathBuf, slot: Arc<(Mutex<SaveSlot>, Condvar)>) {
     }
 }
 
-fn write_file(directory: &Path, settings: &AppSettings) -> Result<(), String> {
+fn write_file(directory: &Path, settings: AppSettings) -> Result<(), String> {
     if thread::panicking() {
         return Err("異常終了中の設定更新を中止しました".into());
     }

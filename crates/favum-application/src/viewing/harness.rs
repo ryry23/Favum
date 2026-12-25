@@ -8,7 +8,7 @@ use crate::{
     ports::{BackgroundEvent, BackgroundPort, MediaSnapshot, SettingsStore, TabPreviewRequest},
     settings::AppSettings,
 };
-use favum_domain::image::{Image, ImageList};
+use favum_domain::image::Image;
 use std::{cell::RefCell, path::PathBuf, rc::Rc};
 
 #[derive(Clone, Debug, PartialEq)]
@@ -81,8 +81,11 @@ impl crate::ports::EffectRunner for FakeBackend {
                 Effect::ScanTree { epoch, scope, path } => {
                     self.scan_tree(epoch, scope, path);
                 }
-                Effect::ReadMetadata { generation, images } => {
-                    self.read_metadata(generation, images);
+                Effect::ReadMetadata {
+                    generation,
+                    contents,
+                } => {
+                    self.read_metadata(generation, contents);
                 }
                 Effect::ReadFrames {
                     generation,
@@ -213,7 +216,11 @@ impl BackgroundPort for FakeBackend {
             .push(Call::ReadFrames(generation.get(), path.clone()));
         io.outlines.push((generation.get(), path));
     }
-    fn read_metadata(&mut self, generation: Generation, _: ImageList) {
+    fn read_metadata(
+        &mut self,
+        generation: Generation,
+        _: std::sync::Arc<crate::browsing::FolderContents>,
+    ) {
         let mut io = self.0.borrow_mut();
         io.calls.push(Call::ReadMetadata(generation.get()));
         io.metadata_requests.push(generation.get());

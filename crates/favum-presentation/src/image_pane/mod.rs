@@ -198,7 +198,12 @@ impl Viewer {
                 displayed_animations,
             )
         };
-        let animated_images = self.sync_animations(&displayed, displayed_animations, window, cx);
+        let animated_images =
+            if displayed_animations.is_empty() && self.image_pane.read(cx).animations.is_empty() {
+                Vec::new()
+            } else {
+                self.sync_animations(&displayed, displayed_animations, window, cx)
+            };
         let rects = layout::placed(
             width - left,
             height - top,

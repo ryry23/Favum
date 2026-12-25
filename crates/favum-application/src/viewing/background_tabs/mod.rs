@@ -31,7 +31,7 @@ pub(super) struct Tabs {
     mru: Vec<usize>,
     /// Display index of the most recently inserted background tab in the current consecutive streak.
     last_opened: Option<usize>,
-    closed: Vec<ClosedTab>,
+    closed: VecDeque<ClosedTab>,
     queue: VecDeque<PendingOpen>,
     sequence: OpenId,
 }
@@ -218,14 +218,24 @@ impl Tabs {
         index
     }
 
-    pub(super) fn push_closed(&mut self, tab: TabState, index: usize, replaced_last_one: bool) {
+    pub(super) fn push_closed(&mut self, mut tab: TabState, index: usize, replaced_last_one: bool) {
         if tab.is_placeholder() {
             return;
         }
-        if self.closed.len() >= MAX_CLOSED_TABS {
-            self.closed.remove(0);
+        // Drop bulky caches when a tab moves into the closed-tab history;
+        // reopen re-scans the folder and recomputes spread units via settle().
+        tab.browser.contents.clear();
+        tab.browser.covers.clear();
+        tab.browser.pending.clear();
+        tab.browser.pending_covers.clear();
+        if let Some(viewer) = tab.content.viewer_mut() {
+            viewer.metadata.clear();
+            viewer.units = None;
         }
-        self.closed.push(ClosedTab {
+        if self.closed.len() >= MAX_CLOSED_TABS {
+            self.closed.pop_front();
+        }
+        self.closed.push_back(ClosedTab {
             tab,
             index,
             replaced_last_one,
@@ -233,7 +243,7 @@ impl Tabs {
     }
 
     pub(super) fn pop_closed(&mut self) -> Option<ClosedTab> {
-        self.closed.pop()
+        self.closed.pop_back()
     }
 
     pub(super) fn enqueue(&mut self, requested: PathBuf, own_root: bool) -> OpenId {

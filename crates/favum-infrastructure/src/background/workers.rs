@@ -7,12 +7,12 @@ use favum_application::{
     loading::{DecodedImage, ImageRequest, PixelOrder},
     ports::{BackgroundEvent, TabPreviewRequest},
 };
-use favum_domain::image::{ImageList, ImageMetadata};
+use favum_domain::image::ImageMetadata;
 use std::{
     collections::{HashMap, HashSet, VecDeque},
     path::{Path, PathBuf},
     sync::{
-        Arc, Mutex,
+        Arc,
         atomic::{AtomicBool, AtomicU64, Ordering},
         mpsc,
     },
@@ -149,18 +149,17 @@ pub(super) fn cover_pool(
     tx: mpsc::Sender<BackgroundEvent>,
     wake: Wake,
     timings: CoverTimings,
-) -> (mpsc::Sender<CoverJob>, Vec<thread::JoinHandle<()>>) {
-    let (job_tx, job_rx) = mpsc::channel::<CoverJob>();
-    let rx = Arc::new(Mutex::new(job_rx));
+) -> (async_channel::Sender<CoverJob>, Vec<thread::JoinHandle<()>>) {
+    let (job_tx, job_rx) = async_channel::unbounded::<CoverJob>();
     let mut handles = Vec::with_capacity(COVER_WORKERS);
     for _ in 0..COVER_WORKERS {
-        let rx = rx.clone();
+        let rx = job_rx.clone();
         let tx = tx.clone();
         let wake = wake.clone();
         let timings = timings.clone();
         handles.push(thread::spawn(move || {
             loop {
-                let Ok(job) = rx.lock().unwrap().recv() else {
+                let Ok(job) = rx.recv_blocking() else {
                     return;
                 };
                 let started_at = job.enqueued_at.map(|_| Instant::now());
@@ -203,19 +202,28 @@ pub(super) fn cover_pool(
 /// Folder scan already rejected links and checked the root, so each image skips canonicalize.
 /// The list stays in its original order. Two threads split it; either half aborting drops the result.
 pub(super) fn header_list(
-    mut images: ImageList,
+    contents: Arc<favum_application::browsing::FolderContents>,
     generation: u64,
     token: &Arc<AtomicU64>,
     stopped: &Arc<AtomicBool>,
 ) -> Option<Vec<ImageMetadata>> {
-    if images.len() < 16 {
-        return read_headers(images, generation, token, stopped);
+    let total = contents.images.len();
+    if total < 16 {
+        return read_headers(&contents.images, generation, token, stopped);
     }
-    let rest = images.split_off(images.len() / 2);
+    let mid = total / 2;
+    let contents_rest = Arc::clone(&contents);
     let token_rest = Arc::clone(token);
     let stopped_rest = Arc::clone(stopped);
-    let rest = thread::spawn(move || read_headers(rest, generation, &token_rest, &stopped_rest));
-    let first = read_headers(images, generation, token, stopped);
+    let rest = thread::spawn(move || {
+        read_headers(
+            &contents_rest.images[mid..],
+            generation,
+            &token_rest,
+            &stopped_rest,
+        )
+    });
+    let first = read_headers(&contents.images[..mid], generation, token, stopped);
     let second = rest.join().ok().flatten();
     let mut metadata = first?;
     metadata.extend(second?);
@@ -223,7 +231,7 @@ pub(super) fn header_list(
 }
 
 fn read_headers(
-    images: ImageList,
+    images: &[favum_domain::image::Image],
     generation: u64,
     token: &AtomicU64,
     stopped: &AtomicBool,
