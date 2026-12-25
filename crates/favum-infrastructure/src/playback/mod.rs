@@ -1,9 +1,11 @@
 mod worker;
 use worker::run;
-#[cfg(any(windows, test))]
+#[cfg(test)]
 use worker::video_frame_due;
 #[cfg(windows)]
 mod audio;
+#[cfg(windows)]
+mod audio_stream;
 mod cover;
 #[cfg(windows)]
 mod engine;
@@ -17,6 +19,8 @@ mod reader;
 mod state;
 #[cfg(windows)]
 mod sync;
+#[cfg(windows)]
+mod video_stream;
 
 use favum_application::{error::ViewerError, ports::MediaSnapshot};
 use std::{

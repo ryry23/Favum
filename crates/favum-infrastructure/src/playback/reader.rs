@@ -1,233 +1,32 @@
-use super::{
-    PlaybackError,
-    audio::AudioOut,
-    mf,
-    sync::{
-        PcmInputFormat, append_aligned_pcm, convert_to_pcm16, pcm_block_align, pcm_duration_seconds,
-    },
-    video_frame_due,
-};
-use std::{collections::VecDeque, path::Path, sync::Arc};
+use super::audio_stream::{AudioStream, read_audio_format};
+#[cfg(test)]
+use super::sync::PcmInputFormat;
+#[cfg(test)]
+use super::sync::pcm_duration_seconds;
+use super::video_stream::{PendingVideo, VideoFormat, VideoStream, read_video_format};
+#[cfg(test)]
+use super::video_stream::{resolve_video_stride, video_format_from_attributes};
+use super::{PlaybackError, audio::AudioOut, mf, worker::video_frame_due};
+use std::{path::Path, sync::Arc};
 use windows::{
     Win32::{
         Media::MediaFoundation::{
-            IMFMediaType, IMFSourceReader, MF_MT_AUDIO_BITS_PER_SAMPLE, MF_MT_AUDIO_NUM_CHANNELS,
-            MF_MT_AUDIO_SAMPLES_PER_SECOND, MF_MT_DEFAULT_STRIDE, MF_MT_FRAME_RATE,
-            MF_MT_FRAME_SIZE, MF_MT_MAJOR_TYPE, MF_MT_SUBTYPE, MF_PD_DURATION,
-            MF_SOURCE_READER_ANY_STREAM, MF_SOURCE_READER_FIRST_AUDIO_STREAM,
-            MF_SOURCE_READER_FIRST_VIDEO_STREAM, MF_SOURCE_READER_MEDIASOURCE,
-            MF_SOURCE_READERF_CURRENTMEDIATYPECHANGED, MF_SOURCE_READERF_ENDOFSTREAM,
-            MF_SOURCE_READERF_ERROR, MF_SOURCE_READERF_STREAMTICK, MFAudioFormat_Float,
-            MFAudioFormat_PCM, MFCreateMediaType, MFCreateSourceReaderFromURL, MFMediaType_Video,
-            MFVideoFormat_RGB32,
+            IMFSourceReader, MF_MT_AUDIO_NUM_CHANNELS, MF_MT_AUDIO_SAMPLES_PER_SECOND,
+            MF_MT_MAJOR_TYPE, MF_MT_SUBTYPE, MF_PD_DURATION, MF_SOURCE_READER_ANY_STREAM,
+            MF_SOURCE_READER_FIRST_AUDIO_STREAM, MF_SOURCE_READER_FIRST_VIDEO_STREAM,
+            MF_SOURCE_READER_MEDIASOURCE, MF_SOURCE_READERF_CURRENTMEDIATYPECHANGED,
+            MF_SOURCE_READERF_ENDOFSTREAM, MF_SOURCE_READERF_ERROR, MF_SOURCE_READERF_STREAMTICK,
+            MFAudioFormat_Float, MFAudioFormat_PCM, MFCreateMediaType, MFCreateSourceReaderFromURL,
+            MFMediaType_Video, MFVideoFormat_RGB32,
         },
         System::{Com::StructuredStorage::PROPVARIANT, Variant::VT_I8},
     },
     core::{GUID, HSTRING},
 };
 
-#[derive(Clone, Copy, Debug, PartialEq)]
-struct VideoFormat {
-    width: u32,
-    height: u32,
-    stride: i32,
-    frame_duration: f64,
-}
-
-struct VideoStream {
-    width: u32,
-    height: u32,
-    stride: i32,
-    pending: Option<PendingVideo>,
-    frame_duration: f64,
-    last_time: f64,
-    started: bool,
-    first_frame: Option<Arc<Vec<u8>>>,
-    eos: bool,
-}
-
-impl VideoStream {
-    fn new(format: VideoFormat) -> Self {
-        Self {
-            width: format.width,
-            height: format.height,
-            stride: format.stride,
-            pending: None,
-            frame_duration: format.frame_duration,
-            last_time: 0.,
-            started: false,
-            first_frame: None,
-            eos: false,
-        }
-    }
-
-    fn format(&self) -> VideoFormat {
-        VideoFormat {
-            width: self.width,
-            height: self.height,
-            stride: self.stride,
-            frame_duration: self.frame_duration,
-        }
-    }
-
-    fn update_format(&mut self, format: VideoFormat) {
-        if self.width != format.width
-            || self.height != format.height
-            || self.stride != format.stride
-        {
-            self.pending = None;
-        }
-        self.width = format.width;
-        self.height = format.height;
-        self.stride = format.stride;
-        self.frame_duration = format.frame_duration;
-    }
-
-    fn reset_for_seek(&mut self, seconds: f64) {
-        self.pending = None;
-        self.eos = false;
-        self.last_time = seconds.max(0.);
-        self.started = false;
-    }
-
-    fn normalized_time(&self, time: f64) -> f64 {
-        if !self.started || time > self.last_time {
-            time.max(0.)
-        } else {
-            self.last_time + self.frame_duration
-        }
-    }
-
-    fn pack_frame_with(format: VideoFormat, bytes: &[u8]) -> Option<Vec<u8>> {
-        let width = format.width as usize;
-        let height = format.height as usize;
-        let row_bytes = width.checked_mul(4)?;
-        let stride = if format.stride == 0 {
-            i32::try_from(row_bytes).ok()?
-        } else {
-            format.stride
-        };
-        let src_stride = stride.unsigned_abs() as usize;
-        let needed = src_stride.checked_mul(height)?;
-        if width == 0 || height == 0 || src_stride < row_bytes || bytes.len() < needed {
-            return None;
-        }
-        let total = row_bytes.checked_mul(height)?;
-        let mut out = vec![0u8; total];
-        for y in 0..height {
-            let src_y = if stride < 0 { height - 1 - y } else { y };
-            let src = src_y * src_stride;
-            let dst = y * row_bytes;
-            out[dst..dst + row_bytes].copy_from_slice(&bytes[src..src + row_bytes]);
-        }
-        Some(out)
-    }
-}
-
-struct AudioStream {
-    out: Option<AudioOut>,
-    pending: VecDeque<u8>,
-    sample_rate: u32,
-    channels: u16,
-    input_format: PcmInputFormat,
-    clock_offset: f64,
-    queued_until: f64,
-    eos: bool,
-}
-
-impl AudioStream {
-    fn new(sample_rate: u32, channels: u16, input_format: PcmInputFormat) -> Self {
-        Self {
-            out: None,
-            pending: VecDeque::new(),
-            sample_rate,
-            channels,
-            input_format,
-            clock_offset: 0.,
-            queued_until: 0.,
-            eos: false,
-        }
-    }
-
-    fn update_format(
-        &mut self,
-        sample_rate: u32,
-        channels: u16,
-        input_format: PcmInputFormat,
-    ) -> bool {
-        let sample_rate = sample_rate.max(1);
-        let channels = channels.max(1);
-        let changed = self.sample_rate != sample_rate || self.channels != channels;
-        self.input_format = input_format;
-        if changed {
-            let pending_secs =
-                pcm_duration_seconds(self.pending.len(), self.sample_rate, self.channels);
-            self.queued_until = (self.queued_until - pending_secs).max(0.);
-            self.sample_rate = sample_rate;
-            self.channels = channels;
-            self.pending.clear();
-        }
-        changed
-    }
-
-    fn reset_for_seek(&mut self, seconds: f64) {
-        self.pending.clear();
-        self.clock_offset = 0.;
-        self.queued_until = seconds.max(0.);
-        self.eos = false;
-    }
-
-    fn append_sample(&mut self, time: f64, bytes: &[u8], max_time: f64) {
-        let converted = if self.input_format == PcmInputFormat::I16 {
-            None
-        } else {
-            Some(convert_to_pcm16(self.input_format, bytes))
-        };
-        let pcm = converted.as_deref().unwrap_or(bytes);
-        self.queued_until = append_aligned_pcm(
-            &mut self.pending,
-            self.queued_until,
-            time,
-            pcm,
-            self.sample_rate,
-            self.channels,
-            max_time,
-        );
-    }
-
-    fn bytes_per_second(&self) -> usize {
-        self.out
-            .as_ref()
-            .map(AudioOut::bytes_per_second)
-            .unwrap_or(self.sample_rate as usize * pcm_block_align(self.channels))
-    }
-
-    fn drained(&self) -> bool {
-        let pending_empty = match &self.out {
-            Some(out) => self.pending.len() < out.block_align(),
-            None => self.pending.is_empty(),
-        };
-        self.eos && pending_empty && self.out.as_ref().map(AudioOut::drained).unwrap_or(true)
-    }
-}
-
-pub(super) struct Opened {
-    reader: IMFSourceReader,
-    pub duration: f64,
-    pub ended: bool,
-    video: Option<VideoStream>,
-    audio: Option<AudioStream>,
-    volume: f32,
-}
-
-struct PendingVideo {
+pub(super) struct SampleData {
     bytes: Vec<u8>,
-    time: f64,
-}
-
-struct SampleData {
-    bytes: Vec<u8>,
-    time: f64,
+    pub(super) time: f64,
 }
 
 enum SampleRead {
@@ -237,57 +36,6 @@ enum SampleRead {
     FormatChanged(Option<SampleData>),
     Data(SampleData),
 }
-
-fn resolve_video_stride(width: u32, default_stride: Option<u32>) -> Result<i32, PlaybackError> {
-    match default_stride {
-        Some(value) => Ok(value as i32),
-        None => width
-            .checked_mul(4)
-            .and_then(|v| i32::try_from(v).ok())
-            .ok_or(PlaybackError::UnsupportedFile),
-    }
-}
-
-fn video_format_from_attributes(
-    packed_size: u64,
-    default_stride: Option<u32>,
-    frame_rate: Option<u64>,
-) -> Result<VideoFormat, PlaybackError> {
-    let width = (packed_size >> 32) as u32;
-    let height = packed_size as u32;
-    let stride = resolve_video_stride(width, default_stride)?;
-    let mut frame_duration = 1. / 30.;
-    if let Some(rate) = frame_rate {
-        let numerator = (rate >> 32) as u32;
-        let denominator = rate as u32;
-        if numerator > 0 && denominator > 0 {
-            frame_duration = f64::from(denominator) / f64::from(numerator);
-        }
-    }
-    if width == 0 || height == 0 {
-        return Err(PlaybackError::UnsupportedFile);
-    }
-    Ok(VideoFormat {
-        width,
-        height,
-        stride,
-        frame_duration,
-    })
-}
-
-fn read_video_format(media_type: &IMFMediaType) -> Result<VideoFormat, PlaybackError> {
-    // SAFETY: media_type is a valid IMFMediaType on this playback thread.
-    unsafe {
-        let packed = media_type.GetUINT64(&MF_MT_FRAME_SIZE).map_err(|err| {
-            mf::log_error("video GetUINT64(MF_MT_FRAME_SIZE)", &err);
-            PlaybackError::UnsupportedFile
-        })?;
-        let default_stride = media_type.GetUINT32(&MF_MT_DEFAULT_STRIDE).ok();
-        let frame_rate = media_type.GetUINT64(&MF_MT_FRAME_RATE).ok();
-        video_format_from_attributes(packed, default_stride, frame_rate)
-    }
-}
-
 fn native_subtype(reader: &IMFSourceReader, stream_index: u32) -> String {
     // SAFETY: reader was created on this playback thread.
     unsafe {
@@ -305,37 +53,13 @@ fn file_label(path: &Path) -> String {
         .unwrap_or("<unknown>")
         .to_string()
 }
-
-fn read_audio_format(
-    media_type: &IMFMediaType,
-    fallback_rate: u32,
-    fallback_channels: u16,
-) -> Result<(u32, u16, PcmInputFormat), PlaybackError> {
-    // SAFETY: media_type is a valid IMFMediaType on this playback thread.
-    unsafe {
-        let sample_rate = media_type
-            .GetUINT32(&MF_MT_AUDIO_SAMPLES_PER_SECOND)
-            .unwrap_or(fallback_rate)
-            .max(1);
-        let channels = media_type
-            .GetUINT32(&MF_MT_AUDIO_NUM_CHANNELS)
-            .unwrap_or(u32::from(fallback_channels))
-            .max(1) as u16;
-        let subtype = media_type
-            .GetGUID(&MF_MT_SUBTYPE)
-            .map_err(|_| PlaybackError::UnsupportedFile)?;
-        let is_float = mf::is_float_subtype(&subtype);
-        if !is_float && !mf::is_pcm_subtype(&subtype) {
-            return Err(PlaybackError::UnsupportedFile);
-        }
-        let default_bits = if is_float { 32 } else { 16 };
-        let bits = media_type
-            .GetUINT32(&MF_MT_AUDIO_BITS_PER_SAMPLE)
-            .unwrap_or(default_bits);
-        let input_format =
-            PcmInputFormat::from_mf(is_float, bits).ok_or(PlaybackError::UnsupportedFile)?;
-        Ok((sample_rate, channels, input_format))
-    }
+pub(super) struct Opened {
+    pub(super) reader: IMFSourceReader,
+    pub duration: f64,
+    pub ended: bool,
+    pub(super) video: Option<VideoStream>,
+    pub(super) audio: Option<AudioStream>,
+    pub(super) volume: f32,
 }
 
 impl Opened {

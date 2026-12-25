@@ -1,4 +1,5 @@
 use super::*;
+use crate::playback::sync::pcm_block_align;
 
 #[test]
 fn resolve_video_stride_rejects_overflow_boundaries() {

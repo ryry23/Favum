@@ -435,7 +435,7 @@ flowchart TD
 
 | 指標 | Before（2026-12-25 時点） | After（全フェーズ完了時） | 現状（Part 3 最終時点） |
 |---|---|---|---|
-| `impl ViewerService` 分散ファイル数 | 8 ファイル | 3 ファイル以下 | 8 ファイル（長大関数分割・`Model::posted` 内部化済み。集約のみ別 PR 推奨） |
+| `impl ViewerService` 分散ファイル数 | 8 ファイル | 3 ファイル以下 | 8 ファイル（長大関数分割・`Model::posted` 内部化済み。集約は API 設計判断待ち） |
 | `Viewer` からの子 Entity 直接フィールド書換 | 5 Entity | 0 Entity | 0 Entity（完全解消済み） |
 | 120 行超の描画組み立て関数 | 4 関数 | 0 関数 | 0 関数（解消済み） |
 | `theme.rs` 外の色直書き | 3 箇所（`folder_card.rs`） | 0 箇所 | 0 箇所（解消済み） |
@@ -446,4 +446,4 @@ flowchart TD
 | JPEG デコード実装の重複 | 2 経路 | 1 ヘルパー | 1 ヘルパー（`imaging/jpeg.rs` へ統合済み） |
 | `imaging/raster.rs` の単体テスト | 0 件 | 主要経路・境界値を網羅 | 2 件追加済み |
 | `favum-presentation` の `unsafe` | 3 箇所（2 ファイル） | 2 箇所（`window.rs` のみ） | 2 箇所（`breadcrumb.rs` 解消済み） |
-| モジュール・テスト分割 | 未分離 | 分離済み | `background_tabs`, `restore`, `layout`, `persistence`, `document`, `imaging/{jpeg,gif,row_binner,tests}`, `filesystem/{natural,os,tests}`, `background/image_pool`, `playback/{worker,reader_tests}`, `theme/palettes`, `menus/{target_menus,submenus}`, `image_pane/media`, `tab_strip/preview`, `viewing/{tests,visit/tests,tabs/tests}` 完了 |
+| モジュール・テスト分割 | 未分離 | 分離済み | 全対象ファイル完了（`browser/tile`, `playback/{video_stream,audio_stream,worker,reader_tests}`, `menus/{target_menus,submenus}`, `image_pane/media`, `tab_strip/preview`, `theme/palettes`, `layout/tests`, `persistence/tests`, `document/{cache,tests}`, `imaging/{jpeg,gif,row_binner,tests}`, `filesystem/{natural,os,tests}`, `background/image_pool`, `viewing/{background_tabs,restore,tests,visit/tests,tabs/tests}`） |
