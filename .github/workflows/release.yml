@@ -26,6 +26,10 @@ jobs:
           if (!$fxc) { throw 'Windows SDK x64 fxc.exe is missing' }
           "GPUI_FXC_PATH=$($fxc.FullName)" >> $env:GITHUB_ENV
 
+      - uses: Swatinem/rust-cache@v2.9.3
+        with:
+          shared-key: release
+
       - name: Test and build Windows x64
         shell: pwsh
         run: ./verify.ps1 -Scope All
