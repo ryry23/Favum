@@ -322,10 +322,7 @@ fn full<R: BufRead + Seek>(
 }
 fn fit(img: DynamicImage, edge: u32) -> DecodedImage {
     // The view scales up at draw time, so a smaller file stays at its own size.
-    match img {
-        DynamicImage::ImageRgb8(rgb) => raster::shrink_rgb(rgb, edge),
-        other => raster::shrink(other.into_rgba8(), edge),
-    }
+    raster::shrink(img.into_rgba8(), edge)
 }
 fn exceeds_alloc(width: u32, height: u32, channels: u64) -> bool {
     u64::from(width)

@@ -18,54 +18,6 @@ pub(super) fn fitted_size(width: u32, height: u32, edge: u32) -> Option<(u32, u3
     })
 }
 
-/// Shrink an RGB24 image directly in 3-channel space and pack into BGRA in a single pass.
-pub(super) fn shrink_rgb(src: image::RgbImage, edge: u32) -> DecodedImage {
-    let Some((dst_w, dst_h)) = fitted_size(src.width(), src.height(), edge) else {
-        let size = [src.width() as usize, src.height() as usize];
-        return DecodedImage::bgra(size, rgb_to_bgra(&src.into_raw()));
-    };
-    use fast_image_resize::{
-        FilterType, IntoImageView, PixelType, ResizeAlg, ResizeOptions, Resizer, images::Image,
-    };
-    let pixel = src.pixel_type().unwrap_or(PixelType::U8x3);
-    let mut dest = Image::new(dst_w, dst_h, pixel);
-    let options = ResizeOptions::new().resize_alg(ResizeAlg::Convolution(FilterType::Bilinear));
-    thread_local! {
-        static RESIZER: std::cell::RefCell<Resizer> = std::cell::RefCell::new(Resizer::new());
-    }
-    let ok = RESIZER.with(|resizer| {
-        resizer
-            .borrow_mut()
-            .resize(&src, &mut dest, &options)
-            .is_ok()
-    });
-    if ok {
-        return DecodedImage::bgra(
-            [dst_w as usize, dst_h as usize],
-            rgb_to_bgra(&dest.into_vec()),
-        );
-    }
-    let mut bgra = Vec::with_capacity((dst_w * dst_h * 4) as usize);
-    for y in 0..dst_h {
-        let sy = y * src.height() / dst_h;
-        for x in 0..dst_w {
-            let sx = x * src.width() / dst_w;
-            let p = src.get_pixel(sx, sy).0;
-            bgra.extend_from_slice(&[p[2], p[1], p[0], 255]);
-        }
-    }
-    DecodedImage::bgra([dst_w as usize, dst_h as usize], bgra)
-}
-
-fn rgb_to_bgra(rgb: &[u8]) -> Vec<u8> {
-    let pixels = rgb.len() / 3;
-    let mut bgra = Vec::with_capacity(pixels * 4);
-    for p in rgb.as_chunks::<3>().0 {
-        bgra.extend_from_slice(&[p[2], p[1], p[0], 255]);
-    }
-    bgra
-}
-
 /// Shrink an RGBA image on this thread. SIMD stays inside the resizer and does not spawn work.
 pub(super) fn shrink(src: image::RgbaImage, edge: u32) -> DecodedImage {
     let Some((dst_w, dst_h)) = fitted_size(src.width(), src.height(), edge) else {
