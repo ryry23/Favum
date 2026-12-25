@@ -90,3 +90,113 @@ pub(super) fn decorate(container: Stateful<Div>, card: FolderCard) -> Stateful<D
         .child(preview)
         .child(label_bar)
 }
+
+pub(super) fn ext_chip(ext: String, overlay: bool) -> Div {
+    let bg = if overlay {
+        rgba((theme::bg_active() << 8) | 0xeb)
+    } else {
+        rgba((theme::bg_active() << 8) | 0xff)
+    };
+    div()
+        .flex_none()
+        .px(px(5.))
+        .py(px(2.))
+        .rounded(px(4.))
+        .border_1()
+        .border_color(rgb(theme::border_thumb_hover()))
+        .bg(bg)
+        .text_size(px(10.))
+        .line_height(px(12.))
+        .text_color(rgb(theme::text_secondary()))
+        .child(ext)
+}
+
+/// Applies the shared bottom label bar to non-folder icon tiles (books, media, executables).
+pub(super) fn decorate_icon_card(
+    container: Stateful<Div>,
+    icon: AnyElement,
+    stem: String,
+    ext: Option<String>,
+) -> Stateful<Div> {
+    let preview = div()
+        .relative()
+        .flex_1()
+        .w_full()
+        .min_h_0()
+        .p(px(PREVIEW_PAD))
+        .flex()
+        .items_center()
+        .justify_center()
+        .overflow_hidden()
+        .child(icon);
+
+    let label_bar = div()
+        .flex_none()
+        .h(px(LABEL_HEIGHT))
+        .w_full()
+        .px(px(6.))
+        .flex()
+        .items_center()
+        .gap_1()
+        .child(
+            div()
+                .flex_1()
+                .min_w_0()
+                .text_sm()
+                .text_color(rgb(theme::text_nav_root()))
+                .truncate()
+                .child(stem),
+        )
+        .children(ext.map(|e| ext_chip(e, false)));
+
+    container
+        .flex()
+        .flex_col()
+        .overflow_hidden()
+        .child(preview)
+        .child(label_bar)
+}
+
+/// Translucent bottom label overlay shown only while hovering an image tile.
+pub(super) fn image_label_overlay(stem: String, ext: Option<String>, compact: bool) -> Div {
+    let mut bar = div()
+        .absolute()
+        .left_0()
+        .right_0()
+        .bottom_0()
+        .h(px(LABEL_HEIGHT))
+        .px(px(6.))
+        .flex()
+        .items_center()
+        .gap_1()
+        .bg(rgba((theme::bg_seek_rail() << 8) | 0xdc));
+
+    if compact {
+        if let Some(e) = ext {
+            bar = bar.justify_end().child(ext_chip(e, true));
+        } else {
+            bar = bar.child(
+                div()
+                    .flex_1()
+                    .min_w_0()
+                    .text_xs()
+                    .text_color(rgb(theme::text_primary()))
+                    .truncate()
+                    .child(stem),
+            );
+        }
+    } else {
+        bar = bar
+            .child(
+                div()
+                    .flex_1()
+                    .min_w_0()
+                    .text_sm()
+                    .text_color(rgb(theme::text_primary()))
+                    .truncate()
+                    .child(stem),
+            )
+            .children(ext.map(|e| ext_chip(e, true)));
+    }
+    bar
+}

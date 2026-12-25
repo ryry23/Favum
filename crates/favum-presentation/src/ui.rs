@@ -10,6 +10,19 @@ pub(super) fn file_name_label(path: &Path) -> String {
         .into_owned()
 }
 
+/// Splits a path's file name into `(stem, uppercase_ext)`.
+/// Dotfiles without a trailing extension keep the full name as stem.
+pub(super) fn file_name_parts(path: &Path) -> (String, Option<String>) {
+    let label = file_name_label(path);
+    match label.rfind('.') {
+        Some(idx) if idx > 0 && idx + 1 < label.len() => (
+            label[..idx].to_string(),
+            Some(label[idx + 1..].to_ascii_uppercase()),
+        ),
+        _ => (label, None),
+    }
+}
+
 /// Shared surface for floating panels (menus, popups, previews).
 pub(super) fn popup() -> Div {
     div()
@@ -132,4 +145,38 @@ pub(super) fn nav_toggle_button(
             on_toggle(window, cx);
         })
         .into_any_element()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::file_name_parts;
+    use std::path::Path;
+
+    #[test]
+    fn splits_stem_and_uppercase_extension() {
+        assert_eq!(
+            file_name_parts(Path::new(r"D:\photos\DSC_0142.arw")),
+            ("DSC_0142".into(), Some("ARW".into()))
+        );
+        assert_eq!(
+            file_name_parts(Path::new("archive.tar.gz")),
+            ("archive.tar".into(), Some("GZ".into()))
+        );
+    }
+
+    #[test]
+    fn keeps_dotfiles_and_extensionless_names_as_stem() {
+        assert_eq!(
+            file_name_parts(Path::new(".gitignore")),
+            (".gitignore".into(), None)
+        );
+        assert_eq!(
+            file_name_parts(Path::new("README")),
+            ("README".into(), None)
+        );
+        assert_eq!(
+            file_name_parts(Path::new("trailing.")),
+            ("trailing.".into(), None)
+        );
+    }
 }
