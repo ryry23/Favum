@@ -11,7 +11,6 @@ const SCROLL_SETTLE_MS: u64 = 50;
 struct TileItem {
     index: usize,
     is_selected: bool,
-    scrolling: bool,
 }
 
 fn tile_shell(index: usize, grid: &GridLayout, is_selected: bool) -> Stateful<Div> {
@@ -311,7 +310,6 @@ impl Viewer {
                     TileItem {
                         index: i,
                         is_selected: selected == Some(i),
-                        scrolling,
                     },
                     &grid_layout,
                     &mut image_wanted,
@@ -324,7 +322,7 @@ impl Viewer {
         let mut drop_count = 0usize;
         let mut drop_ms = 0.0f64;
         let track_drop = perf::enabled();
-        let (keep, missing) = self.image_cache.update(cx, |cache, _| {
+        let (keep, mut missing) = self.image_cache.update(cx, |cache, _| {
             cache.prepare(&image_wanted, &overscan, |image| {
                 let start = track_drop.then(Instant::now);
                 let _ = window.drop_image(image);
@@ -341,9 +339,10 @@ impl Viewer {
                 )
             });
         }
-        if !scrolling {
-            self.service.request_images(&keep, &image_wanted, missing);
+        if scrolling {
+            missing.retain(|r| image_wanted.contains(r));
         }
+        self.service.request_images(&keep, &image_wanted, missing);
         if let Some(e) = self.service.view_model().error()
             && self.service.view_model().tab_count() > 0
         {
@@ -397,7 +396,7 @@ impl Viewer {
                 request_edge,
             ))
         });
-        if !item.scrolling && cover.is_none() {
+        if cover.is_none() {
             self.service.request_cover(folder);
         }
         let image = cover
