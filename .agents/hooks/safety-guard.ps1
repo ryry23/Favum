@@ -13,13 +13,32 @@ try {
         exit 0
     }
 
-    if ($cmd -match '\bgit(\.exe)?\b.*\bpush\b') {
+    if ($cmd -match '\bgit(\.exe)?\b.*\btag\b') {
         $out = @{
-            decision = 'ask'
-            reason   = 'git push はユーザーから明示的に依頼されたときだけ実行します（AGENTS.md）。'
+            decision = 'deny'
+            reason   = 'タグ作成・削除は禁止です（AGENTS.md）。'
         } | ConvertTo-Json -Compress
         Write-Output $out
         exit 0
+    }
+
+    if ($cmd -match '\bgit(\.exe)?\b.*\bpush\b') {
+        $denyReason = $null
+        if ($cmd -match '(--force-with-lease|--force|(^|\s)-f(\s|$))') {
+            $denyReason = 'force push は禁止です（AGENTS.md）。'
+        } elseif ($cmd -match '(--tags|--follow-tags|refs/tags/)') {
+            $denyReason = 'タグの push は禁止です（AGENTS.md）。'
+        } elseif ($cmd -match '(^|[\s:/])main(\s|:|$)') {
+            $denyReason = 'main への push は禁止です（AGENTS.md）。'
+        }
+        if ($denyReason) {
+            $out = @{
+                decision = 'deny'
+                reason   = $denyReason
+            } | ConvertTo-Json -Compress
+            Write-Output $out
+            exit 0
+        }
     }
 
     if ($cmd -match '\b(rustup|cargo\s+install)\b') {
