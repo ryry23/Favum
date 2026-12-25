@@ -8,8 +8,8 @@ globs: "**/*.rs"
 
 - 整形は `rustfmt.toml` と `cargo fmt` だけ。桁を手で揃えない。
 - 検証は `favum-verify` スキルに従う。
-- 大きさの目安は、ファイルの本体（テストを除く）が 400 行、関数が 80 行（組み立て関数は 120 行）、テストモジュールが 300 行、1 つの型の `impl` を置くファイルが 3 ファイルまで。超えたら責務ごとに分ける。ファイルを分けない理由があれば先頭のコメントに書く。テストモジュールが超えたら `<module>/tests.rs` に出す。
-- lint はルートの `Cargo.toml` の `[workspace.lints]` で管理し、各クレートで `[lints] workspace = true` を使う。抑止は `#[expect(lint, reason = "...")]` だけを使い、`#[allow(...)]` は使わない。関数の長さは `clippy::too_many_lines`（閾値はルートの `clippy.toml` で `too-many-lines-threshold = 120`）で検査する。
+- 大きさの目安は、ファイルの本体（テストを除く）が 400 行、テストモジュールが 300 行、1 つの型の `impl` を置くファイルが 3 ファイルまで。関数は 80 行を分割検討の目安とし、120 行を機械検査の上限とする。超えたら責務ごとに分ける。ファイルを分けない理由があれば先頭のコメントに書く。テストモジュールが超えたら `<module>/tests.rs` に出す。
+- lint はルートの `Cargo.toml` の `[workspace.lints]` で管理し、各クレートで `[lints] workspace = true` を使う。抑止は `#[expect(lint, reason = "...")]` だけを使い、`#[allow(...)]` は使わない。関数の長さ上限（120 行）は `clippy::too_many_lines`（閾値はルートの `clippy.toml`）で検査する。
 - 世代、要求 ID、閲覧世代は `ids.rs` の newtype で受け渡す。`u64` に戻すのは保存形式と表示の直前だけ。
 - クレートをまたぐエラーに `String` を使わない。境界では `ViewerError` を使う。Infrastructure の内部ではモジュールごとのエラー enum を使ってよい。
 - 同じ事実を 2 つのフィールドに持たない。

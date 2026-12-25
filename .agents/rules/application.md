@@ -9,7 +9,7 @@ globs: "**/crates/favum-application/src/**/*.rs"
 操作、状態、要求の採否を扱う。GUI、ファイル形式、スレッド実装を知らない。
 
 - 閲覧状態を変える入口は `ViewerCommand`。表示単位は `DisplayUnit`、設定は `Settings`。
-- `std::fs`、`std::thread`、`gpui`、`rfd`、`image::ImageReader`、`favum_infrastructure`、`favum_presentation` を書かない。`use std::{fs` も同じ。
+- 機械検査済み（`tests/architecture.rs`）：`std::fs`、`std::thread`、`gpui`、`rfd`、`image::ImageReader`、`favum_infrastructure`、`favum_presentation` を書かない（`use std::{fs` も同じ）。
 - `BackgroundPort` は一つに保つ。能力別ポートへ分けない。
 - `ImageCache` は Presentation の型。ここへ移さない。
 - 状態を変える入口は `ViewerCommand`（`execute`）と `poll`。例外は描画が起点の要求である `request_images`、`ensure_tree`、`request_cover`、`update_tab_preview`、`take_tab_preview`、`remember_offset` だけ。増やすときはこの一覧を更新する。
