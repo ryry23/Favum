@@ -324,8 +324,11 @@ impl Viewer {
         {
             return Some(image);
         }
-        let buffer = image::RgbaImage::from_raw(media.width, media.height, frame.as_ref().clone())?;
-        let image = Arc::new(gpui::RenderImage::new(vec![image::Frame::new(buffer)]));
+        let image = ui::render_image(
+            media.width as usize,
+            media.height as usize,
+            frame.as_ref().clone(),
+        )?;
         if let Some(old) = self.image_pane.update(cx, |p, _| {
             p.replace_media_frame((media.generation.get(), media.frame_id), image.clone())
         }) {

@@ -65,11 +65,11 @@ impl ImageCache {
                         self.errors.insert(result.request);
                         continue;
                     }
-                    if let Some(buffer) = image::RgbaImage::from_raw(
-                        image.size[0] as u32,
-                        image.size[1] as u32,
-                        image.rgba,
-                    ) {
+                    let w = image.size[0];
+                    let h = image.size[1];
+                    let bytes = image.rgba.len();
+                    let build_start = super::perf::enabled().then(std::time::Instant::now);
+                    if let Some(render_image) = super::ui::render_image(w, h, image.rgba) {
                         let key = (
                             result.request.generation,
                             result.request.path.clone(),
@@ -87,12 +87,6 @@ impl ImageCache {
                         } else {
                             self.animations.remove(&req);
                         }
-                        let build_start = super::perf::enabled().then(std::time::Instant::now);
-                        let bytes = buffer.as_raw().len();
-                        let w = image.size[0];
-                        let h = image.size[1];
-                        let render_image =
-                            Arc::new(RenderImage::new(vec![image::Frame::new(buffer)]));
                         if let Some(start) = build_start {
                             let build_ms = super::perf::ms(start.elapsed());
                             if build_ms >= 2.0 || w.max(h) >= 1000 {

@@ -62,13 +62,14 @@ mod tests {
     };
     use std::path::PathBuf;
 
+    fn assert_cases(cases: &[(ViewerCommand, Reset)]) {
+        for (command, expected) in cases {
+            assert_eq!(reset_for(command), *expected, "command: {command:?}");
+        }
+    }
+
     #[test]
-    #[expect(
-        clippy::too_many_lines,
-        reason = "全 ViewerCommand バリアントのリセット分類を表駆動で網羅している"
-    )]
-    fn reset_for_matches_command_classification_table() {
-        let p = PathBuf::from("a");
+    fn seek_and_volume_reset_table() {
         let cases = [
             (
                 ViewerCommand::Seek(0),
@@ -133,6 +134,14 @@ mod tests {
                     clicks: false,
                 },
             ),
+        ];
+        assert_cases(&cases);
+    }
+
+    #[test]
+    fn navigation_and_settings_reset_table() {
+        let p = PathBuf::from("a");
+        let cases = [
             (
                 ViewerCommand::StepMedia(Direction::Next),
                 Reset {
@@ -206,7 +215,7 @@ mod tests {
                 },
             ),
             (
-                ViewerCommand::ToggleBranch(p.clone()),
+                ViewerCommand::ToggleBranch(p),
                 Reset {
                     seek: true,
                     volume: true,
@@ -214,127 +223,34 @@ mod tests {
                     clicks: true,
                 },
             ),
-            (
-                ViewerCommand::MoveTab(0, 1),
-                Reset {
-                    seek: true,
-                    volume: true,
-                    tab_hover: true,
-                    clicks: true,
-                },
-            ),
-            (
-                ViewerCommand::SelectTab(0),
-                Reset {
-                    seek: true,
-                    volume: true,
-                    tab_hover: true,
-                    clicks: true,
-                },
-            ),
-            (
-                ViewerCommand::BackgroundItem(0),
-                Reset {
-                    seek: true,
-                    volume: true,
-                    tab_hover: true,
-                    clicks: true,
-                },
-            ),
-            (
-                ViewerCommand::BackgroundFolder(p.clone()),
-                Reset {
-                    seek: true,
-                    volume: true,
-                    tab_hover: true,
-                    clicks: true,
-                },
-            ),
-            (
-                ViewerCommand::BackgroundBookmark(p.clone()),
-                Reset {
-                    seek: true,
-                    volume: true,
-                    tab_hover: true,
-                    clicks: true,
-                },
-            ),
-            (
-                ViewerCommand::BackgroundLibrary(p.clone()),
-                Reset {
-                    seek: true,
-                    volume: true,
-                    tab_hover: true,
-                    clicks: true,
-                },
-            ),
-            (
-                ViewerCommand::OpenRoot(p.clone()),
-                Reset {
-                    seek: true,
-                    volume: true,
-                    tab_hover: true,
-                    clicks: true,
-                },
-            ),
-            (
-                ViewerCommand::OpenRecent(p),
-                Reset {
-                    seek: true,
-                    volume: true,
-                    tab_hover: true,
-                    clicks: true,
-                },
-            ),
-            (
-                ViewerCommand::NewHomeTab,
-                Reset {
-                    seek: true,
-                    volume: true,
-                    tab_hover: true,
-                    clicks: true,
-                },
-            ),
-            (
-                ViewerCommand::CloseTab(0),
-                Reset {
-                    seek: true,
-                    volume: true,
-                    tab_hover: true,
-                    clicks: true,
-                },
-            ),
-            (
-                ViewerCommand::RestoreTab,
-                Reset {
-                    seek: true,
-                    volume: true,
-                    tab_hover: true,
-                    clicks: true,
-                },
-            ),
-            (
-                ViewerCommand::ShowList,
-                Reset {
-                    seek: true,
-                    volume: true,
-                    tab_hover: true,
-                    clicks: true,
-                },
-            ),
-            (
-                ViewerCommand::OpenItem(0),
-                Reset {
-                    seek: true,
-                    volume: true,
-                    tab_hover: true,
-                    clicks: true,
-                },
-            ),
         ];
+        assert_cases(&cases);
+    }
 
-        for (command, expected) in cases {
-            assert_eq!(reset_for(&command), expected, "command: {command:?}");
-        }
+    #[test]
+    fn tab_hover_reset_table() {
+        let p = PathBuf::from("a");
+        const TAB_HOVER: Reset = Reset {
+            seek: true,
+            volume: true,
+            tab_hover: true,
+            clicks: true,
+        };
+        let cases = [
+            (ViewerCommand::MoveTab(0, 1), TAB_HOVER),
+            (ViewerCommand::SelectTab(0), TAB_HOVER),
+            (ViewerCommand::BackgroundItem(0), TAB_HOVER),
+            (ViewerCommand::BackgroundFolder(p.clone()), TAB_HOVER),
+            (ViewerCommand::BackgroundBookmark(p.clone()), TAB_HOVER),
+            (ViewerCommand::BackgroundLibrary(p.clone()), TAB_HOVER),
+            (ViewerCommand::OpenRoot(p.clone()), TAB_HOVER),
+            (ViewerCommand::OpenRecent(p), TAB_HOVER),
+            (ViewerCommand::NewHomeTab, TAB_HOVER),
+            (ViewerCommand::CloseTab(0), TAB_HOVER),
+            (ViewerCommand::RestoreTab, TAB_HOVER),
+            (ViewerCommand::ShowList, TAB_HOVER),
+            (ViewerCommand::OpenItem(0), TAB_HOVER),
+        ];
+        assert_cases(&cases);
     }
 }

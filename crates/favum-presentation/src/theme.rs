@@ -515,6 +515,15 @@ pub(super) fn rule() -> u32 {
     active_palette().rule
 }
 
+pub(super) fn ext_chip_bg(overlay: bool) -> u32 {
+    let alpha = if overlay { 0xeb } else { 0xff };
+    (active_palette().bg_active << 8) | alpha
+}
+
+pub(super) fn image_label_overlay_bg() -> u32 {
+    (active_palette().bg_seek_rail << 8) | 0xdc
+}
+
 pub(super) const RADIUS_TAB: f32 = 6.;
 pub(super) const RADIUS_NAV: f32 = 6.;
 pub(super) const RADIUS_SM: f32 = 8.;

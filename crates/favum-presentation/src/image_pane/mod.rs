@@ -51,16 +51,11 @@ impl Viewer {
                         let image_slot = &mut slot.images[slot.index - 1];
                         if image_slot.is_none() {
                             let frame = &slot.animation.frames[slot.index - 1];
-                            if let Some(buffer) = image::RgbaImage::from_raw(
-                                frame.size[0] as u32,
-                                frame.size[1] as u32,
+                            *image_slot = super::ui::render_image(
+                                frame.size[0],
+                                frame.size[1],
                                 frame.rgba.clone(),
-                            ) {
-                                *image_slot =
-                                    Some(Arc::new(RenderImage::new(vec![image::Frame::new(
-                                        buffer,
-                                    )])));
-                            }
+                            );
                         }
                     }
                 }
