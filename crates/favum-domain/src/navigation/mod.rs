@@ -47,6 +47,11 @@ impl NavigationHistory {
             entry.image = None;
         }
     }
+    pub fn discard_forward(&mut self) {
+        if !self.entries.is_empty() {
+            self.entries.truncate(self.cursor + 1);
+        }
+    }
     pub fn record_image(&mut self, path: PathBuf) {
         if let Some(entry) = self.entries.get_mut(self.cursor) {
             entry.image = Some(path);
@@ -126,6 +131,18 @@ fn scaled_offsets_stay_on_their_entries() {
     assert_eq!(history.current().unwrap().offset, 0.);
     history.commit("a".into(), Some(Step::Back));
     assert_eq!(history.current().unwrap().offset, 172. * factor);
+}
+#[test]
+fn discard_forward_drops_later_entries_only() {
+    let mut history = NavigationHistory::default();
+    history.commit("a".into(), None);
+    history.commit("b".into(), None);
+    history.commit("c".into(), None);
+    history.commit("b".into(), Some(Step::Back));
+    history.discard_forward();
+    assert_eq!(history.current().unwrap().folder, PathBuf::from("b"));
+    assert!(history.target(Step::Forward).is_none());
+    assert_eq!(history.target(Step::Back), Some(Path::new("a")));
 }
 #[test]
 fn scope_uses_components() {

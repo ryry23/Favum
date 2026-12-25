@@ -37,7 +37,7 @@ impl ViewerService {
                     .tab
                     .root
                     .as_ref()
-                    .filter(|root| contains(root, &folder))
+                    .filter(|root| !self.is_home() && contains(root, &folder))
                     .cloned()
             });
         let Some(origin) = origin else {
@@ -105,7 +105,7 @@ impl ViewerService {
                 bookmarks: self.model.shelf.bookmarks().to_vec(),
                 roots: self.model.shelf.roots().to_vec(),
                 recent: self.model.shelf.recent().to_vec(),
-                root: self.model.tab.root.clone(),
+                root: self.root().cloned(),
                 folder: self.folder().cloned(),
                 display_mode: self.model.display_mode,
                 spread_cover: self.model.spread_cover,
@@ -212,7 +212,11 @@ impl ViewerService {
         }
     }
     fn execute_navigate(&mut self, step: Step) {
-        if step == Step::Up && self.model.tab.content.is_viewing() {
+        if self.model.tab.content.is_home() {
+            if step == Step::Back {
+                self.leave_home();
+            }
+        } else if step == Step::Up && self.model.tab.content.is_viewing() {
             self.show_image_folder();
         } else if self.viewing_media() && matches!(step, Step::Back | Step::Forward) {
             let direction = if step == Step::Back {
@@ -231,6 +235,11 @@ impl ViewerService {
             .and_then(|r| self.model.tab.nav.target(r, step))
         {
             self.go_to(path.to_owned(), Some(step));
+        } else if step == Step::Forward
+            && matches!(self.model.tab.home_trail, super::tab::HomeTrail::Ahead)
+        {
+            self.show_home();
+            self.save();
         } else if step == Step::Back && self.model.tab.from_home {
             self.open_home();
         }

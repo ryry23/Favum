@@ -42,6 +42,7 @@ impl ViewerService {
                 // Explicitly selecting the folder is a new visit, not Back.
                 self.suspend();
                 self.model.tab.nav.history.commit(path, None);
+                self.model.tab.clear_home_trail();
                 self.model.tab.nav.offset = 0.;
                 self.model.tab.clear_open();
                 self.model.tab.browser.selection = None;
@@ -96,13 +97,15 @@ impl ViewerService {
         if let Some(from_home) = self.model.tab.pending_from_home.take() {
             self.model.tab.from_home = from_home;
         }
+        let from_home_tab = self.model.tab.content.is_home();
+        let stepping = self.model.tab.nav.step;
         let record = match &destination {
             Destination::Root(_) => true,
             Destination::Folder(..) => self.model.tab.nav.step.is_none(),
             Destination::Restore(..) => false,
         };
         if matches!(destination, Destination::Folder(..)) {
-            if self.model.tab.root.as_ref() != Some(&root) {
+            if from_home_tab || self.model.tab.root.as_ref() != Some(&root) {
                 self.model.tab.reset_root(root);
             } else {
                 let selected = self.model.tab.browser.selection.and_then(|i| {
@@ -123,6 +126,9 @@ impl ViewerService {
             self.remember_recent(folder.clone());
         }
         self.model.tab.arrive(folder, contents);
+        if stepping.is_none() {
+            self.model.tab.clear_home_trail();
+        }
         if self.folder() != self.root() {
             self.reveal_current();
         }
@@ -158,7 +164,11 @@ impl ViewerService {
         self.model.tab.browser.epoch = Epoch::following(generation);
         self.model.tab.browser.pending.clear();
         self.model.tab.browser.pending_covers.clear();
-        let scope = self.model.tab.root.clone().unwrap_or_default();
+        let scope = if self.model.tab.content.is_home() {
+            PathBuf::new()
+        } else {
+            self.model.tab.root.clone().unwrap_or_default()
+        };
         self.model
             .effects
             .push(crate::effect::Effect::Activate { generation, scope });

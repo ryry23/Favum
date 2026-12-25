@@ -323,7 +323,16 @@ fn back_returns_to_home_when_opened_from_home() {
 
     s.execute(ViewerCommand::Navigate(Step::Back));
     assert!(s.is_home());
-    assert!(!s.can_navigate(Step::Back));
+    assert!(s.can_navigate(Step::Back));
+    assert!(!s.can_navigate(Step::Forward));
+
+    s.execute(ViewerCommand::Navigate(Step::Back));
+    assert!(!s.is_home());
+    assert_eq!(s.folder().cloned(), Some("root".into()));
+    assert!(s.can_navigate(Step::Forward));
+
+    s.execute(ViewerCommand::Navigate(Step::Forward));
+    assert!(s.is_home());
 
     // Opening a root while already on a folder tab does not return to Home on Back.
     s.execute(ViewerCommand::OpenLibrary("root".into()));
@@ -331,4 +340,87 @@ fn back_returns_to_home_when_opened_from_home() {
     s.execute(ViewerCommand::OpenLibrary("other".into()));
     s.poll();
     assert!(!s.can_navigate(Step::Back));
+}
+
+#[test]
+fn open_home_keeps_folder_history_and_restores_on_back() {
+    let (mut s, _, _) = setup();
+    s.execute(ViewerCommand::OpenRoot("root".into()));
+    s.poll();
+    s.execute(ViewerCommand::OpenFolder("root/sub".into()));
+    s.poll();
+    s.remember_offset(48.);
+    assert_eq!(s.folder().cloned(), Some("root/sub".into()));
+    assert!(s.can_navigate(Step::Back));
+
+    s.execute(ViewerCommand::OpenHome);
+    assert!(s.is_home());
+    assert_eq!(s.root(), None);
+    assert_eq!(s.folder(), None);
+    assert!(s.can_navigate(Step::Back));
+    assert!(!s.can_navigate(Step::Forward));
+
+    s.execute(ViewerCommand::Navigate(Step::Back));
+    assert!(!s.is_home());
+    assert_eq!(s.root().cloned(), Some("root".into()));
+    assert_eq!(s.folder().cloned(), Some("root/sub".into()));
+    assert_eq!(s.restore_position().0, 48.);
+    assert!(s.can_navigate(Step::Back));
+    assert!(s.can_navigate(Step::Forward));
+
+    s.execute(ViewerCommand::Navigate(Step::Back));
+    s.poll();
+    assert_eq!(s.folder().cloned(), Some("root".into()));
+    assert!(s.can_navigate(Step::Forward));
+
+    s.execute(ViewerCommand::Navigate(Step::Forward));
+    s.poll();
+    assert_eq!(s.folder().cloned(), Some("root/sub".into()));
+    s.execute(ViewerCommand::Navigate(Step::Forward));
+    assert!(s.is_home());
+}
+
+#[test]
+fn open_home_from_image_back_restores_image() {
+    let (mut s, io, _) = setup();
+    s.execute(ViewerCommand::OpenRoot("root".into()));
+    s.poll();
+    folder(&io, s.generation(), "root", 1);
+    s.poll();
+    s.execute(ViewerCommand::OpenItem(0));
+    assert!(s.state().viewing);
+    let image = s.viewing_path().cloned();
+
+    s.execute(ViewerCommand::OpenHome);
+    assert!(s.is_home());
+    assert!(s.can_navigate(Step::Back));
+
+    s.execute(ViewerCommand::Navigate(Step::Back));
+    assert!(!s.is_home());
+    assert!(s.state().viewing);
+    assert_eq!(s.viewing_path().cloned(), image);
+    assert!(s.can_navigate(Step::Forward));
+
+    s.execute(ViewerCommand::Navigate(Step::Forward));
+    assert!(s.is_home());
+}
+
+#[test]
+fn browsing_after_returning_from_home_drops_forward_home() {
+    let (mut s, _, _) = setup();
+    s.execute(ViewerCommand::OpenRoot("root".into()));
+    s.poll();
+    s.execute(ViewerCommand::OpenHome);
+    s.execute(ViewerCommand::Navigate(Step::Back));
+    assert_eq!(s.folder().cloned(), Some("root".into()));
+    assert!(s.can_navigate(Step::Forward));
+
+    s.execute(ViewerCommand::OpenFolder("root/sub".into()));
+    s.poll();
+    assert_eq!(s.folder().cloned(), Some("root/sub".into()));
+    assert!(!s.can_navigate(Step::Forward));
+    s.execute(ViewerCommand::Navigate(Step::Back));
+    s.poll();
+    assert_eq!(s.folder().cloned(), Some("root".into()));
+    assert!(!s.is_home());
 }

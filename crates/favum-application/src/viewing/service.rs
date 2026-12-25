@@ -280,9 +280,32 @@ impl ViewerService {
         self.model.tab.nav = Default::default();
         self.model.tab.from_home = false;
         self.model.tab.pending_from_home = None;
+        self.model.tab.home_trail = super::tab::HomeTrail::None;
         self.model.tab.content = super::tab_content::TabContent::Home;
         self.model.tab.browser.selection = None;
         self.activate();
+    }
+    pub(super) fn show_home(&mut self) {
+        self.suspend();
+        self.model.tab.nav.history.discard_forward();
+        let resume = std::mem::replace(
+            &mut self.model.tab.content,
+            super::tab_content::TabContent::Home,
+        );
+        self.model.tab.home_trail = super::tab::HomeTrail::Resume(resume);
+        self.activate();
+    }
+    pub(super) fn leave_home(&mut self) {
+        let super::tab::HomeTrail::Resume(resume) =
+            std::mem::replace(&mut self.model.tab.home_trail, super::tab::HomeTrail::Ahead)
+        else {
+            self.model.tab.home_trail = super::tab::HomeTrail::None;
+            return;
+        };
+        self.suspend();
+        self.model.tab.content = resume;
+        self.activate();
+        self.save();
     }
     pub(super) fn open_home(&mut self) {
         if self.model.picking {
@@ -300,7 +323,7 @@ impl ViewerService {
         if self.model.tab.content.is_home() {
             return;
         }
-        self.reset_to_home();
+        self.show_home();
         self.save();
     }
     pub(super) fn align_root(&mut self, requested: &Path, canonical: &Path) {
