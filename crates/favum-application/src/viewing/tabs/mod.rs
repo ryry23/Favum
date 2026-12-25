@@ -127,6 +127,54 @@ pub(super) fn new_home_tab(model: &mut Model, store: &mut dyn SettingsStore) {
     select_tab_with(model, store, index, false);
 }
 
+enum RestoreTarget {
+    Image(usize),
+    Document,
+    Media,
+}
+
+fn find_restore_target(
+    contents: &crate::browsing::FolderContents,
+    path: &std::path::Path,
+) -> Option<RestoreTarget> {
+    if let Some(index) = contents.images.iter().position(|img| img.path == path) {
+        return Some(RestoreTarget::Image(index));
+    }
+    if contents.documents.iter().any(|item| item == path) {
+        return Some(RestoreTarget::Document);
+    }
+    if contents.media.iter().any(|item| item == path) {
+        return Some(RestoreTarget::Media);
+    }
+    None
+}
+
+fn apply_restore_target(model: &mut Model, path: std::path::PathBuf, target: RestoreTarget) {
+    match target {
+        RestoreTarget::Image(index) => {
+            model.tab.content = super::tab_content::TabContent::Image(ViewerState {
+                viewing: true,
+                selected: Some(index),
+                ..Default::default()
+            });
+        }
+        RestoreTarget::Document => {
+            model.tab.content = super::tab_content::TabContent::Document {
+                path,
+                frames: 0,
+                viewer: ViewerState {
+                    viewing: true,
+                    selected: Some(0),
+                    ..Default::default()
+                },
+            };
+        }
+        RestoreTarget::Media => {
+            model.tab.content = super::tab_content::TabContent::Media { path };
+        }
+    }
+}
+
 pub(super) fn restore_image(model: &mut Model) {
     let Some(path) = model
         .tab
@@ -134,35 +182,18 @@ pub(super) fn restore_image(model: &mut Model) {
         .history
         .current()
         .and_then(|e| e.image.as_ref())
+        .cloned()
     else {
         return;
     };
-    let Some(contents) = model.tab.current() else {
+    let Some(target) = model
+        .tab
+        .current()
+        .and_then(|contents| find_restore_target(contents, &path))
+    else {
         return;
     };
-    if let Some(index) = contents.images.iter().position(|img| img.path == *path) {
-        model.tab.content = super::tab_content::TabContent::Image(ViewerState {
-            viewing: true,
-            selected: Some(index),
-            ..Default::default()
-        });
-        return;
-    }
-    if contents.documents.iter().any(|item| item == path) {
-        model.tab.content = super::tab_content::TabContent::Document {
-            path: path.clone(),
-            frames: 0,
-            viewer: ViewerState {
-                viewing: true,
-                selected: Some(0),
-                ..Default::default()
-            },
-        };
-        return;
-    }
-    if contents.media.iter().any(|item| item == path) {
-        model.tab.content = super::tab_content::TabContent::Media { path: path.clone() };
-    }
+    apply_restore_target(model, path, target);
 }
 
 pub(super) fn local_step(model: &mut Model, store: &mut dyn SettingsStore, step: Step) {
@@ -175,15 +206,19 @@ pub(super) fn local_step(model: &mut Model, store: &mut dyn SettingsStore, step:
     if model.tab.nav.history.target(step) != Some(folder.as_path()) {
         return;
     }
-    if step == Step::Forward
-        && let Some(target_image) = model.tab.nav.history.target_image(step)
-        && !c.images.iter().any(|img| img.path == target_image)
-        && !c.documents.iter().any(|item| item == target_image)
-        && !c.media.iter().any(|item| item == target_image)
-    {
-        model.tab.nav.history.skip(Step::Forward);
-        return;
-    }
+    let precomputed = if step == Step::Forward {
+        if let Some(target_image) = model.tab.nav.history.target_image(step) {
+            let Some(found) = find_restore_target(&c, target_image) else {
+                model.tab.nav.history.skip(Step::Forward);
+                return;
+            };
+            Some((target_image.to_path_buf(), found))
+        } else {
+            None
+        }
+    } else {
+        None
+    };
     let selected = model.tab.content.viewer().and_then(|v| v.selected);
     let was_document =
         model.tab.content.document_path().is_some() || model.tab.content.media_path().is_some();
@@ -199,7 +234,11 @@ pub(super) fn local_step(model: &mut Model, store: &mut dyn SettingsStore, step:
     model.tab.nav.step = Some(step);
     model.tab.browser.selection = model.tab.nav.arrived(folder, &c);
     model.tab.clear_open();
-    restore_image(model);
+    if let Some((path, target)) = precomputed {
+        apply_restore_target(model, path, target);
+    } else {
+        restore_image(model);
+    }
     if !model.tab.content.is_viewing()
         && !was_document
         && let Some(i) = selected
