@@ -1,7 +1,7 @@
 # Favum バグ対応書
 
 - 調査日: 2026-12-25
-- 状態: 計画済み
+- 状態: 対応完了（全 16 件を個別コミットで修正・`./verify.ps1 -Fast` 通過）
 - 対象: `favum-domain`, `favum-application`, `favum-infrastructure`（`playback` 含む）, `favum-presentation`, `src/main.rs`
 - 調査方針: 全4クレートおよび `src/main.rs` を監査し、**実コードで裏取りできた不具合のみ**を記載。推測・スタイル提案・`docs/` に明記された意図的仕様は除外。
 - 検出件数: **計 16 件**（Critical: 0 / High: 0 / Medium: 10 / Low: 6）
