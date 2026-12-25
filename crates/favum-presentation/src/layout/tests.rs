@@ -194,6 +194,8 @@ fn compute_frame_handles_normal_and_fullscreen() {
     assert!(!normal.contains_content(224., 50.));
     assert!(!normal.contains_content(300., 35.));
     assert!(normal.contains_content(225., 36.));
+    assert!(!normal.contains_content(300., normal.bottom));
+    assert!(!normal.contains_content(300., normal.bottom + 18.));
 
     let hidden_footer = compute_frame(1200., 800., 36., 220., false, false);
     assert_eq!(hidden_footer.bottom, 800.);
@@ -204,4 +206,13 @@ fn compute_frame_handles_normal_and_fullscreen() {
     assert_eq!(full.left, 0.);
     assert_eq!(full.bottom, 800.);
     assert!(full.contains_content(0., 0.));
+}
+
+#[test]
+fn rects_returns_empty_for_non_positive_viewport() {
+    assert!(rects(-10., 100., &[1.0]).is_empty());
+    assert!(rects(100., -10., &[1.0]).is_empty());
+    assert!(rects(0., 100., &[1.0]).is_empty());
+    assert!(rects(100., 0., &[1.0]).is_empty());
+    assert!(rects(100., 100., &[0.0]).is_empty());
 }

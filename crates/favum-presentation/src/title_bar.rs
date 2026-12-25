@@ -356,7 +356,7 @@ pub(super) fn title_bar(viewer: &Viewer, window: &Window, cx: &mut Context<Viewe
         }
         if let Some(drag) = &viewer.title_bar.read(cx).drag
             && let Some(slot) = drag.slot
-            && drag.destination() != Some(drag.from)
+            && drag.destination().is_some()
         {
             bar = bar.child(
                 div()

@@ -98,6 +98,18 @@ impl Viewer {
                 cx.notify();
             }
         }
+        if self.browser.read(cx).is_dragging_scrollbar() {
+            if left_pressed {
+                let y = f32::from(e.position.y);
+                if self.browser.update(cx, |b, _| b.drag_scrollbar(y)) {
+                    self.mark_scroll_active(cx);
+                    cx.notify();
+                }
+            } else if self.browser.update(cx, |b, _| b.stop_scrollbar_drag()) {
+                cx.notify();
+            }
+            return;
+        }
         if self.sidebar.read(cx).is_resizing() {
             let x = f32::from(e.position.x);
             if self
@@ -143,14 +155,17 @@ impl Viewer {
         cx: &mut Context<Self>,
     ) {
         self.window_move_from = None;
-        if self.volume.read(cx).is_dragging() {
+        let handled_volume = if self.volume.read(cx).is_dragging() {
             let m = self.controls(footer);
             let y = f32::from(e.position.y);
             let hover = m.in_popup(f32::from(e.position.x), y);
             self.volume.update(cx, |v, _| v.finish_drag(hover));
             self.command(ViewerCommand::SetVolume(m.volume_at(y)), cx);
-            return;
-        }
+            true
+        } else {
+            false
+        };
+        self.browser.update(cx, |b, _| b.stop_scrollbar_drag());
         self.sidebar.update(cx, |s, _| s.stop_resizing());
         if let Some((is_bookmark, from, to)) = self.home.update(cx, |h, _| h.handle_mouse_up()) {
             let cmd = if is_bookmark {
@@ -166,12 +181,18 @@ impl Viewer {
         });
         self.finish_seek(footer, cx);
         let was_media_click = self.image_pane.update(cx, |p, _| p.take_media_click());
-        if was_media_click {
+        if was_media_click && !handled_volume {
             self.command(ViewerCommand::TogglePlayback, cx);
         }
     }
 
     fn handle_key_down(&mut self, event: &KeyDownEvent, window: &Window, cx: &mut Context<Self>) {
+        if self.licenses_open {
+            if is_plain_escape(event.keystroke.key.as_str(), event.keystroke.modifiers) {
+                self.escape(window, cx);
+            }
+            return;
+        }
         if self.title_bar.update(cx, |t, _| t.cancel_drag()) {
             cx.notify();
             return;
@@ -325,5 +346,36 @@ impl Viewer {
             },
             cx,
         );
+    }
+}
+
+fn is_plain_escape(key: &str, mods: gpui::Modifiers) -> bool {
+    key == "escape" && !mods.control && !mods.alt && !mods.shift && !mods.platform && !mods.function
+}
+
+#[cfg(test)]
+mod tests {
+    use super::is_plain_escape;
+    use gpui::Modifiers;
+
+    #[test]
+    fn licenses_modal_only_accepts_plain_escape() {
+        assert!(is_plain_escape("escape", Modifiers::default()));
+        assert!(!is_plain_escape(
+            "escape",
+            Modifiers {
+                control: true,
+                ..Modifiers::default()
+            }
+        ));
+        assert!(!is_plain_escape("w", Modifiers::default()));
+        assert!(!is_plain_escape(
+            "w",
+            Modifiers {
+                control: true,
+                ..Modifiers::default()
+            }
+        ));
+        assert!(!is_plain_escape("left", Modifiers::default()));
     }
 }

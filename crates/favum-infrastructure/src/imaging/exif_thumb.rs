@@ -119,8 +119,10 @@ fn extract_exif_thumb_tiff(tiff: &[u8]) -> Option<(&[u8], Orientation)> {
             let field_count = read_u32(tiff, entry.checked_add(4)?, le)?;
             if field_type == 3 && field_count == 1 {
                 let value = read_u16(tiff, entry.checked_add(8)?, le)?;
-                orientation =
-                    Orientation::from_exif(value as u8).unwrap_or(Orientation::NoTransforms);
+                orientation = u8::try_from(value)
+                    .ok()
+                    .and_then(Orientation::from_exif)
+                    .unwrap_or(Orientation::NoTransforms);
             }
             break;
         }
@@ -227,6 +229,36 @@ mod tests {
         // IFD1 offset = 26
         tiff.extend_from_slice(&26u32.to_be_bytes());
         // IFD1: 2 entries (thumb offset and length)
+        tiff.extend_from_slice(&2u16.to_be_bytes());
+        tiff.extend_from_slice(&0x0201u16.to_be_bytes());
+        tiff.extend_from_slice(&4u16.to_be_bytes());
+        tiff.extend_from_slice(&1u32.to_be_bytes());
+        tiff.extend_from_slice(&56u32.to_be_bytes());
+        tiff.extend_from_slice(&0x0202u16.to_be_bytes());
+        tiff.extend_from_slice(&4u16.to_be_bytes());
+        tiff.extend_from_slice(&1u32.to_be_bytes());
+        tiff.extend_from_slice(&4u32.to_be_bytes());
+        tiff.extend_from_slice(&0u32.to_be_bytes());
+        tiff.extend_from_slice(&[0xFF, 0xD8, 0xFF, 0xD9]);
+        let (_, orientation) = extract_exif_thumb_tiff(&tiff).expect("thumb extracted");
+        assert_eq!(orientation, Orientation::NoTransforms);
+    }
+
+    #[test]
+    fn orientation_tag_rejects_values_above_u8() {
+        let mut tiff = Vec::new();
+        tiff.extend_from_slice(b"MM");
+        tiff.extend_from_slice(&42u16.to_be_bytes());
+        tiff.extend_from_slice(&8u32.to_be_bytes());
+        // IFD0: 1 entry (0x0112 as SHORT with value 0x0106, whose low byte is 6 = Rotate90)
+        tiff.extend_from_slice(&1u16.to_be_bytes());
+        tiff.extend_from_slice(&0x0112u16.to_be_bytes());
+        tiff.extend_from_slice(&3u16.to_be_bytes());
+        tiff.extend_from_slice(&1u32.to_be_bytes());
+        tiff.extend_from_slice(&0x0106u16.to_be_bytes());
+        tiff.extend_from_slice(&0u16.to_be_bytes());
+        // IFD1 offset = 26
+        tiff.extend_from_slice(&26u32.to_be_bytes());
         tiff.extend_from_slice(&2u16.to_be_bytes());
         tiff.extend_from_slice(&0x0201u16.to_be_bytes());
         tiff.extend_from_slice(&4u16.to_be_bytes());

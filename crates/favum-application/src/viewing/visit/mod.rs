@@ -117,6 +117,9 @@ pub(super) fn finish_visit(
         Destination::Folder(..) => model.tab.nav.step.is_none(),
         Destination::Restore(..) => false,
     };
+    if model.viewing_media() {
+        media::record_current_media_position(model);
+    }
     if matches!(destination, Destination::Folder(..)) {
         if from_home_tab || model.tab.root.as_ref() != Some(&root) {
             model.tab.reset_root(root);

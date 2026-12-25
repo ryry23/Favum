@@ -1,4 +1,4 @@
-use super::audio_stream::{AudioStream, read_audio_format};
+use super::audio_stream::{AudioStream, parse_audio_channels, read_audio_format};
 #[cfg(test)]
 use super::sync::PcmInputFormat;
 #[cfg(test)]
@@ -33,7 +33,7 @@ enum SampleRead {
     Eos,
     Empty,
     Gap,
-    FormatChanged(Option<SampleData>),
+    FormatChanged { data: Option<SampleData>, eos: bool },
     Data(SampleData),
 }
 fn native_subtype(reader: &IMFSourceReader, stream_index: u32) -> String {
@@ -208,7 +208,8 @@ impl Opened {
             let rate = native
                 .GetUINT32(&MF_MT_AUDIO_SAMPLES_PER_SECOND)
                 .unwrap_or(44100);
-            let channels = native.GetUINT32(&MF_MT_AUDIO_NUM_CHANNELS).unwrap_or(2) as u16;
+            let channels =
+                parse_audio_channels(native.GetUINT32(&MF_MT_AUDIO_NUM_CHANNELS).unwrap_or(2))?;
 
             let candidates = [
                 ("PCM16", mf::pcm_type(rate, channels)?),
@@ -306,13 +307,11 @@ impl Opened {
         }
     }
 
-    pub(super) fn audio_clock_seconds(&self) -> Option<f64> {
-        self.audio.as_ref().and_then(|a| {
-            a.out
-                .as_ref()
-                .and_then(AudioOut::clock_seconds)
-                .map(|seconds| seconds + a.clock_offset)
-        })
+    pub(super) fn audio_clock_seconds(&mut self) -> Option<f64> {
+        let audio = self.audio.as_mut()?;
+        let seconds = audio.out.as_ref().and_then(AudioOut::clock_seconds)?;
+        audio.record_clock(seconds);
+        Some(seconds + audio.clock_offset)
     }
 
     pub(super) fn seek(
@@ -353,6 +352,9 @@ impl Opened {
         if self.video.is_some() {
             if let Some(video) = &mut self.video {
                 video.first_frame = None;
+            }
+            if frame.take().is_some() {
+                *frame_id = frame_id.saturating_add(1);
             }
             self.pull_due_video(seconds, 240, frame, frame_id, width, height)?;
             if frame.is_none() {
@@ -419,9 +421,7 @@ impl Opened {
         if audio.update_format(sample_rate, channels, input_format)
             && let Some(old_out) = audio.out.take()
         {
-            if let Some(clock) = old_out.clock_seconds() {
-                audio.clock_offset += clock;
-            }
+            audio.advance_clock_offset(old_out.clock_seconds());
             old_out.stop();
             drop(old_out);
             let mut out = AudioOut::open(audio.sample_rate, audio.channels)?;
@@ -469,12 +469,15 @@ impl Opened {
                 }
                 SampleRead::Empty => break,
                 SampleRead::Gap => {}
-                SampleRead::FormatChanged(data) => {
+                SampleRead::FormatChanged { data, eos } => {
                     self.refresh_audio_format()?;
                     if let Some(SampleData { bytes, time }) = data
                         && let Some(audio) = &mut self.audio
                     {
                         audio.append_sample(time, &bytes, max_time);
+                    }
+                    if eos && let Some(audio) = &mut self.audio {
+                        audio.eos = true;
                     }
                     format_changes += 1;
                     if format_changes >= 8 {
@@ -571,10 +574,16 @@ impl Opened {
                 }
                 SampleRead::Empty => break,
                 SampleRead::Gap => {}
-                SampleRead::FormatChanged(data) => {
+                SampleRead::FormatChanged { data, eos } => {
                     self.refresh_video_format()?;
+                    if eos && let Some(video) = &mut self.video {
+                        video.eos = true;
+                    }
                     if let Some(SampleData { bytes, time }) = data {
                         self.store_pending_video(bytes, time);
+                        break;
+                    }
+                    if eos {
                         break;
                     }
                 }
@@ -621,7 +630,8 @@ impl Opened {
             None => None,
         };
         if flags & MF_SOURCE_READERF_CURRENTMEDIATYPECHANGED.0 as u32 != 0 {
-            return Ok(SampleRead::FormatChanged(data));
+            let eos = flags & MF_SOURCE_READERF_ENDOFSTREAM.0 as u32 != 0;
+            return Ok(SampleRead::FormatChanged { data, eos });
         }
         if let Some(data) = data {
             return Ok(SampleRead::Data(data));

@@ -81,16 +81,21 @@ impl Viewer {
             } else {
                 1.
             };
-            let rect = layout::placed(width - left, height - top, &[ratio], false)[0];
-            return root.child(
-                img(image)
-                    .absolute()
-                    .left(px(rect[0] + left))
-                    .top(px(rect[1] + top))
-                    .w(px(rect[2]))
-                    .h(px(rect[3]))
-                    .object_fit(ObjectFit::Contain),
-            );
+            if let Some(rect) = layout::placed(width - left, height - top, &[ratio], false)
+                .first()
+                .copied()
+            {
+                return root.child(
+                    img(image)
+                        .absolute()
+                        .left(px(rect[0] + left))
+                        .top(px(rect[1] + top))
+                        .w(px(rect[2]))
+                        .h(px(rect[3]))
+                        .object_fit(ObjectFit::Contain),
+                );
+            }
+            return root;
         }
         if media.ready && !media.has_video {
             root = root.child(

@@ -3,7 +3,7 @@ mod tile;
 
 use super::*;
 pub(crate) use state::Browser;
-use state::{GridLayout, empty_list_message};
+use state::{GridLayout, SCROLLBAR_MARGIN, SCROLLBAR_WIDTH, ScrollbarMetrics, empty_list_message};
 use tile::{TileItem, collect_overscan, list_error_banner};
 
 const SCROLL_SETTLE_MS: u64 = 50;
@@ -91,7 +91,7 @@ impl Viewer {
             }))
     }
 
-    fn mark_scroll_active(&mut self, cx: &mut Context<Self>) {
+    pub(super) fn mark_scroll_active(&mut self, cx: &mut Context<Self>) {
         let token = self.browser.update(cx, |b, _| b.begin_scroll());
         let browser = self.browser.clone();
         cx.spawn(async move |view, cx| {
@@ -151,6 +151,10 @@ impl Viewer {
         let range = self.browser.update(cx, |b, _| {
             b.prepare_visible(width, height, columns, pitch, count, selected)
         });
+        let total_height = count.div_ceil(columns) as f32 * pitch;
+        let scrollbar = self
+            .browser
+            .update(cx, |b, _| b.update_scrollbar(total_height, height, top));
         let grid_layout = GridLayout {
             columns,
             pitch,
@@ -193,8 +197,78 @@ impl Viewer {
             grid = grid.child(list_error_banner(e));
         }
         pane = pane.child(grid);
+        if let Some(sb) = scrollbar {
+            let dragging = self.browser.read(cx).is_dragging_scrollbar();
+            pane = pane.child(self.browser_scrollbar_track(sb, generation, cx));
+            pane = pane.child(self.browser_scrollbar_thumb(sb, generation, dragging, cx));
+        }
         self.service.remember_offset(self.browser.read(cx).offset());
         pane
+    }
+
+    fn browser_scrollbar_track(
+        &self,
+        sb: ScrollbarMetrics,
+        generation: u64,
+        cx: &mut Context<Self>,
+    ) -> Stateful<Div> {
+        div()
+            .id(("browser-scrollbar-track", generation))
+            .absolute()
+            .right(px(SCROLLBAR_MARGIN))
+            .top(px(sb.track_y))
+            .w(px(SCROLLBAR_WIDTH))
+            .h(px(sb.track_h))
+            .rounded(px(SCROLLBAR_WIDTH / 2.))
+            .bg(rgb(theme::bg_slider_track()))
+            .on_mouse_down(
+                MouseButton::Left,
+                cx.listener(|v, e: &MouseDownEvent, _, cx| {
+                    let y = f32::from(e.position.y);
+                    if v.browser
+                        .update(cx, |b, _| b.start_scrollbar_drag(y, false))
+                    {
+                        v.mark_scroll_active(cx);
+                        cx.stop_propagation();
+                        cx.notify();
+                    }
+                }),
+            )
+    }
+
+    fn browser_scrollbar_thumb(
+        &self,
+        sb: ScrollbarMetrics,
+        generation: u64,
+        dragging: bool,
+        cx: &mut Context<Self>,
+    ) -> Stateful<Div> {
+        let color = if dragging {
+            theme::bg_slider_thumb_active()
+        } else {
+            theme::border_thumb_idle()
+        };
+        div()
+            .id(("browser-scrollbar-thumb", generation))
+            .absolute()
+            .right(px(SCROLLBAR_MARGIN))
+            .top(px(sb.thumb_y))
+            .w(px(SCROLLBAR_WIDTH))
+            .h(px(sb.thumb_h))
+            .rounded(px(SCROLLBAR_WIDTH / 2.))
+            .bg(rgb(color))
+            .hover(|s| s.bg(rgb(theme::border_thumb_hover())))
+            .on_mouse_down(
+                MouseButton::Left,
+                cx.listener(|v, e: &MouseDownEvent, _, cx| {
+                    let y = f32::from(e.position.y);
+                    if v.browser.update(cx, |b, _| b.start_scrollbar_drag(y, true)) {
+                        v.mark_scroll_active(cx);
+                        cx.stop_propagation();
+                        cx.notify();
+                    }
+                }),
+            )
     }
 
     fn sync_and_drop_list_images(

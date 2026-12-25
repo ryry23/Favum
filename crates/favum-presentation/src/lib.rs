@@ -135,6 +135,11 @@ impl Viewer {
         cx.notify();
     }
     fn escape(&mut self, window: &Window, cx: &mut Context<Self>) {
+        if self.licenses_open {
+            self.licenses_open = false;
+            cx.notify();
+            return;
+        }
         if self.cancel_seek(cx) {
             return;
         }
