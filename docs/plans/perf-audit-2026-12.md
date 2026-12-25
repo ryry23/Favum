@@ -83,7 +83,7 @@
 - [x] **B-5 [高] `ImageCache::resolve` のミス時 `PathBuf` クローン解消**
   - 対象: `crates/favum-presentation/src/image_cache/mod.rs:11-15, 125-159`
   - 実施: `ready_by_asset.is_empty()` 早期リターンを追加（借用キー化は C-1 の `Arc<Path>` と合わせて検討）。
-- [ ] **B-6 [中] `nav_tree` の定数高さ `Vec<f32>` 廃止と毎フレーム全 `Vec<NavRow>` 再構築の見直し**
+- [x] **B-6 [中] `nav_tree` の定数高さ `Vec<f32>` 廃止と毎フレーム全 `Vec<NavRow>` 再構築の見直し**
   - 対象: `crates/favum-presentation/src/nav_tree/mod.rs:252-255`, `model.rs:60-71, 205-225`
   - 案: `idx * NAV_ROW` / `offset / NAV_ROW` の O(1) 計算化、可能ならツリー変更時のみ再構築。
 - [x] **B-7 [中] `browser/mod.rs` の O(M×W) `missing.retain` と不要な `cx.notify()`**

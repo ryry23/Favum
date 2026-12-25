@@ -7,7 +7,7 @@ pub(super) use model::should_toggle_on_tree_click;
 use model::{
     NAV_ACTION_BAR, NAV_ROW, NAV_STICKY_ELLIPSIS, NAV_STICKY_MAX, NavRow, StickyNavItem,
     find_active_nav_index, nav_rows, reveal_nav_offset, sticky_nav_items, tree_name_command,
-    tree_toggle_command, visible_nav,
+    tree_toggle_command, visible_uniform_nav,
 };
 use std::path::{Path, PathBuf};
 
@@ -234,7 +234,7 @@ impl Viewer {
         }
         let range = self.browser.update(cx, |b, _| {
             let mut offset = b.tree_offset();
-            let range = visible_nav(heights, nav_height, &mut offset);
+            let range = visible_uniform_nav(nav.len(), NAV_ROW, nav_height, &mut offset);
             b.set_tree_offset(offset);
             range
         });
@@ -254,11 +254,11 @@ impl Viewer {
         }
         let nav = nav_rows(&mut self.service);
         let nav_height = (h - title_bar::HEIGHT - NAV_ACTION_BAR).max(0.);
-        let heights: Vec<_> = nav.iter().map(NavRow::height).collect();
+        let heights: Vec<_> = vec![NAV_ROW; nav.len()];
         let (range, tree_offset) = self.sync_tree_scroll(&nav, &heights, nav_height, cx);
         let sticky_elements = self.render_sticky_nav(&nav, &heights, tree_offset, cx);
-        let mut top = heights.iter().take(range.start).sum::<f32>() - tree_offset;
-        let mut drawn = Vec::new();
+        let mut top = range.start as f32 * NAV_ROW - tree_offset;
+        let mut drawn = Vec::with_capacity(range.len());
         for row in nav.into_iter().skip(range.start).take(range.len()) {
             let height = row.height();
             let element = self.render_nav_row(row, false, cx);

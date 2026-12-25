@@ -101,7 +101,7 @@ pub(super) fn sticky_nav_items(
     }
     let mut y = 0.;
     let mut ancestors: Vec<(usize, usize)> = Vec::new();
-    let mut result: Option<Vec<usize>> = None;
+    let mut found = false;
     for (i, (row, height)) in rows.iter().zip(heights.iter()).enumerate() {
         if y + height > offset {
             let Some(level) = row.sticky_level() else {
@@ -110,7 +110,7 @@ pub(super) fn sticky_nav_items(
             while ancestors.last().is_some_and(|(l, _)| *l >= level) {
                 ancestors.pop();
             }
-            result = Some(ancestors.iter().map(|(_, idx)| *idx).collect());
+            found = true;
             break;
         }
         match row.sticky_level() {
@@ -126,27 +126,33 @@ pub(super) fn sticky_nav_items(
         }
         y += height;
     }
-    let Some(pinned) = result else {
+    if !found {
         return Vec::new();
-    };
-    if pinned.len() <= max_rows {
-        return pinned.into_iter().map(StickyNavItem::Row).collect();
+    }
+    if ancestors.len() <= max_rows {
+        return ancestors
+            .into_iter()
+            .map(|(_, idx)| StickyNavItem::Row(idx))
+            .collect();
     }
     if max_rows <= 3 {
-        let start = pinned.len().saturating_sub(max_rows);
-        return pinned[start..]
+        let start = ancestors.len().saturating_sub(max_rows);
+        return ancestors[start..]
             .iter()
-            .copied()
-            .map(StickyNavItem::Row)
+            .map(|(_, idx)| StickyNavItem::Row(*idx))
             .collect();
     }
     let tail_len = max_rows - 3;
-    let tail_start = pinned.len() - tail_len;
+    let tail_start = ancestors.len() - tail_len;
     let mut items = Vec::with_capacity(max_rows);
-    items.push(StickyNavItem::Row(pinned[0]));
-    items.push(StickyNavItem::Row(pinned[1]));
+    items.push(StickyNavItem::Row(ancestors[0].1));
+    items.push(StickyNavItem::Row(ancestors[1].1));
     items.push(StickyNavItem::Ellipsis);
-    items.extend(pinned[tail_start..].iter().copied().map(StickyNavItem::Row));
+    items.extend(
+        ancestors[tail_start..]
+            .iter()
+            .map(|(_, idx)| StickyNavItem::Row(*idx)),
+    );
     items
 }
 
@@ -161,6 +167,24 @@ pub(super) fn find_active_nav_index(
     })
 }
 
+pub(super) fn visible_uniform_nav(
+    count: usize,
+    row_height: f32,
+    view: f32,
+    offset: &mut f32,
+) -> std::ops::Range<usize> {
+    if count == 0 || row_height <= 0. {
+        *offset = 0.;
+        return 0..0;
+    }
+    let total = count as f32 * row_height;
+    *offset = offset.clamp(0., (total - view).max(0.));
+    let start = ((*offset / row_height).floor() as usize).min(count);
+    let end = (((*offset + view) / row_height).ceil() as usize).min(count);
+    start..end
+}
+
+#[cfg(test)]
 pub(super) fn visible_nav(heights: &[f32], view: f32, offset: &mut f32) -> std::ops::Range<usize> {
     let total: f32 = heights.iter().sum();
     *offset = offset.clamp(0., (total - view).max(0.));
