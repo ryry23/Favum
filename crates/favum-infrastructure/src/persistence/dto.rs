@@ -210,6 +210,44 @@ impl From<SettingsDto> for AppSettings {
     }
 }
 
+impl From<AppSettings> for SettingsDto {
+    fn from(s: AppSettings) -> Self {
+        Self {
+            active: s.active,
+            tabs: s.tabs.map(|tabs| {
+                tabs.into_iter()
+                    .map(|t| TabDto {
+                        folder: t.folder,
+                        image: t.image,
+                        selection: t.selection,
+                        offset: t.offset,
+                        from_list: t.from_list,
+                        root: t.root,
+                        favorites_list: false,
+                        opened_list: false,
+                        home: t.home,
+                    })
+                    .collect()
+            }),
+            bookmarks: Some(s.bookmarks),
+            favorites: Vec::new(),
+            roots: Some(s.roots),
+            opened: None,
+            recent: s.recent,
+            root: s.root,
+            folder: s.folder,
+            spread: Some(s.display_mode.is_spread()),
+            mode: Some(s.display_mode.into()),
+            spread_cover: s.spread_cover,
+            thumbnail_edge: s.thumbnail_edge,
+            nav: Some(NavDto::from(&s.nav)),
+            volume: Some(s.volume),
+            media_positions: s.media_positions,
+            spread_folders: HashSet::new(),
+        }
+    }
+}
+
 impl From<&AppSettings> for SettingsDto {
     fn from(s: &AppSettings) -> Self {
         Self {

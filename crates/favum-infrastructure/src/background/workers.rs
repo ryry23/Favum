@@ -12,7 +12,7 @@ use std::{
     collections::{HashMap, HashSet, VecDeque},
     path::{Path, PathBuf},
     sync::{
-        Arc, Mutex,
+        Arc,
         atomic::{AtomicBool, AtomicU64, Ordering},
         mpsc,
     },
@@ -149,18 +149,17 @@ pub(super) fn cover_pool(
     tx: mpsc::Sender<BackgroundEvent>,
     wake: Wake,
     timings: CoverTimings,
-) -> (mpsc::Sender<CoverJob>, Vec<thread::JoinHandle<()>>) {
-    let (job_tx, job_rx) = mpsc::channel::<CoverJob>();
-    let rx = Arc::new(Mutex::new(job_rx));
+) -> (async_channel::Sender<CoverJob>, Vec<thread::JoinHandle<()>>) {
+    let (job_tx, job_rx) = async_channel::unbounded::<CoverJob>();
     let mut handles = Vec::with_capacity(COVER_WORKERS);
     for _ in 0..COVER_WORKERS {
-        let rx = rx.clone();
+        let rx = job_rx.clone();
         let tx = tx.clone();
         let wake = wake.clone();
         let timings = timings.clone();
         handles.push(thread::spawn(move || {
             loop {
-                let Ok(job) = rx.lock().unwrap().recv() else {
+                let Ok(job) = rx.recv_blocking() else {
                     return;
                 };
                 let started_at = job.enqueued_at.map(|_| Instant::now());

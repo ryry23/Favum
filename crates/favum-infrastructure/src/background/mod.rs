@@ -31,7 +31,7 @@ type Wake = Arc<dyn Fn() + Send + Sync>;
 
 pub struct WorkerBackend {
     preview: async_channel::Sender<Option<TabPreviewRequest>>,
-    cover_tx: Option<mpsc::Sender<CoverJob>>,
+    cover_tx: Option<async_channel::Sender<CoverJob>>,
     scope: Arc<Mutex<PathBuf>>,
     images: ImagePool,
     cover_timings: CoverTimings,
@@ -283,7 +283,7 @@ impl BackgroundPort for WorkerBackend {
     fn scan_cover(&mut self, epoch: Epoch, scope: PathBuf, path: PathBuf) {
         let enqueued_at = super::perf::enabled().then(Instant::now);
         if let Some(cover_tx) = &self.cover_tx {
-            let _ = cover_tx.send(CoverJob {
+            let _ = cover_tx.send_blocking(CoverJob {
                 epoch,
                 root: scope,
                 path,

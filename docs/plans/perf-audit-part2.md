@@ -7,7 +7,7 @@
 ## Application / Domain（14 件）
 
 - [x] **C-4 [高] `Effect::ReadMetadata` の `ImageList` 全件ディープクローン解消**
-- [ ] **C-5 [高] `save_settings()` の `AppSettings` 全体フルクローン削減（Infra 側含む）**
+- [x] **C-5 [高] `save_settings()` の `AppSettings` 全体フルクローン削減（Infra 側含む）**
 - [x] **C-6 [中] `BrowserState::contents` / `covers` の上限なし肥大化と `hand_over` 全件移送**
 - [x] **C-7 [中] `ClosedTab` の `BrowserState` / `metadata` / `units` 丸ごと保持**
 - [ ] **C-10 [中] `FolderContents::index_of()` の毎回全件線形スキャン**
@@ -24,7 +24,7 @@
 ## Infrastructure（6 件）
 
 - [ ] **D-2 [中] BMP 下から上スキャンの `BufReader::seek` スラッシング・二重行バッファ解消**
-- [ ] **D-5 [中] `cover_pool` の `Mutex<mpsc::Receiver>` を `async_channel` 化し古い `epoch` をスキップ**
+- [x] **D-5 [中] `cover_pool` の `Mutex<mpsc::Receiver>` を `async_channel` 化し古い `epoch` をスキップ**
 - [ ] **D-6 [中] `WorkerBackend` のジョブ毎 `thread::spawn` を常駐軽量プール化**
 - [ ] **D-20 [塵積] `WorkerBackend` の `scope` を `Arc<Path>` 化**
 - [ ] **D-22 [塵積] `playback` の `cover::extract_cover` 二重 `metadata` 解消・`native_subtype` 遅延評価・`configure_audio` 逐次生成・`Volume` の不要 `snapshot.clone()`**
