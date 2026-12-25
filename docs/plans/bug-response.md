@@ -4,7 +4,7 @@
 - 状態: 計画済み
 - 対象: `favum-domain`, `favum-application`, `favum-infrastructure`（`playback` 含む）, `favum-presentation`, `src/main.rs`
 - 調査方針: 全4クレートおよび `src/main.rs` を監査し、**実コードで裏取りできた不具合のみ**を記載。推測・スタイル提案・`docs/` に明記された意図的仕様は除外。
-- 検出件数: **計 15 件**（Critical: 0 / High: 0 / Medium: 9 / Low: 6）
+- 検出件数: **計 16 件**（Critical: 0 / High: 0 / Medium: 10 / Low: 6）
 
 ---
 
@@ -21,6 +21,7 @@
 | BUG-07 | Medium | Presentation | タブドラッグの挿入インジケータが no-op スロットでも常時表示される（死んだ条件） | `crates/favum-presentation/src/title_bar.rs:357-360` |
 | BUG-08 | Medium | Presentation | `Frame::contains_content` が `y < self.bottom` を検証せずフッター操作が画像ペインへ漏れる | `crates/favum-presentation/src/layout/mod.rs:132-136` |
 | BUG-09 | Medium | Presentation | ライセンスモーダルが `Escape` で閉じず、背後でショートカットキーが発火する | `crates/favum-presentation/src/lib.rs:137-149`, `input.rs:174-225` |
+| BUG-16 | Medium | Presentation | 右側サムネイル一覧にスクロールバーがなく、現在位置の把握とドラッグ移動ができない | `crates/favum-presentation/src/browser/mod.rs:50-92`, `browser/state.rs:144-156` |
 | BUG-10 | Low | Infrastructure | EXIF Orientation 抽出で `u16 as u8` の切り詰めが行われる | `crates/favum-infrastructure/src/imaging/exif_thumb.rs:122-125` |
 | BUG-11 | Low | Playback | `MF_MT_AUDIO_NUM_CHANNELS` の `u32 as u16` 切り詰めが未検査 | `crates/favum-infrastructure/src/playback/reader.rs:211`, `audio_stream.rs:113-116` |
 | BUG-12 | Low | Playback | `refresh_audio_format()` で `old_out.clock_seconds()` が `None` のとき `audio.clock_offset` が進まない | `crates/favum-infrastructure/src/playback/reader.rs:416-423` |
@@ -232,6 +233,25 @@
 
 ---
 
+#### BUG-16: 右側サムネイル一覧にスクロールバーがない
+- **場所**: [browser/mod.rs](../../crates/favum-presentation/src/browser/mod.rs#L50-L92), [browser/state.rs](../../crates/favum-presentation/src/browser/state.rs#L144-L156)
+- **根拠**:
+  - `browser_grid_frame` は `overflow_hidden()` ＋ `on_scroll` で独自の `offset` を動かす仮想スクロールだが、スクロールバーの描画・入力処理が未実装。
+  - `crates/favum-presentation/src/` 内で `overflow_y_scroll()` を使っているのは `menus/submenus.rs:25` と `licenses.rs:83` の2か所のみ。
+- **発生条件・影響**:
+  - 多数の項目を含むフォルダを開いても、一覧全体の長さ・現在位置・末尾までの距離が視覚的に分からない。
+  - ホイール／トラックパッドなしで一気に先頭・末尾・任意位置へ移動できない。
+- **修正方針**:
+  - `browser/state.rs` にスクロールバー用の純粋計算（`ScrollbarMetrics { track_y, thumb_y, thumb_h, max_offset }` 等）を追加し、`total_height = count.div_ceil(columns) as f32 * pitch` が `height` を超えるときだけ算出する（最小つまみ高さを確保）。
+  - `browser/mod.rs` の `browse()` で `grid` 上にトラック＋つまみの固定 `div` 2要素を重ねて描画する（要素数は固定のためアイテム数が増えても描画コストは増えない）。
+  - つまみのドラッグおよびトラッククリックに対応する場合は、`Browser` にドラッグ状態（開始 Y・開始 `offset` 等）を持たせ、既存の `handle_mouse_move` / `handle_mouse_up`（`input.rs`）で `offset` 更新と解除を行う。
+  - ドラッグ中は既存の `mark_scroll_active(cx)` を通して `scrolling` 状態にし、先読み（`overscan`）を一時停止してジャンプ時のデコード集中を抑える。
+- **回帰テスト**:
+  - `total_height <= height` のときにスクロールバー非表示（`None`）になること。
+  - `offset = 0.0` で先頭、`offset = max_offset` で末尾につまみが収まり、最小高さ下限と逆算（ドラッグ座標 → `offset`）が `0.0..=max_offset` にクランプされることを検証する。
+
+---
+
 ### Low（軽微・エッジケース）
 
 #### BUG-10: EXIF Orientation 抽出で `u16 as u8` 切り詰め
@@ -305,7 +325,7 @@
 1. **バッチ 1（`favum-application`）**: BUG-01, BUG-02, BUG-06（`clamp_volume`）
 2. **バッチ 2（`favum-infrastructure` 非 playback）**: BUG-03, BUG-10
 3. **バッチ 3（`favum-infrastructure/playback`）**: BUG-04, BUG-05, BUG-11, BUG-12, BUG-13
-4. **バッチ 4（`favum-presentation`）**: BUG-07, BUG-08, BUG-09, BUG-14, BUG-15
+4. **バッチ 4（`favum-presentation`）**: BUG-07, BUG-08, BUG-09, BUG-14, BUG-15, BUG-16
 
 各バッチごとに該当単体テストを追加し、`./verify.ps1 -Fast` で検証する。
 

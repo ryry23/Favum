@@ -8,7 +8,7 @@
 
 | 計画書 | 状態 | 概要 |
 | :--- | :--- | :--- |
-| [bug-response.md](bug-response.md) | 計画済み | 全レイヤー静的監査で確認した15件（Medium 9 / Low 6）の根拠・修正方針・回帰テスト案 |
+| [bug-response.md](bug-response.md) | 計画済み | 全レイヤー静的監査で確認した16件（Medium 10 / Low 6）の根拠・修正方針・回帰テスト案 |
 
 ## 状態の意味
 
