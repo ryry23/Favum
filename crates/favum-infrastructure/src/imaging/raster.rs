@@ -62,11 +62,11 @@ pub(super) fn downscale_file(
 ) -> Result<Option<DecodedImage>, String> {
     let scaled = match format {
         image::ImageFormat::Png => downscale_png_read(
-            BufReader::new(File::open(path).map_err(|e| e.to_string())?),
+            BufReader::with_capacity(64 * 1024, File::open(path).map_err(|e| e.to_string())?),
             edge,
         )?,
         image::ImageFormat::Bmp => downscale_bmp_read(
-            BufReader::new(File::open(path).map_err(|e| e.to_string())?),
+            BufReader::with_capacity(64 * 1024, File::open(path).map_err(|e| e.to_string())?),
             edge,
         )?,
         _ => None,
