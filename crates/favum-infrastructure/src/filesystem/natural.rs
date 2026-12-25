@@ -88,7 +88,7 @@ fn cmp_ascii_natural(a: &[u8], b: &[u8]) -> Ordering {
     }
 }
 
-pub(super) fn natural_cmp_path(a: &Path, b: &Path) -> Ordering {
+pub(crate) fn natural_cmp_path(a: &Path, b: &Path) -> Ordering {
     let na = a.file_name().unwrap_or_default();
     let nb = b.file_name().unwrap_or_default();
     if let (Some(sa), Some(sb)) = (na.to_str(), nb.to_str())

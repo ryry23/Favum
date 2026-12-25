@@ -16,7 +16,8 @@
 ./verify.ps1 -SkipBuild     # 開発中の反復用（releaseビルドなし）
 ./verify.ps1 -Fast          # 開発中の高速反復用（devプロファイル、ビルドなし）
 ./verify.ps1 -ReleaseFast   # ローカル最適化検証用（lto=false、codegen-units=16）
-./scripts/bench.ps1         # オフライン計測（#[ignore]、release-fast）
+./scripts/bench.ps1         # オフライン計測（#[ignore]、直列実行、-SaveBaseline / -Compare 対応）
+./scripts/analyze-perf.ps1  # FAVUM_PERF=1 実行ログ（perf-*.jsonl）の集計
 ./build.ps1
 ```
 

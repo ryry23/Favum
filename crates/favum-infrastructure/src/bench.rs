@@ -1,30 +1,120 @@
-use std::time::{Duration, Instant};
+use favum_application::{
+    ids::{Epoch, Generation},
+    loading::{DecodedImage, ImageRequest, PixelOrder},
+    ports::{BackgroundEvent, BackgroundPort},
+};
+use std::{
+    fs::File,
+    io::{Cursor, Write},
+    path::{Path, PathBuf},
+    sync::{
+        Arc, Condvar, Mutex,
+        atomic::{AtomicUsize, Ordering},
+    },
+    time::{Duration, Instant},
+};
 
-fn report_bench(name: &str, mut samples: Vec<Duration>) {
+fn percentile_ms(sorted: &[Duration], pct: f64) -> f64 {
+    let count = sorted.len();
+    let idx = ((count as f64) * pct).ceil() as usize;
+    sorted[idx.saturating_sub(1).min(count - 1)].as_secs_f64() * 1000.0
+}
+
+fn report_bench(name: &str, warmup: usize, mut samples: Vec<Duration>) {
     assert!(!samples.is_empty(), "{name}: no samples");
     samples.sort();
     let count = samples.len();
     let total: Duration = samples.iter().copied().sum();
     let avg_ms = total.as_secs_f64() * 1000.0 / count as f64;
+    let p25_ms = percentile_ms(&samples, 0.25);
     let p50_ms = samples[count / 2].as_secs_f64() * 1000.0;
-    let p95_idx = ((count as f64) * 0.95).ceil() as usize;
-    let p95_ms = samples[p95_idx.saturating_sub(1).min(count - 1)].as_secs_f64() * 1000.0;
+    let p75_ms = percentile_ms(&samples, 0.75);
+    let p95_ms = percentile_ms(&samples, 0.95);
     let max_ms = samples[count - 1].as_secs_f64() * 1000.0;
+    let iqr_ms = (p75_ms - p25_ms).max(0.0);
     println!(
-        "BENCH {name}: n={count} avg={avg_ms:.3}ms p50={p50_ms:.3}ms p95={p95_ms:.3}ms max={max_ms:.3}ms"
+        "BENCH {name}: n={count} warmup={warmup} avg={avg_ms:.3}ms p50={p50_ms:.3}ms p95={p95_ms:.3}ms max={max_ms:.3}ms iqr={iqr_ms:.3}ms"
     );
 }
 
-fn synthetic_rgba(width: u32, height: u32) -> image::RgbaImage {
+fn report_bench_with_mp(name: &str, warmup: usize, pixels: u64, mut samples: Vec<Duration>) {
+    assert!(!samples.is_empty(), "{name}: no samples");
+    samples.sort();
+    let count = samples.len();
+    let total: Duration = samples.iter().copied().sum();
+    let avg_ms = total.as_secs_f64() * 1000.0 / count as f64;
+    let p25_ms = percentile_ms(&samples, 0.25);
+    let p50_ms = samples[count / 2].as_secs_f64() * 1000.0;
+    let p75_ms = percentile_ms(&samples, 0.75);
+    let p95_ms = percentile_ms(&samples, 0.95);
+    let max_ms = samples[count - 1].as_secs_f64() * 1000.0;
+    let iqr_ms = (p75_ms - p25_ms).max(0.0);
+    let mp_s = if p50_ms > 0.0 {
+        (pixels as f64 / 1_000_000.0) / (p50_ms / 1000.0)
+    } else {
+        0.0
+    };
+    println!(
+        "BENCH {name}: n={count} warmup={warmup} avg={avg_ms:.3}ms p50={p50_ms:.3}ms p95={p95_ms:.3}ms max={max_ms:.3}ms iqr={iqr_ms:.3}ms mp_s={mp_s:.1}"
+    );
+}
+
+fn measure_samples(
+    warmup: usize,
+    min_iters: usize,
+    max_iters: usize,
+    min_duration: Duration,
+    mut f: impl FnMut(),
+) -> Vec<Duration> {
+    for _ in 0..warmup {
+        f();
+    }
+    let mut samples = Vec::with_capacity(min_iters);
+    let started = Instant::now();
+    while samples.len() < min_iters
+        || (samples.len() < max_iters && started.elapsed() < min_duration)
+    {
+        let t0 = Instant::now();
+        f();
+        samples.push(t0.elapsed());
+    }
+    samples
+}
+
+fn median_f64(values: &mut [f64]) -> f64 {
+    values.sort_by(|a, b| a.total_cmp(b));
+    values[values.len() / 2]
+}
+
+/// Deterministic photo/illustration-like RGBA texture with smooth gradients,
+/// edges, and fine grain so PNG/JPEG/WebP entropy resembles real assets.
+fn photo_like_rgba(width: u32, height: u32) -> image::RgbaImage {
+    let mut seed: u32 = 0x9E37_79B9;
+    let w = width.max(1) as f32;
+    let h = height.max(1) as f32;
     image::RgbaImage::from_fn(width, height, |x, y| {
-        image::Rgba([(x % 256) as u8, (y % 256) as u8, ((x ^ y) % 256) as u8, 255])
+        seed ^= seed << 13;
+        seed ^= seed >> 17;
+        seed ^= seed << 5;
+        let grain = ((seed & 0x1F) as i32) - 16;
+        let gx = (x as f32 / w * 220.0) as i32;
+        let gy = (y as f32 / h * 200.0) as i32;
+        let block = if ((x / 64) ^ (y / 64)) & 1 == 0 {
+            18
+        } else {
+            -18
+        };
+        let r = (gx + block + grain).clamp(0, 255) as u8;
+        let g = (gy + ((x as i32 / 3) & 31) + grain).clamp(0, 255) as u8;
+        let b = (240 - (gx + gy) / 2 + block + grain).clamp(0, 255) as u8;
+        image::Rgba([r, g, b, 255])
     })
 }
 
 fn encode_synthetic(format: image::ImageFormat, width: u32, height: u32) -> Vec<u8> {
-    let img = synthetic_rgba(width, height);
+    let img = photo_like_rgba(width, height);
     let mut encoded = Vec::new();
-    let mut cursor = std::io::Cursor::new(&mut encoded);
+    let mut cursor = Cursor::new(&mut encoded);
     if format == image::ImageFormat::Jpeg {
         image::DynamicImage::ImageRgba8(img)
             .to_rgb8()
@@ -37,208 +127,110 @@ fn encode_synthetic(format: image::ImageFormat, width: u32, height: u32) -> Vec<
     encoded
 }
 
-fn temp_bench_dir(label: &str) -> std::path::PathBuf {
+fn encode_jpeg_exif_orientation_6(width: u32, height: u32) -> Vec<u8> {
+    let mut raw = encode_synthetic(image::ImageFormat::Jpeg, width, height);
+    let mut exif = b"Exif\0\0II*\0\x08\0\0\0\x01\0".to_vec();
+    exif.extend_from_slice(&[0x12, 0x01, 3, 0, 1, 0, 0, 0, 6, 0, 0, 0, 0, 0, 0, 0]);
+    let seg_len = (exif.len() + 2) as u16;
+    let mut out = Vec::with_capacity(raw.len() + exif.len() + 4);
+    out.extend_from_slice(&raw[..2]);
+    out.extend_from_slice(&[0xFF, 0xE1]);
+    out.extend_from_slice(&seg_len.to_be_bytes());
+    out.extend_from_slice(&exif);
+    out.extend_from_slice(&raw[2..]);
+    raw.clear();
+    out
+}
+
+fn encode_animated_gif(width: u32, height: u32, frames: usize) -> Vec<u8> {
+    use image::{Delay, Frame, codecs::gif::GifEncoder};
+    let base = photo_like_rgba(width, height);
+    let mut encoded = Vec::new();
+    {
+        let mut encoder = GifEncoder::new(&mut encoded);
+        for f in 0..frames {
+            let mut img = base.clone();
+            let shift = (f * 37) as u8;
+            for p in img.pixels_mut() {
+                p.0[0] = p.0[0].wrapping_add(shift);
+            }
+            encoder
+                .encode_frame(Frame::from_parts(
+                    img,
+                    0,
+                    0,
+                    Delay::from_numer_denom_ms(40, 1),
+                ))
+                .expect("encode gif frame");
+        }
+    }
+    encoded
+}
+
+fn temp_bench_dir(label: &str) -> PathBuf {
     let nanos = std::time::SystemTime::now()
         .duration_since(std::time::UNIX_EPOCH)
         .unwrap_or_default()
         .as_nanos();
-    let dir = std::env::temp_dir().join(format!("favum-bench-{label}-{nanos}"));
+    let dir = std::env::temp_dir().join(format!(
+        "favum-bench-{label}-{}-{nanos}",
+        std::process::id()
+    ));
     std::fs::create_dir_all(&dir).expect("create temp bench dir");
     dir
 }
 
-#[test]
-#[ignore]
-fn bench_png_decode_1920x1080() {
-    let encoded = encode_synthetic(image::ImageFormat::Png, 1920, 1080);
-
-    let mut samples = Vec::with_capacity(20);
-    for _ in 0..20 {
-        let start = Instant::now();
-        let decoded = image::load_from_memory(&encoded).expect("decode synthetic png");
-        std::hint::black_box(decoded);
-        samples.push(start.elapsed());
-    }
-    report_bench("infra.png_decode_1920x1080", samples);
+struct WakeSignal {
+    state: Mutex<bool>,
+    cv: Condvar,
 }
 
-#[test]
-#[ignore]
-fn bench_jpeg_decode_1920x1080() {
-    let encoded = encode_synthetic(image::ImageFormat::Jpeg, 1920, 1080);
-
-    let mut samples = Vec::with_capacity(20);
-    for _ in 0..20 {
-        let start = Instant::now();
-        let decoded = image::load_from_memory(&encoded).expect("decode synthetic jpeg");
-        std::hint::black_box(decoded);
-        samples.push(start.elapsed());
-    }
-    report_bench("infra.jpeg_decode_1920x1080", samples);
-}
-
-#[test]
-#[ignore]
-fn bench_imaging_decode_png_file() {
-    let dir = temp_bench_dir("imaging-png");
-    let path = dir.join("sample.png");
-    std::fs::write(&path, encode_synthetic(image::ImageFormat::Png, 1920, 1080))
-        .expect("write synthetic png");
-
-    let mut samples = Vec::with_capacity(20);
-    for _ in 0..20 {
-        let start = Instant::now();
-        let decoded = crate::imaging::decode(&path, 320, 180).expect("imaging::decode png");
-        std::hint::black_box(decoded);
-        samples.push(start.elapsed());
-    }
-    let _ = std::fs::remove_dir_all(&dir);
-    report_bench("infra.imaging_decode_png_file_thumb", samples);
-}
-
-#[test]
-#[ignore]
-fn bench_imaging_decode_jpeg_file() {
-    let dir = temp_bench_dir("imaging-jpeg");
-    let path = dir.join("sample.jpg");
-    std::fs::write(
-        &path,
-        encode_synthetic(image::ImageFormat::Jpeg, 1920, 1080),
-    )
-    .expect("write synthetic jpeg");
-
-    let mut samples = Vec::with_capacity(20);
-    for _ in 0..20 {
-        let start = Instant::now();
-        let decoded = crate::imaging::decode(&path, 320, 180).expect("imaging::decode jpeg");
-        std::hint::black_box(decoded);
-        samples.push(start.elapsed());
-    }
-    let _ = std::fs::remove_dir_all(&dir);
-    report_bench("infra.imaging_decode_jpeg_file_thumb", samples);
-}
-
-#[test]
-#[ignore]
-fn bench_resize_1920x1080_to_320x180() {
-    use fast_image_resize::{PixelType, Resizer, images::Image};
-    let src_buf: Vec<u8> = (0..(1920 * 1080 * 4)).map(|i| (i % 251) as u8).collect();
-    let src = Image::from_vec_u8(1920, 1080, src_buf, PixelType::U8x4).expect("src image");
-    let mut resizer = Resizer::new();
-
-    let mut samples = Vec::with_capacity(30);
-    for _ in 0..30 {
-        let mut dst = Image::new(320, 180, PixelType::U8x4);
-        let start = Instant::now();
-        resizer.resize(&src, &mut dst, None).expect("resize");
-        std::hint::black_box(dst.buffer());
-        samples.push(start.elapsed());
-    }
-    report_bench("infra.resize_1920x1080_to_320x180", samples);
-}
-
-#[test]
-#[ignore]
-fn bench_scan_folder_2000() {
-    let dir = temp_bench_dir("scan-2000");
-    for i in 0..2000 {
-        let file = dir.join(format!("img_{i:04}.png"));
-        std::fs::write(&file, b"").expect("create dummy file");
+impl WakeSignal {
+    fn new() -> Arc<Self> {
+        Arc::new(Self {
+            state: Mutex::new(false),
+            cv: Condvar::new(),
+        })
     }
 
-    let mut samples = Vec::with_capacity(10);
-    for _ in 0..10 {
-        let start = Instant::now();
-        let mut entries: Vec<_> = std::fs::read_dir(&dir)
-            .expect("read_dir")
-            .filter_map(|e| e.ok().map(|e| e.path()))
-            .collect();
-        entries.sort();
-        std::hint::black_box(entries);
-        samples.push(start.elapsed());
+    fn wake_fn(self: &Arc<Self>) -> Arc<dyn Fn() + Send + Sync> {
+        let sig = Arc::clone(self);
+        Arc::new(move || {
+            let mut notified = sig.state.lock().unwrap();
+            *notified = true;
+            sig.cv.notify_one();
+        })
     }
-    let _ = std::fs::remove_dir_all(&dir);
-    report_bench("infra.scan_folder_2000", samples);
-}
 
-#[test]
-#[ignore]
-fn bench_large_image_decode_4k() {
-    let dir = temp_bench_dir("imaging-4k");
-    let png_path = dir.join("sample_4k.png");
-    let jpg_path = dir.join("sample_4k.jpg");
-    std::fs::write(
-        &png_path,
-        encode_synthetic(image::ImageFormat::Png, 3840, 2160),
-    )
-    .expect("write synthetic 4k png");
-    std::fs::write(
-        &jpg_path,
-        encode_synthetic(image::ImageFormat::Jpeg, 3840, 2160),
-    )
-    .expect("write synthetic 4k jpeg");
-
-    let cases = [
-        ("infra.imaging_4k_png_thumb", &png_path, 320u32, 180u32),
-        ("infra.imaging_4k_png_display", &png_path, 1920u32, 1080u32),
-        ("infra.imaging_4k_jpeg_thumb", &jpg_path, 320u32, 180u32),
-        ("infra.imaging_4k_jpeg_display", &jpg_path, 1920u32, 1080u32),
-    ];
-
-    for (name, path, w, h) in cases {
-        let mut samples = Vec::with_capacity(8);
-        for _ in 0..8 {
-            let start = Instant::now();
-            let decoded = crate::imaging::decode(path, w, h).expect("decode 4k image");
-            std::hint::black_box(decoded);
-            samples.push(start.elapsed());
+    fn wait_timeout(&self, max_wait: Duration) {
+        let mut notified = self.state.lock().unwrap();
+        if !*notified {
+            let (guard, _) = self.cv.wait_timeout(notified, max_wait).unwrap();
+            notified = guard;
         }
-        report_bench(name, samples);
+        *notified = false;
     }
-    let _ = std::fs::remove_dir_all(&dir);
-}
-
-#[test]
-#[ignore]
-fn bench_scan_folder_10000() {
-    let dir = temp_bench_dir("scan-10000");
-    let root = std::fs::canonicalize(&dir).expect("canonicalize temp dir");
-    for i in 0..10_000 {
-        let file = root.join(format!("img_{i:05}.png"));
-        std::fs::write(&file, b"").expect("create dummy file");
-    }
-
-    let mut samples = Vec::with_capacity(5);
-    for _ in 0..5 {
-        let start = Instant::now();
-        let contents = crate::filesystem::scan(&root, &root);
-        assert!(contents.error.is_none(), "scan error: {:?}", contents.error);
-        assert_eq!(contents.images.len(), 10_000);
-        std::hint::black_box(contents);
-        samples.push(start.elapsed());
-    }
-    let _ = std::fs::remove_dir_all(&dir);
-    report_bench("infra.filesystem_scan_10000", samples);
 }
 
 fn collect_worker_covers(
     backend: &mut crate::background::WorkerBackend,
+    signal: &WakeSignal,
     expected: usize,
     timeout: Duration,
-) -> (Vec<std::path::PathBuf>, Duration, Duration) {
-    use favum_application::ports::{BackgroundEvent, BackgroundPort};
+) -> (Vec<PathBuf>, Duration, Duration) {
     let start = Instant::now();
     let mut ttff = None;
     let mut found = Vec::with_capacity(expected);
     let mut done = 0;
     while done < expected {
+        let elapsed = start.elapsed();
         assert!(
-            start.elapsed() < timeout,
+            elapsed < timeout,
             "cover scan timed out ({done}/{expected})"
         );
         let events = backend.poll();
         if events.is_empty() {
-            std::thread::sleep(Duration::from_millis(1));
+            signal.wait_timeout((timeout - elapsed).min(Duration::from_millis(25)));
             continue;
         }
         for event in events {
@@ -259,22 +251,23 @@ fn collect_worker_covers(
 
 fn collect_worker_images(
     backend: &mut crate::background::WorkerBackend,
+    signal: &WakeSignal,
     expected: usize,
     timeout: Duration,
 ) -> (Duration, Duration, usize) {
-    use favum_application::ports::{BackgroundEvent, BackgroundPort};
     let start = Instant::now();
     let mut ttff = None;
     let mut done = 0;
     let mut ok = 0;
     while done < expected {
+        let elapsed = start.elapsed();
         assert!(
-            start.elapsed() < timeout,
+            elapsed < timeout,
             "image decode timed out ({done}/{expected})"
         );
         let events = backend.poll();
         if events.is_empty() {
-            std::thread::sleep(Duration::from_millis(1));
+            signal.wait_timeout((timeout - elapsed).min(Duration::from_millis(25)));
             continue;
         }
         for event in events {
@@ -293,16 +286,494 @@ fn collect_worker_images(
     (ttff.unwrap_or(total), total, ok)
 }
 
+fn bench_decode_case(
+    name: &str,
+    path: &Path,
+    src_pixels: u64,
+    target: (u32, u32),
+    iters: (usize, usize, usize),
+) {
+    let (w, h) = target;
+    let (warmup, min_iters, max_iters) = iters;
+    let samples = measure_samples(
+        warmup,
+        min_iters,
+        max_iters,
+        Duration::from_millis(300),
+        || {
+            let decoded = crate::imaging::decode(path, w, h)
+                .expect("imaging::decode")
+                .in_order(PixelOrder::Bgra);
+            std::hint::black_box(decoded);
+        },
+    );
+    report_bench_with_mp(name, warmup, src_pixels, samples);
+}
+
+#[test]
+#[ignore]
+fn bench_image_decode_matrix_1080p() {
+    let dir = temp_bench_dir("matrix-1080p");
+    let jpg = dir.join("sample.jpg");
+    let jpg_rot = dir.join("sample_rot6.jpg");
+    let png = dir.join("sample.png");
+    let webp = dir.join("sample.webp");
+
+    std::fs::write(&jpg, encode_synthetic(image::ImageFormat::Jpeg, 1920, 1080)).unwrap();
+    std::fs::write(&jpg_rot, encode_jpeg_exif_orientation_6(1920, 1080)).unwrap();
+    std::fs::write(&png, encode_synthetic(image::ImageFormat::Png, 1920, 1080)).unwrap();
+    std::fs::write(
+        &webp,
+        encode_synthetic(image::ImageFormat::WebP, 1920, 1080),
+    )
+    .unwrap();
+
+    let px = 1920 * 1080;
+    bench_decode_case(
+        "infra.decode_1080p_jpeg_thumb",
+        &jpg,
+        px,
+        (256, 256),
+        (3, 12, 40),
+    );
+    bench_decode_case(
+        "infra.decode_1080p_jpeg_display",
+        &jpg,
+        px,
+        (1920, 1080),
+        (3, 12, 40),
+    );
+    bench_decode_case(
+        "infra.decode_1080p_jpeg_rot6_display",
+        &jpg_rot,
+        px,
+        (1920, 1080),
+        (3, 10, 30),
+    );
+    bench_decode_case(
+        "infra.decode_1080p_png_thumb",
+        &png,
+        px,
+        (256, 256),
+        (3, 10, 30),
+    );
+    bench_decode_case(
+        "infra.decode_1080p_png_display",
+        &png,
+        px,
+        (1920, 1080),
+        (3, 10, 30),
+    );
+    bench_decode_case(
+        "infra.decode_1080p_webp_thumb",
+        &webp,
+        px,
+        (256, 256),
+        (3, 10, 30),
+    );
+    bench_decode_case(
+        "infra.decode_1080p_webp_display",
+        &webp,
+        px,
+        (1920, 1080),
+        (3, 10, 30),
+    );
+
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+#[test]
+#[ignore]
+fn bench_image_decode_matrix_4k() {
+    let dir = temp_bench_dir("matrix-4k");
+    let jpg = dir.join("sample_4k.jpg");
+    let png = dir.join("sample_4k.png");
+
+    std::fs::write(&jpg, encode_synthetic(image::ImageFormat::Jpeg, 3840, 2160)).unwrap();
+    std::fs::write(&png, encode_synthetic(image::ImageFormat::Png, 3840, 2160)).unwrap();
+
+    let px = 3840 * 2160;
+    bench_decode_case(
+        "infra.decode_4k_jpeg_thumb",
+        &jpg,
+        px,
+        (256, 256),
+        (2, 8, 20),
+    );
+    bench_decode_case(
+        "infra.decode_4k_jpeg_display",
+        &jpg,
+        px,
+        (1920, 1080),
+        (2, 8, 20),
+    );
+    bench_decode_case(
+        "infra.decode_4k_png_thumb",
+        &png,
+        px,
+        (256, 256),
+        (2, 6, 15),
+    );
+    bench_decode_case(
+        "infra.decode_4k_png_display",
+        &png,
+        px,
+        (1920, 1080),
+        (2, 6, 15),
+    );
+
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+#[test]
+#[ignore]
+fn bench_gif_animated_decode() {
+    let dir = temp_bench_dir("gif-anim");
+    let gif_path = dir.join("anim.gif");
+    std::fs::write(&gif_path, encode_animated_gif(480, 360, 12)).unwrap();
+
+    let samples = measure_samples(2, 6, 20, Duration::from_millis(300), || {
+        let decoded = crate::imaging::decode_display(&gif_path, 960, 720)
+            .expect("decode animated gif")
+            .in_order(PixelOrder::Bgra);
+        std::hint::black_box(decoded);
+    });
+    report_bench("infra.decode_gif_anim_12f", 2, samples);
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+#[test]
+#[ignore]
+fn bench_resize_and_bgra() {
+    use fast_image_resize::{PixelType, Resizer, images::Image};
+
+    let src_buf: Vec<u8> = photo_like_rgba(1920, 1080).into_raw();
+    let src = Image::from_vec_u8(1920, 1080, src_buf.clone(), PixelType::U8x4).expect("src");
+    let mut resizer = Resizer::new();
+    let resize_samples = measure_samples(5, 25, 80, Duration::from_millis(250), || {
+        let mut dst = Image::new(256, 144, PixelType::U8x4);
+        resizer.resize(&src, &mut dst, None).expect("resize");
+        std::hint::black_box(dst.buffer());
+    });
+    report_bench_with_mp("infra.resize_1080p_to_256", 5, 1920 * 1080, resize_samples);
+
+    let bgra_1080 = measure_samples(5, 25, 80, Duration::from_millis(250), || {
+        let img = DecodedImage::rgba([1920, 1080], src_buf.clone());
+        let out = img.in_order(PixelOrder::Bgra);
+        std::hint::black_box(out);
+    });
+    report_bench_with_mp("infra.bgra_convert_1080p", 5, 1920 * 1080, bgra_1080);
+
+    let buf_4k: Vec<u8> = photo_like_rgba(3840, 2160).into_raw();
+    let bgra_4k = measure_samples(3, 10, 30, Duration::from_millis(250), || {
+        let img = DecodedImage::rgba([3840, 2160], buf_4k.clone());
+        let out = img.in_order(PixelOrder::Bgra);
+        std::hint::black_box(out);
+    });
+    report_bench_with_mp("infra.bgra_convert_4k", 3, 3840 * 2160, bgra_4k);
+}
+
+#[test]
+#[ignore]
+fn bench_filesystem_scan_2000() {
+    let dir = temp_bench_dir("scan-2000");
+    let root = std::fs::canonicalize(&dir).expect("canonicalize temp dir");
+    for i in 0..2_000 {
+        let file = root.join(format!("img_{i:04}.png"));
+        std::fs::write(&file, b"").expect("create dummy file");
+    }
+
+    let samples = measure_samples(2, 8, 25, Duration::from_millis(300), || {
+        let contents = crate::filesystem::scan(&root, &root);
+        assert!(contents.error.is_none());
+        assert_eq!(contents.images.len(), 2_000);
+        std::hint::black_box(contents);
+    });
+    let _ = std::fs::remove_dir_all(&dir);
+    report_bench("infra.filesystem_scan_2000", 2, samples);
+}
+
+#[test]
+#[ignore]
+fn bench_filesystem_scan_10000() {
+    let dir = temp_bench_dir("scan-10000");
+    let root = std::fs::canonicalize(&dir).expect("canonicalize temp dir");
+    for i in 0..10_000 {
+        let file = root.join(format!("img_{i:05}.png"));
+        std::fs::write(&file, b"").expect("create dummy file");
+    }
+
+    let samples = measure_samples(1, 5, 12, Duration::from_millis(400), || {
+        let contents = crate::filesystem::scan(&root, &root);
+        assert!(contents.error.is_none(), "scan error: {:?}", contents.error);
+        assert_eq!(contents.images.len(), 10_000);
+        std::hint::black_box(contents);
+    });
+    let _ = std::fs::remove_dir_all(&dir);
+    report_bench("infra.filesystem_scan_10000", 1, samples);
+}
+
+#[test]
+#[ignore]
+fn bench_natural_sort_10000() {
+    let base: Vec<PathBuf> = (0..10_000usize)
+        .map(|i| {
+            let scrambled = (i.wrapping_mul(7919)) % 10_000;
+            if i % 3 == 0 {
+                PathBuf::from(format!(
+                    "C:/lib/巻_{}_ページ_{}.jpg",
+                    scrambled / 100,
+                    scrambled % 100
+                ))
+            } else {
+                PathBuf::from(format!(
+                    "C:/lib/chapter_{}_img_{}.png",
+                    scrambled / 50,
+                    scrambled
+                ))
+            }
+        })
+        .collect();
+
+    let key_samples = measure_samples(3, 10, 30, Duration::from_millis(250), || {
+        let mut items: Vec<_> = base
+            .iter()
+            .map(|p| {
+                let k = crate::filesystem::natural_key(p.file_name().unwrap().to_str().unwrap());
+                (k, p)
+            })
+            .collect();
+        items.sort_by(|a, b| a.0.cmp(&b.0));
+        std::hint::black_box(items);
+    });
+    report_bench("infra.natural_sort_key_10000", 3, key_samples);
+
+    let cmp_samples = measure_samples(3, 10, 30, Duration::from_millis(250), || {
+        let mut items = base.clone();
+        items.sort_by(|a, b| crate::filesystem::natural_cmp_path(a, b));
+        std::hint::black_box(items);
+    });
+    report_bench("infra.natural_sort_cmp_10000", 3, cmp_samples);
+}
+
+fn write_cbz(path: &Path, pages: usize, img_bytes: &[u8]) {
+    let file = File::create(path).expect("create cbz");
+    let mut zip = zip::ZipWriter::new(file);
+    let opts =
+        zip::write::SimpleFileOptions::default().compression_method(zip::CompressionMethod::Stored);
+    for i in 0..pages {
+        zip.start_file(format!("page_{:03}.jpg", i + 1), opts)
+            .unwrap();
+        zip.write_all(img_bytes).unwrap();
+    }
+    zip.finish().unwrap();
+}
+
+fn write_epub(path: &Path, pages: usize, img_bytes: &[u8]) {
+    let file = File::create(path).expect("create epub");
+    let mut zip = zip::ZipWriter::new(file);
+    let opts =
+        zip::write::SimpleFileOptions::default().compression_method(zip::CompressionMethod::Stored);
+    zip.start_file("META-INF/container.xml", opts).unwrap();
+    zip.write_all(br#"<?xml version="1.0"?><container xmlns="urn:oasis:names:tc:opendocument:xmlns:container" version="1.0"><rootfiles><rootfile full-path="OEBPS/content.opf" media-type="application/oebps-package+xml"/></rootfiles></container>"#).unwrap();
+
+    let mut manifest = String::from(r#"<?xml version="1.0"?><package><manifest>"#);
+    let mut spine = String::from("<spine>");
+    for i in 0..pages {
+        zip.start_file(format!("OEBPS/img/p{i:03}.jpg"), opts)
+            .unwrap();
+        zip.write_all(img_bytes).unwrap();
+        manifest.push_str(&format!(
+            r#"<item id="p{i}" href="page{i}.xhtml" media-type="application/xhtml+xml"/>"#
+        ));
+        spine.push_str(&format!(r#"<itemref idref="p{i}"/>"#));
+    }
+    manifest.push_str("</manifest>");
+    spine.push_str("</spine></package>");
+    zip.start_file("OEBPS/content.opf", opts).unwrap();
+    zip.write_all(format!("{manifest}{spine}").as_bytes())
+        .unwrap();
+    for i in 0..pages {
+        zip.start_file(format!("OEBPS/page{i}.xhtml"), opts)
+            .unwrap();
+        zip.write_all(
+            format!(
+                r#"<?xml version="1.0"?><html xmlns="http://www.w3.org/1999/xhtml"><body><img src="img/p{i:03}.jpg"/></body></html>"#
+            )
+            .as_bytes(),
+        )
+        .unwrap();
+    }
+    zip.finish().unwrap();
+}
+
+fn write_vector_pdf(path: &Path, pages: usize) {
+    let mut objects = vec![b"1 0 obj<</Type/Catalog/Pages 2 0 R>>endobj\n".to_vec()];
+    let kids: Vec<String> = (0..pages).map(|i| format!("{} 0 R", i + 3)).collect();
+    objects.push(
+        format!(
+            "2 0 obj<</Type/Pages/Count {pages}/Kids[{}]>>endobj\n",
+            kids.join(" ")
+        )
+        .into_bytes(),
+    );
+    let content_id = pages + 3;
+    for i in 0..pages {
+        objects.push(
+            format!(
+                "{} 0 obj<</Type/Page/Parent 2 0 R/MediaBox[0 0 595 842]/Contents {content_id} 0 R>>endobj\n",
+                i + 3
+            )
+            .into_bytes(),
+        );
+    }
+    let mut stream = String::new();
+    for row in 0..20 {
+        for col in 0..14 {
+            let r = (row as f32) / 20.0;
+            let g = (col as f32) / 14.0;
+            let b = 1.0 - r * 0.5;
+            stream.push_str(&format!(
+                "{r:.2} {g:.2} {b:.2} rg {} {} 36 36 re f\n",
+                20 + col * 40,
+                20 + row * 40
+            ));
+        }
+    }
+    objects.push(
+        format!(
+            "{content_id} 0 obj<</Length {}>>stream\n{stream}endstream\nendobj\n",
+            stream.len()
+        )
+        .into_bytes(),
+    );
+
+    let mut body = b"%PDF-1.4\n".to_vec();
+    let mut offsets = vec![0];
+    for object in &objects {
+        offsets.push(body.len());
+        body.extend_from_slice(object);
+    }
+    let xref = body.len();
+    body.extend_from_slice(format!("xref\n0 {}\n", objects.len() + 1).as_bytes());
+    body.extend_from_slice(b"0000000000 65535 f \n");
+    for offset in offsets.iter().skip(1) {
+        body.extend_from_slice(format!("{offset:010} 00000 n \n").as_bytes());
+    }
+    body.extend_from_slice(
+        format!(
+            "trailer<</Size {}/Root 1 0 R>>\nstartxref\n{xref}\n%%EOF",
+            objects.len() + 1
+        )
+        .as_bytes(),
+    );
+    std::fs::write(path, body).expect("write pdf");
+}
+
+#[test]
+#[ignore]
+fn bench_document_cbz_50() {
+    let dir = temp_bench_dir("doc-cbz-50");
+    let path = dir.join("book.cbz");
+    let page_jpg = encode_synthetic(image::ImageFormat::Jpeg, 1200, 1600);
+    write_cbz(&path, 50, &page_jpg);
+
+    let outline_samples = measure_samples(1, 6, 15, Duration::from_millis(300), || {
+        crate::document::clear_caches();
+        let meta = crate::document::outline(&path, &|| false).expect("cbz outline");
+        assert_eq!(meta.len(), 50);
+        std::hint::black_box(meta);
+    });
+    report_bench("infra.doc_cbz_50_outline_cold", 1, outline_samples);
+
+    let _ = crate::document::outline(&path, &|| false).unwrap();
+    let mut page = 0u32;
+    let frame_samples = measure_samples(3, 15, 40, Duration::from_millis(300), || {
+        let frame = crate::document::decode_frame(&path, page % 50, 1920, 1080)
+            .expect("cbz frame")
+            .in_order(PixelOrder::Bgra);
+        page = page.wrapping_add(1);
+        std::hint::black_box(frame);
+    });
+    report_bench("infra.doc_cbz_50_frame_warm", 3, frame_samples);
+
+    crate::document::clear_caches();
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+#[test]
+#[ignore]
+fn bench_document_epub_30() {
+    let dir = temp_bench_dir("doc-epub-30");
+    let path = dir.join("book.epub");
+    let page_jpg = encode_synthetic(image::ImageFormat::Jpeg, 1200, 1600);
+    write_epub(&path, 30, &page_jpg);
+
+    let outline_samples = measure_samples(1, 6, 15, Duration::from_millis(300), || {
+        crate::document::clear_caches();
+        let meta = crate::document::outline(&path, &|| false).expect("epub outline");
+        assert_eq!(meta.len(), 30);
+        std::hint::black_box(meta);
+    });
+    report_bench("infra.doc_epub_30_outline_cold", 1, outline_samples);
+
+    let _ = crate::document::outline(&path, &|| false).unwrap();
+    let mut page = 0u32;
+    let frame_samples = measure_samples(3, 15, 40, Duration::from_millis(300), || {
+        let frame = crate::document::decode_frame(&path, page % 30, 1920, 1080)
+            .expect("epub frame")
+            .in_order(PixelOrder::Bgra);
+        page = page.wrapping_add(1);
+        std::hint::black_box(frame);
+    });
+    report_bench("infra.doc_epub_30_frame_warm", 3, frame_samples);
+
+    crate::document::clear_caches();
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+#[test]
+#[ignore]
+fn bench_document_pdf_20() {
+    let dir = temp_bench_dir("doc-pdf-20");
+    let path = dir.join("book.pdf");
+    write_vector_pdf(&path, 20);
+
+    let outline_samples = measure_samples(1, 6, 15, Duration::from_millis(300), || {
+        crate::document::clear_caches();
+        let meta = crate::document::outline(&path, &|| false).expect("pdf outline");
+        assert_eq!(meta.len(), 20);
+        std::hint::black_box(meta);
+    });
+    report_bench("infra.doc_pdf_20_outline_cold", 1, outline_samples);
+
+    let _ = crate::document::outline(&path, &|| false).unwrap();
+    let mut page = 0u32;
+    let thumb_samples = measure_samples(2, 10, 30, Duration::from_millis(300), || {
+        let frame = crate::document::decode_frame(&path, page % 20, 256, 256)
+            .expect("pdf thumb")
+            .in_order(PixelOrder::Bgra);
+        page = page.wrapping_add(1);
+        std::hint::black_box(frame);
+    });
+    report_bench("infra.doc_pdf_20_frame_thumb", 2, thumb_samples);
+
+    let disp_samples = measure_samples(2, 8, 20, Duration::from_millis(300), || {
+        let frame = crate::document::decode_frame(&path, page % 20, 1280, 1800)
+            .expect("pdf display")
+            .in_order(PixelOrder::Bgra);
+        page = page.wrapping_add(1);
+        std::hint::black_box(frame);
+    });
+    report_bench("infra.doc_pdf_20_frame_display", 2, disp_samples);
+
+    crate::document::clear_caches();
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
 #[test]
 #[ignore]
 fn bench_worker_covers_ttff_and_total() {
-    use favum_application::{
-        ids::{Epoch, Generation},
-        loading::ImageRequest,
-        ports::BackgroundPort,
-    };
-    use std::sync::Arc;
-
     let dir = temp_bench_dir("worker-covers-30");
     let root = std::fs::canonicalize(&dir).expect("canonicalize temp dir");
     let jpeg_bytes = encode_synthetic(image::ImageFormat::Jpeg, 1280, 720);
@@ -314,90 +785,99 @@ fn bench_worker_covers_ttff_and_total() {
         folders.push(folder);
     }
 
-    let mut backend = crate::background::WorkerBackend::new(Arc::new(|| {}));
-    backend.set_scope(root.clone());
+    let rounds = 3usize;
+    let mut cover_ttffs = Vec::with_capacity(rounds);
+    let mut cover_totals = Vec::with_capacity(rounds);
+    let mut disp_ttffs = Vec::with_capacity(rounds);
+    let mut disp_totals = Vec::with_capacity(rounds);
+    let mut pref_ttffs = Vec::with_capacity(rounds);
+    let mut pref_totals = Vec::with_capacity(rounds);
 
-    let epoch = Epoch::new(1);
-    for folder in &folders {
-        backend.scan_cover(epoch, root.clone(), folder.clone());
+    for r in 0..rounds {
+        let signal = WakeSignal::new();
+        let mut backend = crate::background::WorkerBackend::new(signal.wake_fn());
+        backend.set_scope(root.clone());
+
+        let epoch = Epoch::new((r + 1) as u64);
+        for folder in &folders {
+            backend.scan_cover(epoch, root.clone(), folder.clone());
+        }
+        let (covers, c_ttff, c_total) = collect_worker_covers(
+            &mut backend,
+            &signal,
+            folders.len(),
+            Duration::from_secs(15),
+        );
+        cover_ttffs.push(c_ttff.as_secs_f64() * 1000.0);
+        cover_totals.push(c_total.as_secs_f64() * 1000.0);
+
+        let generation = Generation::new((r * 2 + 1) as u64);
+        backend.set_generation(generation);
+        let requests: Vec<ImageRequest> = covers
+            .iter()
+            .map(|path| ImageRequest {
+                path: path.clone(),
+                width: 256,
+                height: 256,
+                generation,
+                frame: None,
+                scope: None,
+            })
+            .collect();
+
+        backend.replace_images(requests.clone(), vec![]);
+        let (d_ttff, d_total, d_ok) = collect_worker_images(
+            &mut backend,
+            &signal,
+            requests.len(),
+            Duration::from_secs(30),
+        );
+        assert_eq!(d_ok, requests.len());
+        disp_ttffs.push(d_ttff.as_secs_f64() * 1000.0);
+        disp_totals.push(d_total.as_secs_f64() * 1000.0);
+
+        let generation2 = Generation::new((r * 2 + 2) as u64);
+        backend.set_generation(generation2);
+        let subset: Vec<ImageRequest> = requests
+            .into_iter()
+            .take(12)
+            .map(|mut req| {
+                req.generation = generation2;
+                req
+            })
+            .collect();
+        backend.replace_images(vec![], subset.clone());
+        let (p_ttff, p_total, p_ok) =
+            collect_worker_images(&mut backend, &signal, subset.len(), Duration::from_secs(30));
+        assert_eq!(p_ok, subset.len());
+        pref_ttffs.push(p_ttff.as_secs_f64() * 1000.0);
+        pref_totals.push(p_total.as_secs_f64() * 1000.0);
     }
-    let (covers, cover_ttff, cover_total) =
-        collect_worker_covers(&mut backend, folders.len(), Duration::from_secs(15));
-
-    let generation = Generation::new(1);
-    backend.set_generation(generation);
-    let requests: Vec<ImageRequest> = covers
-        .iter()
-        .map(|path| ImageRequest {
-            path: path.clone(),
-            width: 320,
-            height: 180,
-            generation,
-            frame: None,
-            scope: None,
-        })
-        .collect();
-
-    // Display lane (parallel across workers)
-    backend.replace_images(requests.clone(), vec![]);
-    let (disp_ttff, disp_total, disp_ok) =
-        collect_worker_images(&mut backend, requests.len(), Duration::from_secs(30));
-
-    // Prefetch lane (intentionally serialized to 1 ahead worker)
-    let subset = requests.iter().take(12).cloned().collect::<Vec<_>>();
-    let generation2 = Generation::new(2);
-    backend.set_generation(generation2);
-    let subset_g2: Vec<ImageRequest> = subset
-        .into_iter()
-        .map(|mut r| {
-            r.generation = generation2;
-            r
-        })
-        .collect();
-    backend.replace_images(vec![], subset_g2.clone());
-    let (pref_ttff, pref_total, pref_ok) =
-        collect_worker_images(&mut backend, subset_g2.len(), Duration::from_secs(30));
 
     println!(
-        "BENCH infra.worker_cover_scan_30: n={} ttff={:.3}ms total={:.3}ms",
-        folders.len(),
-        cover_ttff.as_secs_f64() * 1000.0,
-        cover_total.as_secs_f64() * 1000.0
+        "BENCH infra.worker_cover_scan_30: n={rounds} ttff={:.3}ms total={:.3}ms",
+        median_f64(&mut cover_ttffs),
+        median_f64(&mut cover_totals)
     );
     println!(
-        "BENCH infra.worker_cover_decode_display_30: n={} ok={} ttff={:.3}ms total={:.3}ms",
-        requests.len(),
-        disp_ok,
-        disp_ttff.as_secs_f64() * 1000.0,
-        disp_total.as_secs_f64() * 1000.0
+        "BENCH infra.worker_cover_decode_display_30: n={rounds} ttff={:.3}ms total={:.3}ms",
+        median_f64(&mut disp_ttffs),
+        median_f64(&mut disp_totals)
     );
     println!(
-        "BENCH infra.worker_cover_decode_prefetch_12: n={} ok={} ttff={:.3}ms total={:.3}ms",
-        subset_g2.len(),
-        pref_ok,
-        pref_ttff.as_secs_f64() * 1000.0,
-        pref_total.as_secs_f64() * 1000.0
+        "BENCH infra.worker_cover_decode_prefetch_12: n={rounds} ttff={:.3}ms total={:.3}ms",
+        median_f64(&mut pref_ttffs),
+        median_f64(&mut pref_totals)
     );
     let _ = std::fs::remove_dir_all(&dir);
 }
 
-#[test]
-#[ignore]
-fn bench_worker_scroll_churn() {
-    use favum_application::{
-        ids::Generation,
-        loading::{DecodedImage, ImageRequest, PixelOrder},
-        ports::{BackgroundEvent, BackgroundPort},
-    };
-    use std::sync::{
-        Arc,
-        atomic::{AtomicUsize, Ordering},
-    };
-
+fn run_scroll_churn_once(steps: usize, window: usize) -> (usize, f64, f64) {
     let executed = Arc::new(AtomicUsize::new(0));
     let executed_in_worker = executed.clone();
+    let signal = WakeSignal::new();
     let mut backend = crate::background::WorkerBackend::with_loader(
-        Arc::new(|| {}),
+        signal.wake_fn(),
         PixelOrder::Bgra,
         2,
         move |_req| {
@@ -410,8 +890,6 @@ fn bench_worker_scroll_churn() {
     let generation = Generation::new(1);
     backend.set_generation(generation);
     let start = Instant::now();
-    let steps = 20usize;
-    let window = 10usize;
     let mut final_paths = Vec::with_capacity(window);
 
     for step in 0..steps {
@@ -419,8 +897,8 @@ fn bench_worker_scroll_churn() {
         let display: Vec<ImageRequest> = (base..base + window)
             .map(|i| ImageRequest {
                 path: format!("virtual/img_{i:04}.png").into(),
-                width: 320,
-                height: 180,
+                width: 256,
+                height: 256,
                 generation,
                 frame: None,
                 scope: None,
@@ -438,10 +916,11 @@ fn bench_worker_scroll_churn() {
     let mut remaining = final_set.clone();
     let deadline = Instant::now() + Duration::from_secs(10);
     while !remaining.is_empty() {
-        assert!(Instant::now() < deadline, "scroll churn timed out");
+        let now = Instant::now();
+        assert!(now < deadline, "scroll churn timed out");
         let events = backend.poll();
         if events.is_empty() {
-            std::thread::sleep(Duration::from_millis(1));
+            signal.wait_timeout((deadline - now).min(Duration::from_millis(25)));
             continue;
         }
         for event in events {
@@ -454,22 +933,36 @@ fn bench_worker_scroll_churn() {
     let total_ms = start.elapsed().as_secs_f64() * 1000.0;
     let executed_count = executed.load(Ordering::Relaxed);
     let waste_ratio = executed_count as f64 / final_set.len() as f64;
+    (executed_count, waste_ratio, total_ms)
+}
+
+#[test]
+#[ignore]
+fn bench_worker_scroll_churn() {
+    let rounds = 3usize;
+    let steps = 20usize;
+    let window = 10usize;
+    let mut totals = Vec::with_capacity(rounds);
+    let mut wastes = Vec::with_capacity(rounds);
+    let mut last_exec = 0;
+
+    for _ in 0..rounds {
+        let (exec, waste, total) = run_scroll_churn_once(steps, window);
+        last_exec = exec;
+        wastes.push(waste);
+        totals.push(total);
+    }
+
     println!(
-        "BENCH infra.worker_scroll_churn: steps={steps} final={} executed={executed_count} waste_ratio={waste_ratio:.2} total={total_ms:.3}ms",
-        final_set.len()
+        "BENCH infra.worker_scroll_churn: n={rounds} steps={steps} final={window} executed={last_exec} waste_ratio={:.2} total={:.3}ms",
+        median_f64(&mut wastes),
+        median_f64(&mut totals)
     );
 }
 
 #[test]
 #[ignore]
 fn bench_real_folder_scenario() {
-    use favum_application::{
-        ids::{Epoch, Generation},
-        loading::ImageRequest,
-        ports::BackgroundPort,
-    };
-    use std::sync::Arc;
-
     let Some(raw) = std::env::var_os("FAVUM_BENCH_DIR") else {
         println!("BENCH infra.real_folder_scenario: skipped (set FAVUM_BENCH_DIR)");
         return;
@@ -480,7 +973,8 @@ fn bench_real_folder_scenario() {
     assert!(contents.error.is_none(), "scan error: {:?}", contents.error);
     let scan_ms = scan_start.elapsed().as_secs_f64() * 1000.0;
 
-    let mut backend = crate::background::WorkerBackend::new(Arc::new(|| {}));
+    let signal = WakeSignal::new();
+    let mut backend = crate::background::WorkerBackend::new(signal.wake_fn());
     backend.set_scope(root.clone());
 
     let limit_override = std::env::var("FAVUM_BENCH_LIMIT")
@@ -488,11 +982,10 @@ fn bench_real_folder_scenario() {
         .and_then(|s| s.parse::<usize>().ok());
     let cover_limit = limit_override.unwrap_or(50);
     let decode_limit = limit_override.unwrap_or(30);
-    let cover_iter = contents.folders.iter();
     let folders: Vec<_> = if cover_limit == 0 {
-        cover_iter.cloned().collect()
+        contents.folders.clone()
     } else {
-        cover_iter.take(cover_limit).cloned().collect()
+        contents.folders.iter().take(cover_limit).cloned().collect()
     };
     let (cover_paths, cover_ttff_ms, cover_total_ms) = if folders.is_empty() {
         (Vec::new(), 0.0, 0.0)
@@ -501,8 +994,12 @@ fn bench_real_folder_scenario() {
         for folder in &folders {
             backend.scan_cover(epoch, root.clone(), folder.clone());
         }
-        let (found, ttff, total) =
-            collect_worker_covers(&mut backend, folders.len(), Duration::from_secs(30));
+        let (found, ttff, total) = collect_worker_covers(
+            &mut backend,
+            &signal,
+            folders.len(),
+            Duration::from_secs(30),
+        );
         (
             found,
             ttff.as_secs_f64() * 1000.0,
@@ -511,15 +1008,11 @@ fn bench_real_folder_scenario() {
     };
 
     let targets: Vec<_> = if !contents.images.is_empty() {
+        let iter = contents.images.iter().map(|i| i.path.clone());
         if decode_limit == 0 {
-            contents.images.iter().map(|i| i.path.clone()).collect()
+            iter.collect()
         } else {
-            contents
-                .images
-                .iter()
-                .take(decode_limit)
-                .map(|i| i.path.clone())
-                .collect()
+            iter.take(decode_limit).collect()
         }
     } else if decode_limit == 0 {
         cover_paths
@@ -536,16 +1029,20 @@ fn bench_real_folder_scenario() {
             .iter()
             .map(|path| ImageRequest {
                 path: path.clone(),
-                width: 320,
-                height: 180,
+                width: 256,
+                height: 256,
                 generation,
                 frame: None,
                 scope: None,
             })
             .collect();
         backend.replace_images(requests, vec![]);
-        let (ttff, total, ok) =
-            collect_worker_images(&mut backend, targets.len(), Duration::from_secs(60));
+        let (ttff, total, ok) = collect_worker_images(
+            &mut backend,
+            &signal,
+            targets.len(),
+            Duration::from_secs(60),
+        );
         (
             ttff.as_secs_f64() * 1000.0,
             total.as_secs_f64() * 1000.0,
