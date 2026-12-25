@@ -16,9 +16,17 @@ pub(super) struct RowBinner {
 impl RowBinner {
     pub(super) fn new(width: u32, height: u32, dst_w: u32, dst_h: u32, channels: usize) -> Self {
         let mut run_lens = vec![0usize; dst_w as usize];
-        for x in 0..width {
-            let dx = (u64::from(x) * u64::from(dst_w) / u64::from(width)) as usize;
+        let mut num = 0u64;
+        let step = u64::from(dst_w);
+        let denom = u64::from(width);
+        let mut dx = 0usize;
+        for _ in 0..width {
+            while num >= denom {
+                num -= denom;
+                dx += 1;
+            }
             run_lens[dx] += 1;
+            num += step;
         }
         Self {
             width,

@@ -205,8 +205,9 @@
   - 対象: `crates/favum-infrastructure/src/playback/worker.rs:23-24, 128`, `state.rs:44-61`
 - [ ] **D-11 [中] `playback` 音声サンプルのスクラッチ再利用・`VecDeque::extend` 改善・`resize` 化**
   - 対象: `crates/favum-infrastructure/src/playback/reader.rs:451-501`, `mf.rs:100-120`, `audio_stream.rs:84-99`, `sync.rs:146`
-- [ ] **D-12 [塵積] `RowBinner::sum` の `u64` → `u32` 化・`run_lens` 除算削減・`bin_rows` ゼロ初期化回避**
+- [x] **D-12 [塵積] `RowBinner::sum` の `u64` → `u32` 化・`run_lens` 除算削減・`bin_rows` ゼロ初期化回避**
   - 対象: `crates/favum-infrastructure/src/imaging/row_binner.rs:9-10, 18-21, 30-53, 176`
+  - 実施: `run_lens` を除算ゼロ化（`sum: u64` は 32768×32768→1×1 極端縮小時のオーバーフロー防止のため維持）。
 - [ ] **D-13 [塵積] `exif_thumb` の `BufReader` 化とゼロ初期化回避**
   - 対象: `crates/favum-infrastructure/src/imaging/exif_thumb.rs:55-96`
 - [x] **D-14 [塵積] `gif::decode_gif_animated` の `MAX_ALLOC` 超過前 `shrink` 回避**
