@@ -9,8 +9,9 @@ description: >-
 手順、範囲、画面確認、配布は `docs/TESTING.md`。
 
 - 開発ツールは PATH に入れない。`cargo` が無いときは `./scripts/setup-toolchain.ps1`。
-- 普段の開発・変更後はスピード重視で `./verify.ps1 -Fast` を基本とする（debug ビルドを使い回し、`release` ビルドは省く）。ドキュメントだけならビルドしない。リリース前や明示的に依頼されたときだけ `./verify.ps1 -Scope All`。
+- 普段の開発・変更後とコミット前はスピード重視で `./verify.ps1 -Fast` を基本とする（debug ビルドを使い回し、`release` ビルドは省く）。ドキュメントだけならビルドしない。リリース前や明示的に依頼されたときだけ `./verify.ps1 -Scope All`。
   - `-Scope`: `Auto`（既定）/ `All` / `Presentation` / `Infrastructure` / `Docs`
   - 主なスイッチ: `-PlanOnly`、`-SkipBuild`、`-Fast`、`-ReleaseFast`
-- 報告は範囲、Rust テスト件数、ビルドの有無、未確認事項だけ。詳細ログは会話へ貼らない。
+- UI目視、クリーンPC起動、署名、OS/GPUドライバ依存確認はコミット条件に含めない。未実施なら未検証の項目として報告する。実画面確認の時期と範囲は `docs/TESTING.md`。
+- 報告は範囲、Rust テスト件数、ビルドの有無、未検証の項目だけ。詳細ログは会話へ貼らない。
 - 実行中の `Favum.exe` が実装・ビルドの阻害になる場合はタスクキルしてよい。
