@@ -101,7 +101,21 @@ pub(super) fn decode_jpeg_file(
     frame_w: u32,
     frame_h: u32,
 ) -> Result<DecodedImage, ImagingError> {
-    let bytes = std::fs::read(path).map_err(|e| ImagingError::Message(e.to_string()))?;
+    use std::io::Read;
+    let file = std::fs::File::open(path).map_err(|e| ImagingError::Message(e.to_string()))?;
+    let meta_len = file
+        .metadata()
+        .map_err(|e| ImagingError::Message(e.to_string()))?
+        .len();
+    if meta_len > MAX_ALLOC {
+        return Err(ImagingError::Message(
+            "size of image file exceeds maximum allowed size".into(),
+        ));
+    }
+    let mut bytes = Vec::with_capacity(meta_len as usize);
+    file.take(MAX_ALLOC + 1)
+        .read_to_end(&mut bytes)
+        .map_err(|e| ImagingError::Message(e.to_string()))?;
     if bytes.len() as u64 > MAX_ALLOC {
         return Err(ImagingError::Message(
             "size of image file exceeds maximum allowed size".into(),

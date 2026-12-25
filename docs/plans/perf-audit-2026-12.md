@@ -61,7 +61,7 @@
   - 対象: `crates/favum-infrastructure/src/filesystem/natural.rs:6-41`
   - 現象: 1 件ごとに `to_lowercase()`・`Vec`・`to_os_string()` を確保。`first_direct_image` / `first_image_or_child` でも毎回フル生成。
   - 案: ASCII はインプレース `to_ascii_lowercase()`、最小 1 件探索はゼロアロケ `natural_cmp`、タイブレーク用 `OsString` 複製を削減。
-- [ ] **A-7 [中] JPEG `fs::read` 前のファイルサイズ上限チェック**
+- [x] **A-7 [中] JPEG `fs::read` 前のファイルサイズ上限チェック**
   - 対象: `crates/favum-infrastructure/src/imaging/jpeg.rs:95-103`
   - 案: `File::open` → `file.metadata()?.len() > MAX_ALLOC`（＋`take(MAX_ALLOC + 1)`）で巨大ファイルを全読み前に弾く。
 
