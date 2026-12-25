@@ -53,6 +53,30 @@ try {
                 exit 0
             }
         }
+
+        if ($seg -match '(?i)(?:^|\s|&)\s*[''"]?(?:[^\s''"]*[/\\])?git(?:\.exe)?[''"]?(?<opts>(?:\s+(?:-[Cc]\s+(?:"[^"]*"|''[^'']*''|\S+)|-[^\s]+|--[^\s=]+=\S+))*)\s+commit(?:\s|$)') {
+            $opts = [string]$Matches['opts']
+            $gitDir = $null
+            if ($opts -match '-C\s+(?:"([^"]+)"|''([^'']+)''|(\S+))') {
+                $gitDir = if ($Matches[1]) { $Matches[1] } elseif ($Matches[2]) { $Matches[2] } else { $Matches[3] }
+            }
+            if (-not $gitDir -and $payload.cwd) {
+                $gitDir = [string]$payload.cwd
+            }
+            $gitExe = if (Test-Path 'C:\Program Files\Git\cmd\git.exe') { 'C:\Program Files\Git\cmd\git.exe' } else { 'git' }
+            $gitArgs = if ($gitDir) { @('-C', $gitDir, 'branch', '--show-current') } else { @('branch', '--show-current') }
+            $branchLines = @(& $gitExe @gitArgs 2>$null)
+            $gitExit = $LASTEXITCODE
+            $branch = if ($branchLines.Count -gt 0) { [string]$branchLines[0] } else { '' }
+            if ($gitExit -eq 0 -and $branch.Trim() -eq 'main') {
+                $out = @{
+                    decision = 'deny'
+                    reason   = 'main への直接コミットは禁止です（AGENTS.md）。'
+                } | ConvertTo-Json -Compress
+                Write-Output $out
+                exit 0
+            }
+        }
     }
 
     if ($cmd -match '\b(rustup|cargo\s+install)\b') {
