@@ -314,6 +314,47 @@ fn keymap_table_covers_all_keys_modes_modifiers_and_guards() {
             }),
         ),
         (
+            "Ctrl+Shift+T restores closed tab",
+            "t",
+            CTRL_SHIFT,
+            false,
+            base_list(),
+            Some(KeyAction::Command {
+                command: ViewerCommand::RestoreTab,
+                reveal_list: false,
+            }),
+        ),
+        (
+            "Ctrl+T without Shift is ignored",
+            "t",
+            CTRL,
+            false,
+            base_list(),
+            None,
+        ),
+        (
+            "Ctrl+Shift+T ignored in fullscreen",
+            "t",
+            CTRL_SHIFT,
+            false,
+            KeyContext {
+                fullscreen: true,
+                ..base_image(DisplayMode::Single)
+            },
+            None,
+        ),
+        (
+            "Ctrl+Shift+T ignored when menu is open",
+            "t",
+            CTRL_SHIFT,
+            false,
+            KeyContext {
+                menu_open: true,
+                ..base_list()
+            },
+            None,
+        ),
+        (
             "Ctrl+W ignored when tab_count == 0",
             "w",
             CTRL,

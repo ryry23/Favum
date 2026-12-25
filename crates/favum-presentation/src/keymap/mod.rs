@@ -11,6 +11,7 @@ actions!(
         TogglePlayback,
         ToggleMute,
         CloseTab,
+        RestoreTab,
         NextTab,
         PreviousTab,
         StepThumbnailsUp,
@@ -40,6 +41,7 @@ pub fn key_bindings() -> Vec<KeyBinding> {
         KeyBinding::new("m", ToggleMute, Some("Media")),
         KeyBinding::new("f", ToggleFullscreen, Some("Viewing")),
         KeyBinding::new("ctrl-w", CloseTab, Some("Viewer")),
+        KeyBinding::new("ctrl-shift-t", RestoreTab, Some("Viewer")),
         KeyBinding::new("ctrl-tab", NextTab, Some("Viewer")),
         KeyBinding::new("ctrl-shift-tab", PreviousTab, Some("Viewer")),
         KeyBinding::new("ctrl-=", StepThumbnailsUp, Some("List")),
@@ -79,6 +81,9 @@ impl KeyMods {
     }
     pub(super) fn control_only(self) -> bool {
         self.control && !self.alt && !self.shift && !self.platform && !self.function
+    }
+    pub(super) fn control_shift_only(self) -> bool {
+        self.control && self.shift && !self.alt && !self.platform && !self.function
     }
 }
 
@@ -148,6 +153,12 @@ pub(super) fn resolve_key(
             "w" if mods.control_only() => {
                 return Some(KeyAction::Command {
                     command: ViewerCommand::CloseTab(i),
+                    reveal_list: false,
+                });
+            }
+            "t" if mods.control_shift_only() => {
+                return Some(KeyAction::Command {
+                    command: ViewerCommand::RestoreTab,
                     reveal_list: false,
                 });
             }

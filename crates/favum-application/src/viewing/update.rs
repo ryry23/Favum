@@ -313,6 +313,7 @@ impl ViewerService {
             ViewerCommand::MoveTab(from, to) => self.move_tab(from, to),
             ViewerCommand::SelectTab(i) => self.select_tab(i),
             ViewerCommand::CloseTab(i) => self.close_tab(i),
+            ViewerCommand::RestoreTab => self.restore_tab(),
             ViewerCommand::PickFolder => {
                 self.model.picking = true;
                 self.model.effects.push(Effect::PickFolder);

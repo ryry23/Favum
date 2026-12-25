@@ -8,9 +8,17 @@ pub(super) struct PendingOpen {
     pub(super) own_root: bool,
 }
 
+const MAX_CLOSED_TABS: usize = 20;
+
+pub(super) struct ClosedTab {
+    pub(super) tab: TabState,
+    pub(super) index: usize,
+    pub(super) replaced_last_one: bool,
+}
+
 pub(super) enum Closed {
     OutOfRange,
-    Background,
+    Background(Box<TabState>),
     SwitchTo(Box<TabState>),
     LastOne,
 }
@@ -23,6 +31,7 @@ pub(super) struct Tabs {
     mru: Vec<usize>,
     /// Display index of the most recently inserted background tab in the current consecutive streak.
     last_opened: Option<usize>,
+    closed: Vec<ClosedTab>,
     queue: VecDeque<PendingOpen>,
     sequence: OpenId,
 }
@@ -144,7 +153,7 @@ impl Tabs {
             }
         }
         if index != self.active {
-            self.tabs.remove(index - usize::from(index > self.active));
+            let removed = self.tabs.remove(index - usize::from(index > self.active));
             if index < self.active {
                 self.active -= 1;
             }
@@ -153,7 +162,7 @@ impl Tabs {
                 Some(pos) if index == pos => None,
                 other => other,
             };
-            Closed::Background
+            Closed::Background(Box::new(removed))
         } else if self.tabs.is_empty() {
             self.last_opened = None;
             Closed::LastOne
@@ -189,6 +198,42 @@ impl Tabs {
         self.tabs.push(tab);
         self.last_opened = None;
         index
+    }
+
+    /// Inserts `tab` at display position `index` (clamped to `0..=count`).
+    /// Updates `active` and `mru` so the currently active tab stays active.
+    pub(super) fn insert_at(&mut self, index: usize, tab: TabState) -> usize {
+        let index = index.min(self.count());
+        for i in &mut self.mru {
+            if *i >= index {
+                *i += 1;
+            }
+        }
+        if index <= self.active {
+            self.active += 1;
+        }
+        self.tabs
+            .insert(index - usize::from(index > self.active), tab);
+        self.last_opened = None;
+        index
+    }
+
+    pub(super) fn push_closed(&mut self, tab: TabState, index: usize, replaced_last_one: bool) {
+        if tab.is_placeholder() {
+            return;
+        }
+        if self.closed.len() >= MAX_CLOSED_TABS {
+            self.closed.remove(0);
+        }
+        self.closed.push(ClosedTab {
+            tab,
+            index,
+            replaced_last_one,
+        });
+    }
+
+    pub(super) fn pop_closed(&mut self) -> Option<ClosedTab> {
+        self.closed.pop()
     }
 
     pub(super) fn enqueue(&mut self, requested: PathBuf, own_root: bool) -> OpenId {
@@ -249,6 +294,7 @@ mod tests {
             active,
             mru: mru.to_vec(),
             last_opened: None,
+            closed: Vec::new(),
             queue: VecDeque::new(),
             sequence: OpenId::default(),
         }
@@ -400,14 +446,14 @@ mod tests {
     fn close_handles_background_active_and_last_one() {
         // Background left of active
         let mut t = tabs_with(&["a", "b", "c"], 2, &[0, 1]);
-        assert!(matches!(t.close(0), Closed::Background));
+        assert!(matches!(t.close(0), Closed::Background(_)));
         assert_eq!(t.active(), 1);
         assert_eq!(bg_names(&t), vec!["b", "*"]);
         assert_eq!(t.mru, vec![0]);
 
         // Background right of active
         let mut t = tabs_with(&["a", "b", "c"], 0, &[2, 1]);
-        assert!(matches!(t.close(2), Closed::Background));
+        assert!(matches!(t.close(2), Closed::Background(_)));
         assert_eq!(t.active(), 0);
         assert_eq!(bg_names(&t), vec!["*", "b"]);
         assert_eq!(t.mru, vec![1]);
@@ -462,13 +508,13 @@ mod tests {
         assert_eq!(t.mru, vec![5, 4]);
 
         // Closing a tab before last_opened shifts last_opened left.
-        assert!(matches!(t.close(1), Closed::Background));
+        assert!(matches!(t.close(1), Closed::Background(_)));
         assert_eq!(t.last_opened(), Some(2));
         assert_eq!(t.insert_beside(tab("w")), 3);
         assert_eq!(bg_names(&t), vec!["*", "y", "z", "w", "b", "c"]);
 
         // Closing the last_opened tab resets the streak.
-        assert!(matches!(t.close(3), Closed::Background));
+        assert!(matches!(t.close(3), Closed::Background(_)));
         assert_eq!(t.last_opened(), None);
         assert_eq!(t.insert_beside(tab("p")), 1);
         assert_eq!(bg_names(&t), vec!["*", "p", "y", "z", "b", "c"]);
@@ -502,5 +548,26 @@ mod tests {
         assert_eq!(t.active(), 1);
         assert_eq!(bg_names(&t), vec!["a", "*", "c", "x"]);
         assert_eq!(t.mru, vec![0, 2]);
+    }
+
+    #[test]
+    fn closed_history_is_capped_and_insert_at_shifts_active_and_mru() {
+        let mut t = tabs_with(&["a", "b", "c"], 1, &[0, 2]);
+        let idx = t.insert_at(1, tab("x"));
+        assert_eq!(idx, 1);
+        assert_eq!(t.active(), 2);
+        assert_eq!(bg_names(&t), vec!["a", "x", "*", "c"]);
+        assert_eq!(t.mru, vec![0, 3]);
+
+        for i in 0..25 {
+            t.push_closed(tab(&format!("t{i}")), i, false);
+        }
+        let mut popped = Vec::new();
+        while let Some(c) = t.pop_closed() {
+            popped.push(c.tab.root.unwrap().to_string_lossy().into_owned());
+        }
+        assert_eq!(popped.len(), MAX_CLOSED_TABS);
+        assert_eq!(popped.first().map(String::as_str), Some("t24"));
+        assert_eq!(popped.last().map(String::as_str), Some("t5"));
     }
 }

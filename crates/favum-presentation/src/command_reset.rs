@@ -40,6 +40,7 @@ pub(super) fn reset_for(command: &ViewerCommand) -> Reset {
             | ViewerCommand::OpenBookmark(_)
             | ViewerCommand::OpenLibrary(_)
             | ViewerCommand::CloseTab(_)
+            | ViewerCommand::RestoreTab
             | ViewerCommand::ShowList
             | ViewerCommand::OpenItem(_)
     );
@@ -296,6 +297,15 @@ mod tests {
             ),
             (
                 ViewerCommand::CloseTab(0),
+                Reset {
+                    seek: true,
+                    volume: true,
+                    tab_hover: true,
+                    clicks: true,
+                },
+            ),
+            (
+                ViewerCommand::RestoreTab,
                 Reset {
                     seek: true,
                     volume: true,
