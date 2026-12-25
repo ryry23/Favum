@@ -80,7 +80,7 @@ pub(super) fn decode_frame(
     );
     let width = pixmap.width() as usize;
     let height = pixmap.height() as usize;
-    let rgba = straight_alpha(pixmap.data_as_u8_slice());
+    let rgba = pixmap.take_rgba8(hayro::vello_cpu::peniko::ImageAlphaType::Alpha);
     let needed = width
         .checked_mul(height)
         .and_then(|pixels| pixels.checked_mul(4))
@@ -141,21 +141,6 @@ fn downsample(width: u32, height: u32, rgba: Vec<u8>, edge: u32) -> Result<Decod
     ))
 }
 
-fn straight_alpha(premultiplied: &[u8]) -> Vec<u8> {
-    let mut rgba = premultiplied.to_vec();
-    for pixel in rgba.as_chunks_mut::<4>().0 {
-        let alpha = u32::from(pixel[3]);
-        if alpha == 0 {
-            pixel[..3].fill(0);
-        } else if alpha < 255 {
-            for channel in &mut pixel[..3] {
-                *channel = (u32::from(*channel) * 255 / alpha).min(255) as u8;
-            }
-        }
-    }
-    rgba
-}
-
 const MAX_PDF_BYTES: u64 = 512 * 1024 * 1024;
 
 type CachedPdf = (PathBuf, (SystemTime, u64), Arc<Pdf>);
@@ -191,7 +176,7 @@ fn open(path: &Path, cancelled: &dyn Fn() -> bool) -> Result<Arc<Pdf>, DocumentE
         return Err(DocumentError::Pdf("ファイルが大きすぎます".into()));
     }
     let file = fs::File::open(path).map_err(|e| DocumentError::Pdf(e.to_string()))?;
-    let mut bytes = Vec::new();
+    let mut bytes = Vec::with_capacity(meta.len() as usize);
     let mut chunk = [0u8; 64 * 1024];
     let mut reader = file.take(MAX_PDF_BYTES.saturating_add(1));
     loop {
