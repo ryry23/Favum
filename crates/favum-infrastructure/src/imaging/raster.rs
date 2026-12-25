@@ -1,3 +1,4 @@
+use super::row_binner::{bin_rows, bin_rows_png};
 use super::{MAX_SIDE, exceeds_alloc};
 use favum_application::loading::DecodedImage;
 use image::metadata::Orientation;
@@ -238,196 +239,9 @@ fn downscale_bmp(
     )))
 }
 
-struct RowBinner {
-    width: u32,
-    height: u32,
-    dst_w: u32,
-    dst_h: u32,
-    channels: usize,
-    run_lens: Vec<usize>,
-    sum: Vec<[u64; 4]>,
-    rows_in_band: u64,
-    rgba: Vec<u8>,
-    band: u32,
-}
-
-impl RowBinner {
-    fn new(width: u32, height: u32, dst_w: u32, dst_h: u32, channels: usize) -> Self {
-        let mut run_lens = vec![0usize; dst_w as usize];
-        for x in 0..width {
-            let dx = (u64::from(x) * u64::from(dst_w) / u64::from(width)) as usize;
-            run_lens[dx] += 1;
-        }
-        Self {
-            width,
-            height,
-            dst_w,
-            dst_h,
-            channels,
-            run_lens,
-            sum: vec![[0u64; 4]; dst_w as usize],
-            rows_in_band: 0,
-            rgba: Vec::with_capacity((dst_w * dst_h * 4) as usize),
-            band: 0,
-        }
-    }
-
-    fn flush(&mut self) {
-        let rows = self.rows_in_band;
-        let opaque = self.channels == 1 || self.channels == 3;
-        for (px, &run) in self.sum.iter_mut().zip(self.run_lens.iter()) {
-            let n = (run as u64 * rows).max(1);
-            let a = if opaque { 255u8 } else { (px[3] / n) as u8 };
-            self.rgba.extend_from_slice(&[
-                (px[0] / n) as u8,
-                (px[1] / n) as u8,
-                (px[2] / n) as u8,
-                a,
-            ]);
-            *px = [0; 4];
-        }
-        self.rows_in_band = 0;
-    }
-
-    fn begin_row(&mut self, y: u32) {
-        let dy = ((u64::from(y) * u64::from(self.dst_h)) / u64::from(self.height)) as u32;
-        if dy != self.band {
-            self.flush();
-            self.band = dy;
-        }
-    }
-
-    fn push_row(&mut self, row: &[u8]) {
-        let expected = self.width as usize * self.channels;
-        let mut pixels = &row[..expected];
-        self.rows_in_band += 1;
-        match self.channels {
-            1 => {
-                for (slot, &run) in self.sum.iter_mut().zip(self.run_lens.iter()) {
-                    let (chunk, rest) = pixels.split_at(run);
-                    pixels = rest;
-                    let mut g = 0u32;
-                    for &v in chunk {
-                        g += u32::from(v);
-                    }
-                    let g = u64::from(g);
-                    slot[0] += g;
-                    slot[1] += g;
-                    slot[2] += g;
-                }
-            }
-            2 => {
-                for (slot, &run) in self.sum.iter_mut().zip(self.run_lens.iter()) {
-                    let (chunk, rest) = pixels.split_at(run * 2);
-                    pixels = rest;
-                    let (mut g, mut a) = (0u32, 0u32);
-                    for p in chunk.as_chunks::<2>().0 {
-                        g += u32::from(p[0]);
-                        a += u32::from(p[1]);
-                    }
-                    let g = u64::from(g);
-                    slot[0] += g;
-                    slot[1] += g;
-                    slot[2] += g;
-                    slot[3] += u64::from(a);
-                }
-            }
-            3 => {
-                for (slot, &run) in self.sum.iter_mut().zip(self.run_lens.iter()) {
-                    let (chunk, rest) = pixels.split_at(run * 3);
-                    pixels = rest;
-                    let (mut r, mut g, mut b) = (0u32, 0u32, 0u32);
-                    for p in chunk.as_chunks::<3>().0 {
-                        r += u32::from(p[0]);
-                        g += u32::from(p[1]);
-                        b += u32::from(p[2]);
-                    }
-                    slot[0] += u64::from(r);
-                    slot[1] += u64::from(g);
-                    slot[2] += u64::from(b);
-                }
-            }
-            _ => {
-                for (slot, &run) in self.sum.iter_mut().zip(self.run_lens.iter()) {
-                    let (chunk, rest) = pixels.split_at(run * 4);
-                    pixels = rest;
-                    let (mut r, mut g, mut b, mut a) = (0u32, 0u32, 0u32, 0u32);
-                    for p in chunk.as_chunks::<4>().0 {
-                        r += u32::from(p[0]);
-                        g += u32::from(p[1]);
-                        b += u32::from(p[2]);
-                        a += u32::from(p[3]);
-                    }
-                    slot[0] += u64::from(r);
-                    slot[1] += u64::from(g);
-                    slot[2] += u64::from(b);
-                    slot[3] += u64::from(a);
-                }
-            }
-        }
-    }
-
-    fn finish(mut self) -> Result<Vec<u8>, super::ImagingError> {
-        self.flush();
-        let expected = (self.dst_w * self.dst_h * 4) as usize;
-        if self.rgba.len() != expected {
-            return Err(super::ImagingError::Message("画像を読み込めません".into()));
-        }
-        Ok(self.rgba)
-    }
-}
-
-fn bin_rows_png<R: BufRead + Seek>(
-    reader: &mut png::Reader<R>,
-    width: u32,
-    height: u32,
-    dst_w: u32,
-    dst_h: u32,
-    channels: usize,
-) -> Result<Vec<u8>, super::ImagingError> {
-    let row_len = width as usize * channels;
-    let mut binner = RowBinner::new(width, height, dst_w, dst_h, channels);
-    for y in 0..height {
-        binner.begin_row(y);
-        let Some(next) = reader
-            .next_row()
-            .map_err(|e| super::ImagingError::Message(e.to_string()))?
-        else {
-            break;
-        };
-        let data = next.data();
-        if data.len() < row_len {
-            return Err(super::ImagingError::Message("画像を読み込めません".into()));
-        }
-        binner.push_row(data);
-    }
-    binner.finish()
-}
-
-/// Assign every source pixel to one destination pixel. Only one output row of sums is kept.
-fn bin_rows(
-    width: u32,
-    height: u32,
-    dst_w: u32,
-    dst_h: u32,
-    channels: usize,
-    mut read: impl FnMut(&mut [u8]) -> Result<bool, super::ImagingError>,
-) -> Result<Vec<u8>, super::ImagingError> {
-    let mut row = vec![0u8; width as usize * channels];
-    let mut binner = RowBinner::new(width, height, dst_w, dst_h, channels);
-    for y in 0..height {
-        binner.begin_row(y);
-        if !read(&mut row)? {
-            break;
-        }
-        binner.push_row(&row);
-    }
-    binner.finish()
-}
-
 #[cfg(test)]
 mod tests {
-    use super::*;
+    use super::fitted_size;
 
     #[test]
     fn fitted_size_preserves_aspect_and_clamps_to_edge() {
@@ -438,7 +252,7 @@ mod tests {
 
     #[test]
     fn row_binner_averages_uniform_rgba() {
-        let mut binner = RowBinner::new(4, 4, 2, 2, 4);
+        let mut binner = crate::imaging::row_binner::RowBinner::new(4, 4, 2, 2, 4);
         let row = [10u8, 20, 30, 255].repeat(4);
         for y in 0..4 {
             binner.begin_row(y);

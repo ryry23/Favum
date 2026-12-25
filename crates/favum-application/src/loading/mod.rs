@@ -103,6 +103,7 @@ pub struct ImageResult {
 pub struct LoadingCoordinator {
     generation: Generation,
     wanted: HashSet<ImageRequest>,
+    posted: Option<(Vec<ImageRequest>, Vec<ImageRequest>)>,
 }
 impl LoadingCoordinator {
     pub fn generation(&self) -> Generation {
@@ -111,6 +112,7 @@ impl LoadingCoordinator {
     pub fn invalidate(&mut self) {
         self.generation = self.generation.next();
         self.wanted.clear();
+        self.posted = None;
     }
     pub fn request(&self, path: PathBuf, width: u32, height: u32) -> ImageRequest {
         ImageRequest {
@@ -124,6 +126,19 @@ impl LoadingCoordinator {
     }
     pub fn replace(&mut self, wanted: &[ImageRequest]) {
         self.wanted = wanted.iter().cloned().collect();
+    }
+    pub fn record_posted(&mut self, display: &[ImageRequest], prefetch: &[ImageRequest]) -> bool {
+        if self
+            .posted
+            .as_ref()
+            .is_some_and(|(sent_display, sent_prefetch)| {
+                sent_display.as_slice() == display && sent_prefetch.as_slice() == prefetch
+            })
+        {
+            return false;
+        }
+        self.posted = Some((display.to_vec(), prefetch.to_vec()));
+        true
     }
     pub fn accepts(&self, request: &ImageRequest) -> bool {
         request.generation == self.generation && self.wanted.contains(request)

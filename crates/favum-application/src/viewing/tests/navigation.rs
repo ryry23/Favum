@@ -5,34 +5,78 @@ use super::super::{
 use favum_domain::navigation::Step;
 use std::path::PathBuf;
 
+enum FolderClick {
+    OpenLibrary(&'static str),
+    BackgroundLibrary(&'static str),
+    OpenBookmark(&'static str),
+    OpenFolder(&'static str),
+}
+
+#[derive(Debug, PartialEq)]
+struct TabOutcome {
+    tab_count: usize,
+    active: usize,
+    root: &'static str,
+    folder: &'static str,
+    preserves_offset: bool,
+}
+
+fn check_folder_click(case: &str, click: &FolderClick, expected: &TabOutcome) {
+    let (mut s, io, _) = setup();
+    s.execute(ViewerCommand::OpenRoot("root".into()));
+    s.poll();
+    s.execute(ViewerCommand::AddBookmark("root/fav".into()));
+    s.execute(ViewerCommand::OpenFolder("root/child".into()));
+    s.poll();
+    s.remember_offset(40.);
+    io.borrow_mut().events.clear();
+
+    match *click {
+        FolderClick::OpenLibrary(p) => s.execute(ViewerCommand::OpenLibrary(p.into())),
+        FolderClick::BackgroundLibrary(p) => s.execute(ViewerCommand::BackgroundLibrary(p.into())),
+        FolderClick::OpenBookmark(p) => s.execute(ViewerCommand::OpenBookmark(p.into())),
+        FolderClick::OpenFolder(p) => s.execute(ViewerCommand::OpenFolder(p.into())),
+    }
+    s.poll();
+
+    let actual = TabOutcome {
+        tab_count: s.tab_count(),
+        active: s.active_index(),
+        root: "",
+        folder: "",
+        preserves_offset: s.restore_position().0 == 40.,
+    };
+    assert_eq!(actual.tab_count, expected.tab_count, "{case}: tab_count");
+    assert_eq!(actual.active, expected.active, "{case}: active");
+    assert_eq!(
+        s.root().and_then(|p| p.to_str()),
+        Some(expected.root),
+        "{case}: root"
+    );
+    assert_eq!(
+        s.folder().and_then(|p| p.to_str()),
+        Some(expected.folder),
+        "{case}: folder"
+    );
+    assert_eq!(
+        actual.preserves_offset, expected.preserves_offset,
+        "{case}: offset"
+    );
+    if matches!(click, FolderClick::BackgroundLibrary("root/child")) {
+        s.execute(ViewerCommand::SelectTab(1));
+        assert_eq!(s.folder().cloned(), Some("root/child".into()));
+        assert_eq!(s.root().cloned(), Some("root/child".into()));
+    }
+}
+
 #[test]
-#[expect(
-    clippy::too_many_lines,
-    reason = "単一一覧タブでのフォルダクリック再利用ルールを表駆動で網羅している"
-)]
 fn folder_click_reuse_table_on_single_list_tab() {
     // Table of clicks starting from the exact same initial state:
     // 1 active list tab with `root = "root"`, `folder = "root/child"`, `roots = ["root"]`, `bookmarks = ["root/fav"]`, scroll offset = 40.
-    enum Click {
-        OpenLibrary(&'static str),
-        BackgroundLibrary(&'static str),
-        OpenBookmark(&'static str),
-        OpenFolder(&'static str),
-    }
-
-    #[derive(Debug, PartialEq)]
-    struct TabOutcome {
-        tab_count: usize,
-        active: usize,
-        root: &'static str,
-        folder: &'static str,
-        preserves_offset: bool,
-    }
-
-    let cases: &[(&str, Click, TabOutcome)] = &[
+    let cases: &[(&str, FolderClick, TabOutcome)] = &[
         (
             "OpenLibrary on current folder is a no-op and preserves scroll offset",
-            Click::OpenLibrary("root/child"),
+            FolderClick::OpenLibrary("root/child"),
             TabOutcome {
                 tab_count: 1,
                 active: 0,
@@ -43,7 +87,7 @@ fn folder_click_reuse_table_on_single_list_tab() {
         ),
         (
             "OpenLibrary on ancestor root reuses the list tab under the same root",
-            Click::OpenLibrary("root"),
+            FolderClick::OpenLibrary("root"),
             TabOutcome {
                 tab_count: 1,
                 active: 0,
@@ -54,7 +98,7 @@ fn folder_click_reuse_table_on_single_list_tab() {
         ),
         (
             "OpenLibrary on sibling outside ancestor/descendant replaces root on the list tab",
-            Click::OpenLibrary("root/other"),
+            FolderClick::OpenLibrary("root/other"),
             TabOutcome {
                 tab_count: 1,
                 active: 0,
@@ -65,7 +109,7 @@ fn folder_click_reuse_table_on_single_list_tab() {
         ),
         (
             "OpenFolder on sibling within current root navigates in the same tab keeping root",
-            Click::OpenFolder("root/sibling"),
+            FolderClick::OpenFolder("root/sibling"),
             TabOutcome {
                 tab_count: 1,
                 active: 0,
@@ -76,7 +120,7 @@ fn folder_click_reuse_table_on_single_list_tab() {
         ),
         (
             "OpenFolder outside current root replaces the list tab with the new root",
-            Click::OpenFolder("outside"),
+            FolderClick::OpenFolder("outside"),
             TabOutcome {
                 tab_count: 1,
                 active: 0,
@@ -87,7 +131,7 @@ fn folder_click_reuse_table_on_single_list_tab() {
         ),
         (
             "OpenBookmark on unrelated path opens as temporary root",
-            Click::OpenBookmark("fav_other"),
+            FolderClick::OpenBookmark("fav_other"),
             TabOutcome {
                 tab_count: 1,
                 active: 0,
@@ -98,7 +142,7 @@ fn folder_click_reuse_table_on_single_list_tab() {
         ),
         (
             "BackgroundLibrary appends a background tab with its own root without switching active",
-            Click::BackgroundLibrary("root/child"),
+            FolderClick::BackgroundLibrary("root/child"),
             TabOutcome {
                 tab_count: 2,
                 active: 0,
@@ -110,51 +154,7 @@ fn folder_click_reuse_table_on_single_list_tab() {
     ];
 
     for (case, click, expected) in cases {
-        let (mut s, io, _) = setup();
-        s.execute(ViewerCommand::OpenRoot("root".into()));
-        s.poll();
-        s.execute(ViewerCommand::AddBookmark("root/fav".into()));
-        s.execute(ViewerCommand::OpenFolder("root/child".into()));
-        s.poll();
-        s.remember_offset(40.);
-        io.borrow_mut().events.clear();
-
-        match *click {
-            Click::OpenLibrary(p) => s.execute(ViewerCommand::OpenLibrary(p.into())),
-            Click::BackgroundLibrary(p) => s.execute(ViewerCommand::BackgroundLibrary(p.into())),
-            Click::OpenBookmark(p) => s.execute(ViewerCommand::OpenBookmark(p.into())),
-            Click::OpenFolder(p) => s.execute(ViewerCommand::OpenFolder(p.into())),
-        }
-        s.poll();
-
-        let actual = TabOutcome {
-            tab_count: s.tab_count(),
-            active: s.active_index(),
-            root: "",
-            folder: "",
-            preserves_offset: s.restore_position().0 == 40.,
-        };
-        assert_eq!(actual.tab_count, expected.tab_count, "{case}: tab_count");
-        assert_eq!(actual.active, expected.active, "{case}: active");
-        assert_eq!(
-            s.root().and_then(|p| p.to_str()),
-            Some(expected.root),
-            "{case}: root"
-        );
-        assert_eq!(
-            s.folder().and_then(|p| p.to_str()),
-            Some(expected.folder),
-            "{case}: folder"
-        );
-        assert_eq!(
-            actual.preserves_offset, expected.preserves_offset,
-            "{case}: offset"
-        );
-        if matches!(click, Click::BackgroundLibrary("root/child")) {
-            s.execute(ViewerCommand::SelectTab(1));
-            assert_eq!(s.folder().cloned(), Some("root/child".into()));
-            assert_eq!(s.root().cloned(), Some("root/child".into()));
-        }
+        check_folder_click(case, click, expected);
     }
 }
 

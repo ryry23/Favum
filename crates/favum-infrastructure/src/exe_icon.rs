@@ -1,7 +1,36 @@
 use favum_application::loading::DecodedImage;
 #[cfg(windows)]
 use favum_application::loading::PixelOrder;
-use std::path::Path;
+use std::{fmt, path::Path};
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub(super) enum ExeIconError {
+    NotExecutable,
+    #[cfg(not(windows))]
+    UnsupportedEnvironment,
+    LoadFailed,
+    IconInfoFailed(String),
+    NoColorIcon,
+    InvalidDimensions,
+    DcFailed,
+    BitmapReadFailed,
+}
+
+impl fmt::Display for ExeIconError {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self {
+            Self::NotExecutable => f.write_str("実行ファイルではありません"),
+            #[cfg(not(windows))]
+            Self::UnsupportedEnvironment => f.write_str("この環境ではアイコンを取得できません"),
+            Self::LoadFailed => f.write_str("アイコンを取得できません"),
+            Self::IconInfoFailed(e) => write!(f, "アイコン情報取得失敗: {e}"),
+            Self::NoColorIcon => f.write_str("カラーアイコンがありません"),
+            Self::InvalidDimensions => f.write_str("アイコン寸法を取得できません"),
+            Self::DcFailed => f.write_str("デバイスコンテキストを作成できません"),
+            Self::BitmapReadFailed => f.write_str("アイコン画素を取得できません"),
+        }
+    }
+}
 
 pub(super) fn is_executable(path: &Path) -> bool {
     path.extension()
@@ -9,9 +38,13 @@ pub(super) fn is_executable(path: &Path) -> bool {
         .is_some_and(|ext| ext.eq_ignore_ascii_case("exe"))
 }
 
-pub(super) fn decode_icon(path: &Path, frame_w: u32, frame_h: u32) -> Result<DecodedImage, String> {
+pub(super) fn decode_icon(
+    path: &Path,
+    frame_w: u32,
+    frame_h: u32,
+) -> Result<DecodedImage, ExeIconError> {
     if !is_executable(path) {
-        return Err("実行ファイルではありません".into());
+        return Err(ExeIconError::NotExecutable);
     }
     #[cfg(windows)]
     {
@@ -21,7 +54,7 @@ pub(super) fn decode_icon(path: &Path, frame_w: u32, frame_h: u32) -> Result<Dec
     #[cfg(not(windows))]
     {
         let _ = (frame_w, frame_h);
-        Err("この環境ではアイコンを取得できません".into())
+        Err(ExeIconError::UnsupportedEnvironment)
     }
 }
 
@@ -160,15 +193,18 @@ mod win {
         if lines == 0 { None } else { Some(pixels) }
     }
 
-    pub(super) fn extract_icon(path: &Path, target_size: u32) -> Result<DecodedImage, String> {
+    pub(super) fn extract_icon(
+        path: &Path,
+        target_size: u32,
+    ) -> Result<DecodedImage, super::ExeIconError> {
         let wide = wide_path(path);
-        let icon = load_hicon(&wide, target_size).ok_or("アイコンを取得できません")?;
+        let icon = load_hicon(&wide, target_size).ok_or(super::ExeIconError::LoadFailed)?;
 
         let mut icon_info = ICONINFO::default();
         // SAFETY: `icon.0` is a valid HICON and `icon_info` is writable.
         unsafe {
             GetIconInfo(icon.0, &mut icon_info)
-                .map_err(|e| format!("アイコン情報取得失敗: {e}"))?;
+                .map_err(|e| super::ExeIconError::IconInfoFailed(e.to_string()))?;
         }
         let color = BitmapGuard(icon_info.hbmColor);
         let mask = BitmapGuard(icon_info.hbmMask);
@@ -176,7 +212,7 @@ mod win {
         let src_bmp = if !color.0.is_invalid() {
             color.0
         } else {
-            return Err("カラーアイコンがありません".into());
+            return Err(super::ExeIconError::NoColorIcon);
         };
 
         let mut bmp = BITMAP::default();
@@ -189,19 +225,21 @@ mod win {
             )
         };
         if got == 0 || bmp.bmWidth <= 0 || bmp.bmHeight <= 0 {
-            return Err("アイコン寸法を取得できません".into());
+            return Err(super::ExeIconError::InvalidDimensions);
         }
-        let width = u32::try_from(bmp.bmWidth).map_err(|_| "アイコン幅が不正です")?;
-        let height = u32::try_from(bmp.bmHeight).map_err(|_| "アイコン高さが不正です")?;
+        let width =
+            u32::try_from(bmp.bmWidth).map_err(|_| super::ExeIconError::InvalidDimensions)?;
+        let height =
+            u32::try_from(bmp.bmHeight).map_err(|_| super::ExeIconError::InvalidDimensions)?;
 
         // SAFETY: Passing None creates a memory DC compatible with the current screen.
         let hdc = DcGuard(unsafe { CreateCompatibleDC(None) });
         if hdc.0.is_invalid() {
-            return Err("デバイスコンテキストを作成できません".into());
+            return Err(super::ExeIconError::DcFailed);
         }
 
         let mut bgra = read_bgra_bitmap(hdc.0, src_bmp, width, height)
-            .ok_or("アイコン画素を取得できません")?;
+            .ok_or(super::ExeIconError::BitmapReadFailed)?;
 
         // Legacy icons may carry all-zero alpha and rely on the AND mask bitmap.
         if bgra.as_chunks::<4>().0.iter().all(|px| px[3] == 0)
