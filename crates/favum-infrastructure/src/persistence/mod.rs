@@ -178,21 +178,21 @@ impl SettingsStore for FileSettingsStore {
     fn load(&mut self) -> Result<AppSettings, favum_application::error::ViewerError> {
         use favum_application::error::ViewerError;
         let path = self.0.directory.join("app-settings.ron");
-        if path.exists() {
-            return decode_settings(
-                &std::fs::read_to_string(path)
-                    .map_err(|e| ViewerError::SettingsLoad(e.to_string()))?,
-            );
+        match std::fs::read_to_string(&path) {
+            Ok(text) => return decode_settings(&text),
+            Err(e) if e.kind() == std::io::ErrorKind::NotFound => {}
+            Err(e) => return Err(ViewerError::SettingsLoad(e.to_string())),
         }
         let legacy = self.0.directory.join("settings.ron");
-        if !legacy.exists() {
-            return Ok(AppSettings::default());
-        }
-        let map: HashMap<String, String> = ron::from_str(
-            &std::fs::read_to_string(legacy)
-                .map_err(|e| ViewerError::SettingsLoad(e.to_string()))?,
-        )
-        .map_err(|e| ViewerError::SettingsLoad(e.to_string()))?;
+        let text = match std::fs::read_to_string(&legacy) {
+            Ok(text) => text,
+            Err(e) if e.kind() == std::io::ErrorKind::NotFound => {
+                return Ok(AppSettings::default());
+            }
+            Err(e) => return Err(ViewerError::SettingsLoad(e.to_string())),
+        };
+        let map: HashMap<String, String> =
+            ron::from_str(&text).map_err(|e| ViewerError::SettingsLoad(e.to_string()))?;
         match map.get("settings") {
             Some(s) => decode_settings(s),
             None => Ok(AppSettings::default()),

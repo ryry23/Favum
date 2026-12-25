@@ -195,7 +195,7 @@
   - 対象: `crates/favum-infrastructure/src/background/workers.rs:146-195`
 - [ ] **D-6 [中] `WorkerBackend` のジョブ毎 `thread::spawn` を常駐軽量プール化**
   - 対象: `crates/favum-infrastructure/src/background/mod.rs:198-206, 315-372`
-- [ ] **D-7 [中] `ImagePool::replace` の `HashSet::with_capacity` と空キュー `notify_all()` 回避**
+- [x] **D-7 [中] `ImagePool::replace` の `HashSet::with_capacity` と空キュー `notify_all()` 回避**
   - 対象: `crates/favum-infrastructure/src/background/image_pool.rs:16-39`
 - [ ] **D-8 [中] `document` 拡張子・`is_image_name` の `to_ascii_lowercase()` 排除と ZIP `Vec::with_capacity`**
   - 対象: `crates/favum-infrastructure/src/document/mod.rs:64-112`, `archive.rs:63-100`, `epub.rs:202-209`
@@ -227,7 +227,7 @@
   - 対象: `crates/favum-infrastructure/src/document/epub.rs:64, 73-91, 141-163`, `archive.rs:18, 76-82`, `pdf.rs:27, 69-70, 165-204`
 - [ ] **D-22 [塵積] `playback` の `cover::extract_cover` 二重 `metadata` 解消・`native_subtype` 遅延評価・`configure_audio` 逐次生成・`Volume` の不要 `snapshot.clone()`**
   - 対象: `crates/favum-infrastructure/src/playback/cover.rs:23-26`, `reader.rs:39-48, 116-117, 160-161, 205-221`, `worker.rs:106-110`
-- [ ] **D-23 [塵積] `persistence` の `exists()` + `read_to_string()` 二重 syscall 解消と `canonical_roots` の `HashSet` 化**
+- [x] **D-23 [塵積] `persistence` の `exists()` + `read_to_string()` 二重 syscall 解消と `canonical_roots` の `HashSet` 化**
   - 対象: `crates/favum-infrastructure/src/persistence/mod.rs:184-199`, `dto.rs:8-17`
 - [ ] **D-24 [塵積] `os::open_in_explorer` の `/select,` 再検査 `to_string_lossy()` 解消**
   - 対象: `crates/favum-infrastructure/src/filesystem/os.rs:13`

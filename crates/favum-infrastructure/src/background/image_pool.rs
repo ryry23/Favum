@@ -17,7 +17,8 @@ impl ImagePool {
     pub(super) fn replace(&self, display: Vec<ImageRequest>, prefetch: Vec<ImageRequest>) {
         let (lock, wake) = &*self.queue;
         let mut queue = lock.lock().unwrap();
-        let mut seen = HashSet::new();
+        let total_hint = display.len() + prefetch.len();
+        let mut seen = HashSet::with_capacity(total_hint);
         let mut fresh = |requests: Vec<ImageRequest>| -> VecDeque<_> {
             requests
                 .into_iter()
@@ -25,6 +26,7 @@ impl ImagePool {
                 .collect()
         };
         let (display, prefetch) = (fresh(display), fresh(prefetch));
+        let has_work = !display.is_empty() || (!prefetch.is_empty() && !queue.prefetching);
         if crate::perf::enabled() {
             let now = Instant::now();
             queue.enqueued_at.clear();
@@ -35,7 +37,9 @@ impl ImagePool {
         queue.display = display;
         queue.prefetch = prefetch;
         drop(queue);
-        wake.notify_all();
+        if has_work {
+            wake.notify_all();
+        }
     }
 
     pub(super) fn clear_in_flight(&self, events: &[BackgroundEvent]) {
