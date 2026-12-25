@@ -45,7 +45,7 @@
   - 対象: `crates/favum-infrastructure/src/document/mod.rs:125-131`, `archive.rs:36`, `epub.rs:33`
   - 現象: 使うのは `frames[frame]` の 1 要素だけなのに全件ディープクローン。
   - 案: `frames` を `Arc<[String]>` 化、または必要な 1 要素だけを取り出して返す。
-- [ ] **A-3 [高] RAW プレビューがファイル全体を `fs::read` して埋め込み JPEG を `to_vec()`**
+- [x] **A-3 [高] RAW プレビューがファイル全体を `fs::read` して埋め込み JPEG を `to_vec()`**
   - 対象: `crates/favum-infrastructure/src/imaging/raw_preview.rs:28-36`, `mod.rs:143-150`
   - 現象: `metadata()` でも RAW 全体を読み、`decode_with_options` ではヘッダ解析も重複。
   - 案: `File` + `Seek` で IFD と対象 JPEG スライスだけを読む。`bytes_header` / `decode_bytes` の重複解析も統合。
@@ -212,7 +212,7 @@
   - 対象: `crates/favum-infrastructure/src/imaging/exif_thumb.rs:55-96`
 - [ ] **D-14 [塵積] `gif::decode_gif_animated` の `MAX_ALLOC` 超過前 `shrink` 回避**
   - 対象: `crates/favum-infrastructure/src/imaging/gif.rs:42-52`
-- [ ] **D-15 [塵積] `raw_preview::parse_ifd` の小 `Vec` スタック化**
+- [x] **D-15 [塵積] `raw_preview::parse_ifd` の小 `Vec` スタック化**
   - 対象: `crates/favum-infrastructure/src/imaging/raw_preview.rs:52-53, 87-109, 148`
 - [ ] **D-16 [塵積] `imaging` 拡張子判定の線形走査（18 要素）高速化**
   - 対象: `crates/favum-infrastructure/src/imaging/mod.rs:42-60`

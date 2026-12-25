@@ -1,4 +1,8 @@
-use std::{fs, path::Path};
+use std::{
+    fs,
+    io::{Read, Seek, SeekFrom},
+    path::Path,
+};
 
 const RAW_EXTENSIONS: &[&str] = &["cr2", "nef", "arw", "dng", "orf", "pef", "srw"];
 
@@ -9,6 +13,7 @@ const TAG_SUB_IFDS: u16 = 0x014A;
 const TAG_JPEG_INTERCHANGE_FORMAT: u16 = 0x0201;
 const TAG_JPEG_INTERCHANGE_FORMAT_LEN: u16 = 0x0202;
 
+#[cfg(test)]
 pub(super) struct Preview<'a> {
     pub bytes: &'a [u8],
     pub orientation: Option<u16>,
@@ -25,121 +30,203 @@ pub(super) fn is_raw(path: &Path) -> bool {
 }
 
 const MAX_RAW_BYTES: u64 = 256 * 1024 * 1024;
+const MAX_IFD_VISITS: usize = 16;
+const MAX_SUB_IFDS: usize = 8;
+const MAX_IFD_ENTRIES: usize = 512;
 
 pub(super) fn read_file(path: &Path) -> Result<(Vec<u8>, Option<u16>), String> {
-    let len = fs::metadata(path).map_err(|e| e.to_string())?.len();
+    let mut file = fs::File::open(path).map_err(|e| e.to_string())?;
+    let len = file.metadata().map_err(|e| e.to_string())?.len();
     if len > MAX_RAW_BYTES {
         return Err("RAW ファイルが大きすぎます".into());
     }
-    let data = fs::read(path).map_err(|e| e.to_string())?;
-    let preview = extract_jpeg(&data).ok_or("RAW 埋め込みプレビューが見つかりません")?;
-    Ok((preview.bytes.to_vec(), preview.orientation))
+    let ((start, jpeg_len), orientation) =
+        find_jpeg_range(&mut file, len).ok_or("RAW 埋め込みプレビューが見つかりません")?;
+    let size = usize::try_from(jpeg_len).map_err(|_| "RAW プレビューが大きすぎます")?;
+    let mut bytes = Vec::with_capacity(size);
+    file.seek(SeekFrom::Start(start))
+        .map_err(|e| e.to_string())?;
+    file.take(jpeg_len)
+        .read_to_end(&mut bytes)
+        .map_err(|e| e.to_string())?;
+    if bytes.len() != size || !bytes.starts_with(&[0xFF, 0xD8]) {
+        return Err("RAW 埋め込みプレビューが見つかりません".into());
+    }
+    Ok((bytes, orientation))
 }
 
+#[cfg(test)]
 pub(super) fn extract_jpeg(data: &[u8]) -> Option<Preview<'_>> {
-    if data.len() < 8 {
+    let mut cursor = std::io::Cursor::new(data);
+    let ((start, len), orientation) = find_jpeg_range(&mut cursor, data.len() as u64)?;
+    let start = usize::try_from(start).ok()?;
+    let end = start.checked_add(usize::try_from(len).ok()?)?;
+    Some(Preview {
+        bytes: data.get(start..end)?,
+        orientation,
+    })
+}
+
+fn find_jpeg_range<R: Read + Seek>(
+    reader: &mut R,
+    file_len: u64,
+) -> Option<((u64, u64), Option<u16>)> {
+    if file_len < 8 {
         return None;
     }
-    let little = match &data[0..2] {
+    let mut header = [0u8; 8];
+    reader.seek(SeekFrom::Start(0)).ok()?;
+    reader.read_exact(&mut header).ok()?;
+    let little = match &header[0..2] {
         b"II" => true,
         b"MM" => false,
         _ => return None,
     };
-    let magic = read_u16(data, 2, little)?;
+    let magic = read_u16(&header, 2, little)?;
     if magic != 42 {
         return None;
     }
-    let ifd0_offset = read_u32(data, 4, little)? as usize;
+    let ifd0_offset = u64::from(read_u32(&header, 4, little)?);
 
-    let mut visited = Vec::new();
-    let mut queue = vec![ifd0_offset];
+    let mut visited = [0u64; MAX_IFD_VISITS];
+    let mut visited_len = 0usize;
+    let mut queue = [0u64; MAX_IFD_VISITS * 2];
+    let mut queue_len = 1usize;
+    queue[0] = ifd0_offset;
+
     let mut orientation = None;
-    let mut best: Option<&[u8]> = None;
+    let mut best: Option<(u64, u64)> = None;
 
-    while let Some(offset) = queue.pop() {
-        if visited.len() >= 16 || visited.contains(&offset) {
+    while queue_len > 0 {
+        queue_len -= 1;
+        let offset = queue[queue_len];
+        if visited_len >= MAX_IFD_VISITS || visited[..visited_len].contains(&offset) {
             continue;
         }
-        visited.push(offset);
-        let Some(ifd) = parse_ifd(data, offset, little) else {
+        visited[visited_len] = offset;
+        visited_len += 1;
+
+        let Some(ifd) = parse_ifd(reader, file_len, offset, little) else {
             continue;
         };
         if orientation.is_none() {
             orientation = ifd.orientation;
         }
-        for (start, len) in ifd.candidates {
-            if let Some(slice) = slice_jpeg(data, start, len)
-                && best.is_none_or(|prev| slice.len() > prev.len())
+        for (start, len) in ifd.candidates.into_iter().flatten() {
+            if is_jpeg_range(reader, file_len, start, len)
+                && best.is_none_or(|(_, prev_len)| len > prev_len)
             {
-                best = Some(slice);
+                best = Some((start, len));
             }
         }
-        for sub in ifd.sub_ifds {
-            queue.push(sub);
+        for &sub in &ifd.sub_ifds[..ifd.sub_len] {
+            if queue_len < queue.len() {
+                queue[queue_len] = sub;
+                queue_len += 1;
+            }
         }
-        if let Some(next) = ifd.next_ifd {
-            queue.push(next);
+        if let Some(next) = ifd.next_ifd
+            && queue_len < queue.len()
+        {
+            queue[queue_len] = next;
+            queue_len += 1;
         }
     }
 
-    best.map(|bytes| Preview { bytes, orientation })
+    best.map(|range| (range, orientation))
 }
 
 struct ParsedIfd {
     orientation: Option<u16>,
-    candidates: Vec<(usize, usize)>,
-    sub_ifds: Vec<usize>,
-    next_ifd: Option<usize>,
+    candidates: [Option<(u64, u64)>; 2],
+    sub_ifds: [u64; MAX_SUB_IFDS],
+    sub_len: usize,
+    next_ifd: Option<u64>,
 }
 
-fn parse_ifd(data: &[u8], offset: usize, little: bool) -> Option<ParsedIfd> {
-    let count = read_u16(data, offset, little)? as usize;
+fn parse_ifd<R: Read + Seek>(
+    reader: &mut R,
+    file_len: u64,
+    offset: u64,
+    little: bool,
+) -> Option<ParsedIfd> {
     let entries_start = offset.checked_add(2)?;
-    let entries_end = entries_start.checked_add(count.checked_mul(12)?)?;
-    if entries_end > data.len() {
+    if entries_start > file_len {
         return None;
     }
+    reader.seek(SeekFrom::Start(offset)).ok()?;
+    let mut count_buf = [0u8; 2];
+    reader.read_exact(&mut count_buf).ok()?;
+    let count = read_u16(&count_buf, 0, little)? as usize;
+    if count > MAX_IFD_ENTRIES {
+        return None;
+    }
+    let table_bytes = count.checked_mul(12)?;
+    let entries_end = entries_start.checked_add(table_bytes as u64)?;
+    let next_end = entries_end.checked_add(4)?;
+    if next_end > file_len {
+        return None;
+    }
+    let mut table = vec![0u8; table_bytes + 4];
+    reader.read_exact(&mut table).ok()?;
 
     let mut orientation = None;
     let mut strip_offsets = None;
     let mut strip_counts = None;
     let mut jpeg_offset = None;
     let mut jpeg_len = None;
-    let mut sub_ifds = Vec::new();
+    let mut sub_ifds = [0u64; MAX_SUB_IFDS];
+    let mut sub_len = 0usize;
 
     for i in 0..count {
-        let entry = entries_start + i * 12;
-        let tag = read_u16(data, entry, little)?;
-        let field_type = read_u16(data, entry + 2, little)?;
-        let field_count = read_u32(data, entry + 4, little)? as usize;
+        let entry = i * 12;
+        let tag = read_u16(&table, entry, little)?;
+        let field_type = read_u16(&table, entry + 2, little)?;
+        let field_count = read_u32(&table, entry + 4, little)? as usize;
         let value_offset = entry + 8;
 
         match tag {
             TAG_ORIENTATION if field_count == 1 => {
-                orientation = read_scalar_u16(data, value_offset, field_type, little);
+                orientation = read_scalar_u16(&table, value_offset, field_type, little);
             }
             TAG_STRIP_OFFSETS if field_count == 1 => {
-                strip_offsets = read_scalar_u32(data, value_offset, field_type, little);
+                strip_offsets = read_scalar_u32(&table, value_offset, field_type, little);
             }
             TAG_STRIP_BYTE_COUNTS if field_count == 1 => {
-                strip_counts = read_scalar_u32(data, value_offset, field_type, little);
+                strip_counts = read_scalar_u32(&table, value_offset, field_type, little);
             }
             TAG_JPEG_INTERCHANGE_FORMAT if field_count == 1 => {
-                jpeg_offset = read_scalar_u32(data, value_offset, field_type, little);
+                jpeg_offset = read_scalar_u32(&table, value_offset, field_type, little);
             }
             TAG_JPEG_INTERCHANGE_FORMAT_LEN if field_count == 1 => {
-                jpeg_len = read_scalar_u32(data, value_offset, field_type, little);
+                jpeg_len = read_scalar_u32(&table, value_offset, field_type, little);
             }
             TAG_SUB_IFDS if field_type == 4 && field_count > 0 => {
                 if field_count == 1 {
-                    if let Some(sub) = read_u32(data, value_offset, little) {
-                        sub_ifds.push(sub as usize);
+                    if let Some(sub) = read_u32(&table, value_offset, little)
+                        && sub_len < MAX_SUB_IFDS
+                    {
+                        sub_ifds[sub_len] = u64::from(sub);
+                        sub_len += 1;
                     }
-                } else if let Some(list_offset) = read_u32(data, value_offset, little) {
-                    let base = list_offset as usize;
-                    for j in 0..field_count.min(8) {
-                        if let Some(sub) = read_u32(data, base.saturating_add(j * 4), little) {
-                            sub_ifds.push(sub as usize);
+                } else if let Some(list_offset) = read_u32(&table, value_offset, little) {
+                    let take_count = field_count.min(MAX_SUB_IFDS);
+                    let list_start = u64::from(list_offset);
+                    if let Some(list_end) = list_start.checked_add((take_count * 4) as u64)
+                        && list_end <= file_len
+                        && reader.seek(SeekFrom::Start(list_start)).is_ok()
+                    {
+                        let mut list_buf = [0u8; MAX_SUB_IFDS * 4];
+                        let buf = &mut list_buf[..take_count * 4];
+                        if reader.read_exact(buf).is_ok() {
+                            for j in 0..take_count {
+                                if let Some(sub) = read_u32(buf, j * 4, little)
+                                    && sub_len < MAX_SUB_IFDS
+                                {
+                                    sub_ifds[sub_len] = u64::from(sub);
+                                    sub_len += 1;
+                                }
+                            }
                         }
                     }
                 }
@@ -148,37 +235,38 @@ fn parse_ifd(data: &[u8], offset: usize, little: bool) -> Option<ParsedIfd> {
         }
     }
 
-    let mut candidates = Vec::new();
+    let mut candidates = [None; 2];
     if let (Some(off), Some(len)) = (strip_offsets, strip_counts) {
-        candidates.push((off as usize, len as usize));
+        candidates[0] = Some((u64::from(off), u64::from(len)));
     }
     if let (Some(off), Some(len)) = (jpeg_offset, jpeg_len) {
-        candidates.push((off as usize, len as usize));
+        candidates[1] = Some((u64::from(off), u64::from(len)));
     }
 
-    let next_ifd = read_u32(data, entries_end, little)
+    let next_ifd = read_u32(&table, table_bytes, little)
         .filter(|&v| v != 0)
-        .map(|v| v as usize);
+        .map(u64::from);
 
     Some(ParsedIfd {
         orientation,
         candidates,
         sub_ifds,
+        sub_len,
         next_ifd,
     })
 }
 
-fn slice_jpeg(data: &[u8], start: usize, len: usize) -> Option<&[u8]> {
-    let end = start.checked_add(len)?;
-    if len < 4 || end > data.len() {
-        return None;
+fn is_jpeg_range<R: Read + Seek>(reader: &mut R, file_len: u64, start: u64, len: u64) -> bool {
+    let Some(end) = start.checked_add(len) else {
+        return false;
+    };
+    if len < 4 || end > file_len {
+        return false;
     }
-    let slice = &data[start..end];
-    if slice.starts_with(&[0xFF, 0xD8]) {
-        Some(slice)
-    } else {
-        None
-    }
+    let mut soi = [0u8; 2];
+    reader.seek(SeekFrom::Start(start)).is_ok()
+        && reader.read_exact(&mut soi).is_ok()
+        && soi == [0xFF, 0xD8]
 }
 
 fn read_scalar_u16(data: &[u8], offset: usize, field_type: u16, little: bool) -> Option<u16> {
