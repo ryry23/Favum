@@ -123,7 +123,6 @@ impl Viewer {
         let (restore_offset, restore_reveal) = self.service.view_model().restore_position();
         self.browser.update(cx, |b, _| {
             if b.generation != Some(generation) {
-                b.suppress_second_click = b.generation.is_some();
                 b.generation = Some(generation);
                 (b.offset, b.reveal) = (restore_offset, restore_reveal);
                 b.reveal_tree = true;
@@ -376,14 +375,9 @@ impl Viewer {
                     v.open_list_menu(i, event.position, cx);
                 }),
             )
-            .on_click(cx.listener(move |v, e: &ClickEvent, _, cx| {
+            .on_click(cx.listener(move |v, _, _, cx| {
                 cx.stop_propagation();
-                // Suppress the second click of a folder double-click without locking out later clicks.
-                if v.browser
-                    .update(cx, |b, _| b.should_open_tile_click(e.click_count()))
-                {
-                    v.command(ViewerCommand::OpenItem(i), cx);
-                }
+                v.command(ViewerCommand::OpenItem(i), cx);
             }))
     }
     fn folder_tile(
