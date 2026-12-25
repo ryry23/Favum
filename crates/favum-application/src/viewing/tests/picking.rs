@@ -98,11 +98,13 @@ fn allowed_while_picking(cmd: &ViewerCommand) -> bool {
         | ViewerCommand::ToggleBranch(_)
         | ViewerCommand::OpenFolder(_)
         | ViewerCommand::OpenInExplorer(_)
+        | ViewerCommand::LaunchExecutable(_)
         | ViewerCommand::PickFolder
         | ViewerCommand::SelectTab(_)
         | ViewerCommand::MoveTab(..)
         | ViewerCommand::CloseTab(_)
         | ViewerCommand::RestoreTab
+        | ViewerCommand::SelectItem(_)
         | ViewerCommand::OpenItem(_)
         | ViewerCommand::SetThumbnailEdge(_)
         | ViewerCommand::RefreshFolder

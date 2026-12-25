@@ -12,6 +12,9 @@ pub(crate) enum MenuTarget {
         index: usize,
         path: PathBuf,
     },
+    ListExecutable {
+        path: PathBuf,
+    },
     Library(PathBuf),
     Bookmark(PathBuf),
     Tab {
@@ -29,6 +32,7 @@ impl MenuTarget {
             Self::Bookmark(_) => 108.,
             Self::ListFolder { .. } => 140.,
             Self::ListFile { .. } => 108.,
+            Self::ListExecutable { .. } => 84.,
             Self::Tab { path, .. } => {
                 if path.is_some() {
                     84.
@@ -65,6 +69,13 @@ impl Popup {
             main_menu: false,
             position,
             target: Some(MenuTarget::Tab { index, path, file }),
+        }
+    }
+    pub fn list_executable(position: Point<Pixels>, path: PathBuf) -> Self {
+        Self {
+            main_menu: false,
+            position,
+            target: Some(MenuTarget::ListExecutable { path }),
         }
     }
     pub fn list(position: Point<Pixels>, index: usize, path: PathBuf, file: bool) -> Self {

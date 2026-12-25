@@ -87,6 +87,9 @@ impl EffectRunner for Runtime {
                 Effect::OpenInExplorer { scope, path } => {
                     self.backend.open_in_explorer(scope, path);
                 }
+                Effect::LaunchExecutable { scope, path } => {
+                    self.backend.launch_executable(scope, path);
+                }
                 Effect::PickFolder => self.backend.pick_folder(),
                 Effect::Save(settings) => {
                     if let Err(error) = self.store.save(&settings) {

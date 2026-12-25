@@ -105,6 +105,9 @@ impl crate::ports::EffectRunner for FakeBackend {
                 Effect::OpenInExplorer { scope, path } => {
                     self.open_in_explorer(scope, path);
                 }
+                Effect::LaunchExecutable { scope, path } => {
+                    self.launch_executable(scope, path);
+                }
                 Effect::PickFolder => self.pick_folder(),
                 Effect::Save(_) => {}
             }
@@ -155,6 +158,11 @@ impl BackgroundPort for FakeBackend {
         io.calls.push(Call::SetScope(scope));
         io.calls.push(Call::OpenInExplorer(path.clone()));
         io.explorer.push(path);
+    }
+    fn launch_executable(&mut self, scope: PathBuf, path: PathBuf) {
+        let mut io = self.0.borrow_mut();
+        io.calls.push(Call::SetScope(scope));
+        io.calls.push(Call::OpenInExplorer(path));
     }
     fn set_scope(&mut self, path: PathBuf) {
         self.0.borrow_mut().calls.push(Call::SetScope(path));

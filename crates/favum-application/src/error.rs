@@ -14,6 +14,7 @@ pub enum ViewerError {
     SeekFailed,
     ExplorerUnavailable(Option<String>),
     ExplorerUnsupportedEnvironment,
+    ExecutableUnavailable(Option<String>),
     KnownFolderUnavailable,
     SettingsLoad(String),
     SettingsSave(String),
@@ -41,6 +42,10 @@ impl fmt::Display for ViewerError {
             }
             Self::ExplorerUnsupportedEnvironment => {
                 f.write_str("この環境ではエクスプローラを開けません。")
+            }
+            Self::ExecutableUnavailable(None) => f.write_str("実行ファイルを起動できません。"),
+            Self::ExecutableUnavailable(Some(detail)) => {
+                write!(f, "実行ファイルを起動できません: {detail}")
             }
             Self::KnownFolderUnavailable => f.write_str("Windowsの場所を取得できません。"),
             Self::SettingsLoad(detail) => write!(f, "設定を読み込めません: {detail}"),

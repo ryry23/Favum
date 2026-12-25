@@ -459,6 +459,56 @@ impl Viewer {
         image_wanted.push(r);
         tile.into_any_element()
     }
+    fn executable_tile(
+        &self,
+        path: PathBuf,
+        item: &TileItem,
+        grid: &GridLayout,
+        image_wanted: &mut Vec<ImageRequest>,
+        cx: &mut Context<Self>,
+    ) -> AnyElement {
+        let i = item.index;
+        let launch_path = path.clone();
+        let tile = tile_shell(i, grid, item.is_selected)
+            .on_mouse_down(
+                MouseButton::Right,
+                cx.listener(move |v, event: &MouseDownEvent, _, cx| {
+                    cx.stop_propagation();
+                    v.open_list_menu(i, event.position, cx);
+                }),
+            )
+            .on_mouse_down(
+                MouseButton::Left,
+                cx.listener(move |v, event: &MouseDownEvent, _, cx| {
+                    cx.stop_propagation();
+                    if event.click_count == 2 {
+                        v.command(ViewerCommand::LaunchExecutable(launch_path.clone()), cx);
+                    } else {
+                        v.command(ViewerCommand::SelectItem(i), cx);
+                    }
+                }),
+            );
+        let label = ui::file_name_label(&path);
+        let cache = self.image_cache.read(cx);
+        let req = cache.resolve(
+            &self
+                .service
+                .request(path, grid.request_edge, grid.request_edge),
+        );
+        let icon = if let Some(image) = cache.get(&req) {
+            let icon_edge = (grid.drawn * 0.5).clamp(32., 96.);
+            img(image)
+                .flex_none()
+                .w(px(icon_edge))
+                .h(px(icon_edge))
+                .object_fit(ObjectFit::Contain)
+                .into_any_element()
+        } else {
+            icons::executable_icon().into_any_element()
+        };
+        image_wanted.push(req);
+        icon_tile(tile, item.is_selected, icon, label)
+    }
     fn thumbnail_tile(
         &mut self,
         c: &FolderContents,
@@ -472,6 +522,15 @@ impl Viewer {
             is_selected,
             ..
         } = item;
+        if let Some(index) = c.executable_index(i) {
+            return Some(self.executable_tile(
+                c.executables[index].clone(),
+                &item,
+                grid,
+                image_wanted,
+                cx,
+            ));
+        }
         let tile = self.tile_with_events(i, grid, is_selected, cx);
         if let Some(folder) = c.folders.get(i).cloned() {
             return Some(self.folder_tile(
@@ -514,8 +573,12 @@ impl Viewer {
         let Some(path) = contents.path_at(index).map(std::path::Path::to_path_buf) else {
             return;
         };
-        let file = contents.folders.get(index).is_none();
-        self.menu = Some(menus::Popup::list(position, index, path, file));
+        if contents.executable_index(index).is_some() {
+            self.menu = Some(menus::Popup::list_executable(position, path));
+        } else {
+            let file = contents.folders.get(index).is_none();
+            self.menu = Some(menus::Popup::list(position, index, path, file));
+        }
         self.submenu_open = false;
         cx.notify();
     }

@@ -1,5 +1,6 @@
 pub mod background;
 mod document;
+mod exe_icon;
 mod filesystem;
 mod imaging;
 pub mod perf;

@@ -37,11 +37,13 @@ pub enum ViewerCommand {
     ToggleBranch(PathBuf),
     OpenFolder(PathBuf),
     OpenInExplorer(PathBuf),
+    LaunchExecutable(PathBuf),
     PickFolder,
     SelectTab(usize),
     MoveTab(usize, usize),
     CloseTab(usize),
     RestoreTab,
+    SelectItem(usize),
     OpenItem(usize),
     ShowList,
     Next,
@@ -165,7 +167,10 @@ impl ViewerService {
                 BackgroundEvent::Image(result) if self.model.loading.accepts(&result.request) => {
                     images.push(result)
                 }
-                BackgroundEvent::ExplorerOpened(Err(error)) => self.model.error = Some(error),
+                BackgroundEvent::ExplorerOpened(Err(error))
+                | BackgroundEvent::ExecutableLaunched(Err(error)) => {
+                    self.model.error = Some(error);
+                }
                 BackgroundEvent::Picked(path) => {
                     self.model.picking = false;
                     if let Some(path) = path {

@@ -82,6 +82,8 @@ pub(super) fn decode_scoped(
     }
     if let Some(frame) = frame {
         super::super::document::decode_frame(path, frame, width, height).map_err(|e| e.to_string())
+    } else if !animate && super::super::exe_icon::is_executable(path) {
+        super::super::exe_icon::decode_icon(path, width, height)
     } else if animate {
         super::super::imaging::decode_display(path, width, height).map_err(|e| e.to_string())
     } else {

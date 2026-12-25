@@ -11,12 +11,17 @@ pub struct FolderContents {
     pub folders: Vec<PathBuf>,
     pub documents: Vec<PathBuf>,
     pub media: Vec<PathBuf>,
+    pub executables: Vec<PathBuf>,
     pub images: ImageList,
     pub error: Option<String>,
 }
 impl FolderContents {
     pub fn item_count(&self) -> usize {
-        self.folders.len() + self.documents.len() + self.media.len() + self.images.len()
+        self.folders.len()
+            + self.documents.len()
+            + self.media.len()
+            + self.executables.len()
+            + self.images.len()
     }
     pub fn document_index(&self, item: usize) -> Option<usize> {
         let index = item.checked_sub(self.folders.len())?;
@@ -26,13 +31,25 @@ impl FolderContents {
         let index = item.checked_sub(self.folders.len() + self.documents.len())?;
         (index < self.media.len()).then_some(index)
     }
+    pub fn executable_index(&self, item: usize) -> Option<usize> {
+        let index =
+            item.checked_sub(self.folders.len() + self.documents.len() + self.media.len())?;
+        (index < self.executables.len()).then_some(index)
+    }
     pub fn image_index(&self, item: usize) -> Option<usize> {
-        item.checked_sub(self.folders.len() + self.documents.len() + self.media.len())
-            .filter(|&i| i < self.images.len())
+        item.checked_sub(
+            self.folders.len() + self.documents.len() + self.media.len() + self.executables.len(),
+        )
+        .filter(|&i| i < self.images.len())
     }
     pub fn image_item(&self, index: usize) -> Option<usize> {
-        (index < self.images.len())
-            .then_some(self.folders.len() + self.documents.len() + self.media.len() + index)
+        (index < self.images.len()).then_some(
+            self.folders.len()
+                + self.documents.len()
+                + self.media.len()
+                + self.executables.len()
+                + index,
+        )
     }
     pub fn path_at(&self, item: usize) -> Option<&std::path::Path> {
         if let Some(path) = self.folders.get(item) {
@@ -43,6 +60,9 @@ impl FolderContents {
         }
         if let Some(index) = self.media_index(item) {
             return self.media.get(index).map(PathBuf::as_path);
+        }
+        if let Some(index) = self.executable_index(item) {
+            return self.executables.get(index).map(PathBuf::as_path);
         }
         self.image_index(item)
             .and_then(|index| self.images.get(index).map(|image| image.path.as_path()))
@@ -64,11 +84,23 @@ impl FolderContents {
                     .map(|index| self.folders.len() + self.documents.len() + index)
             })
             .or_else(|| {
+                self.executables
+                    .iter()
+                    .position(|item| item == path)
+                    .map(|index| {
+                        self.folders.len() + self.documents.len() + self.media.len() + index
+                    })
+            })
+            .or_else(|| {
                 self.images
                     .iter()
                     .position(|image| image.path == path)
                     .map(|index| {
-                        self.folders.len() + self.documents.len() + self.media.len() + index
+                        self.folders.len()
+                            + self.documents.len()
+                            + self.media.len()
+                            + self.executables.len()
+                            + index
                     })
             })
     }
