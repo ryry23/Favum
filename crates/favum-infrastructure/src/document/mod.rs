@@ -119,21 +119,24 @@ pub(super) fn header(bytes: &[u8]) -> ImageMetadata {
     imaging::bytes_metadata(bytes).unwrap_or_default()
 }
 
+pub(super) type CachedFrames = ((SystemTime, u64), std::sync::Arc<[String]>);
+
 pub(super) fn cached_frames(
     path: &Path,
     read_frames: impl FnOnce(&Path) -> Result<Vec<String>, DocumentError>,
-) -> Result<((SystemTime, u64), Vec<String>), DocumentError> {
+) -> Result<CachedFrames, DocumentError> {
     let stamp = stamp(path)?;
     if let Some(hit) = cache().lock().unwrap().get(path)
         && hit.stamp == stamp
     {
-        return Ok((stamp, hit.frames.clone()));
+        return Ok((stamp, std::sync::Arc::clone(&hit.frames)));
     }
     let frames = read_frames(path)?;
     if frames.is_empty() {
         return Err(DocumentError::NoImages);
     }
-    insert_cached_index(path.to_path_buf(), stamp, frames.clone());
+    let frames: std::sync::Arc<[String]> = std::sync::Arc::from(frames);
+    insert_cached_index(path.to_path_buf(), stamp, std::sync::Arc::clone(&frames));
     Ok((stamp, frames))
 }
 

@@ -41,7 +41,7 @@
   - 対象: `crates/favum-infrastructure/src/playback/reader.rs:514-549`, `mf.rs:116`, `video_stream.rs:92-100`
   - 現象: `sample_bytes` で新規 `Vec<u8>` 確保後、`pack_frame_with` がさらに `vec![0u8; total]` をゼロ初期化して全行コピー（パディング無しの通常ケースでも丸コピー）。
   - 案: `stride > 0 && stride as usize == row_bytes && bytes.len() >= total` のときはそのまま `truncate(total)` して再利用。それ以外もバッファプールで再利用。
-- [ ] **A-2 [高] CBZ/EPUB の `cached_frames` が毎ページ全ページ名 `Vec<String>` をクローン**
+- [x] **A-2 [高] CBZ/EPUB の `cached_frames` が毎ページ全ページ名 `Vec<String>` をクローン**
   - 対象: `crates/favum-infrastructure/src/document/mod.rs:125-131`, `archive.rs:36`, `epub.rs:33`
   - 現象: 使うのは `frames[frame]` の 1 要素だけなのに全件ディープクローン。
   - 案: `frames` を `Arc<[String]>` 化、または必要な 1 要素だけを取り出して返す。

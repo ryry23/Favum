@@ -12,7 +12,7 @@ pub(super) fn outline(
     let (stamp, frames) = cached_frames(path, |path| read_spine(path, cancelled))?;
     with_zip(path, stamp, open_zip, |archive| {
         let mut sizes = Vec::with_capacity(frames.len());
-        for name in &frames {
+        for name in frames.iter() {
             if cancelled() {
                 return Err(DocumentError::Cancelled);
             }
