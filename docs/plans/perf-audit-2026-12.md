@@ -240,7 +240,7 @@
   - 対象: `crates/favum-presentation/src/image_cache/mod.rs:20-28, 241-257`
 - [x] **D-27 [低] `ImageCache::accept()` の線形 `entries.contains(&req)` を `ready.insert` 戻り値で代替**
   - 対象: `crates/favum-presentation/src/image_cache/mod.rs:71-106`
-- [ ] **D-28 [低] `nav_item::nav_id()`（SipHash）の同一行 2〜3 回計算を 1 回に集約**
+- [x] **D-28 [低] `nav_item::nav_id()`（SipHash）の同一行 2〜3 回計算を 1 回に集約**
   - 対象: `crates/favum-presentation/src/nav_tree/mod.rs:47, 100, 135`, `sidebar/mod.rs:106, 134`
 - [ ] **D-29 [低] `seek_bar/preview.rs` の要求再構築・再 `resolve()`・3 `Vec` スタック配列化**
   - 対象: `crates/favum-presentation/src/seek_bar/mod.rs:390-405`, `preview.rs:29-31, 88-90`

@@ -88,9 +88,9 @@ impl Viewer {
         let active_target = self.active_nav_target();
         let active = nav_item::is_nav_selected(active_target.as_ref(), &origin, &path);
         let name = ui::file_name_label(&path);
-        let (display_name, stripped) = match nav_item::split_bracket_prefix(&name) {
-            Some((_, body)) => (body.to_owned(), true),
-            None => (name.clone(), false),
+        let (display_name, tooltip_name) = match nav_item::split_bracket_prefix(&name) {
+            Some((_, body)) => (body.to_owned(), Some(name)),
+            None => (name, None),
         };
         let select = path.clone();
         let row_kind = if sticky {
@@ -98,47 +98,43 @@ impl Viewer {
         } else {
             "tree-row"
         };
-        let mut row = ui::nav_pill(
-            ("tree-row", nav_item::nav_id(row_kind, &origin, &path)),
-            active,
-        )
-        .pl(px(depth as f32 * 14.))
-        .pr_2()
-        .when(stripped, |row| {
-            let full = name.clone();
-            row.tooltip(move |_, cx| ui::tip_view(full.clone(), cx))
-        })
-        .text_color(rgb(if active {
-            theme::text_primary()
-        } else {
-            theme::text_nav_child()
-        }))
-        .when(active, |d| d.font_weight(FontWeight::SEMIBOLD))
-        .on_mouse_down(
-            MouseButton::Right,
-            cx.listener({
-                let folder = path.clone();
-                move |v, event: &MouseDownEvent, _, cx| {
-                    cx.stop_propagation();
-                    if !v.service.view_model().is_picking() {
-                        v.menu = Some(menus::Popup {
-                            main_menu: false,
-                            position: event.position,
-                            target: Some(menus::MenuTarget::TreeFolder(folder.clone())),
-                        });
-                        v.submenu_open = false;
-                        cx.notify();
+        let row_id = nav_item::nav_id(row_kind, &origin, &path);
+        let mut row = ui::nav_pill(("tree-row", row_id), active)
+            .pl(px(depth as f32 * 14.))
+            .pr_2()
+            .when_some(tooltip_name, |row, full| {
+                row.tooltip(move |_, cx| ui::tip_view(full.clone(), cx))
+            })
+            .text_color(rgb(if active {
+                theme::text_primary()
+            } else {
+                theme::text_nav_child()
+            }))
+            .when(active, |d| d.font_weight(FontWeight::SEMIBOLD))
+            .on_mouse_down(
+                MouseButton::Right,
+                cx.listener({
+                    let folder = path.clone();
+                    move |v, event: &MouseDownEvent, _, cx| {
+                        cx.stop_propagation();
+                        if !v.service.view_model().is_picking() {
+                            v.menu = Some(menus::Popup {
+                                main_menu: false,
+                                position: event.position,
+                                target: Some(menus::MenuTarget::TreeFolder(folder.clone())),
+                            });
+                            v.submenu_open = false;
+                            cx.notify();
+                        }
                     }
-                }
-            }),
-        )
-        .items_center();
+                }),
+            )
+            .items_center();
         row = row.child(self.tree_row_toggle(&origin, &path, sticky, cx));
-        let folder_kind = if sticky { "sticky-folder" } else { "folder" };
         let toggle_origin = origin.clone();
         row = row.child(
             div()
-                .id(("folder", nav_item::nav_id(folder_kind, &origin, &path)))
+                .id(("folder", row_id))
                 .on_mouse_down(
                     MouseButton::Middle,
                     cx.listener({
