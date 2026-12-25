@@ -57,7 +57,7 @@
   - 対象: `crates/favum-infrastructure/src/filesystem/mod.rs:132, 173, 199, 210-217, 258`
   - 現象: `first_image_or_child` は `file_type()` と `metadata()` の両方を呼び出し、`scan` は拡張子判定前に `metadata()` と `entry.path()` を実行。
   - 案: `entry.file_type()` で判別（reparse point の扱いは仕様確認のうえ維持）し、対象外ファイルで `metadata()` / `entry.path()` を呼ばない。
-- [ ] **A-6 [高] `natural_key` の不要なヒープ確保と最小 1 件探索のフルキー生成**
+- [x] **A-6 [高] `natural_key` の不要なヒープ確保と最小 1 件探索のフルキー生成**
   - 対象: `crates/favum-infrastructure/src/filesystem/natural.rs:6-41`
   - 現象: 1 件ごとに `to_lowercase()`・`Vec`・`to_os_string()` を確保。`first_direct_image` / `first_image_or_child` でも毎回フル生成。
   - 案: ASCII はインプレース `to_ascii_lowercase()`、最小 1 件探索はゼロアロケ `natural_cmp`、タイブレーク用 `OsString` 複製を削減。

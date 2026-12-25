@@ -9,7 +9,7 @@ use favum_application::{
 };
 use favum_domain::{image::Image, navigation::contains};
 pub(super) use natural::natural_key;
-use natural::{NameOrder, name_order, sort_by_name};
+use natural::{name_order, natural_cmp_path, sort_by_name};
 use std::fmt;
 use std::fs;
 use std::path::{Path, PathBuf};
@@ -164,7 +164,7 @@ pub(super) fn first_direct_image(root: &Path, path: &Path) -> Option<PathBuf> {
         return None;
     }
     let entries = fs::read_dir(path).ok()?;
-    let mut best: Option<(PathBuf, NameOrder)> = None;
+    let mut best: Option<PathBuf> = None;
     for entry in entries.flatten() {
         let path = entry.path();
         if !super::imaging::cover_supported(&path) {
@@ -176,12 +176,14 @@ pub(super) fn first_direct_image(root: &Path, path: &Path) -> Option<PathBuf> {
         if linked(&kind) || !kind.is_file() {
             continue;
         }
-        let key = name_order(&path);
-        if best.as_ref().is_none_or(|(_, best_key)| key < *best_key) {
-            best = Some((path, key));
+        if best
+            .as_ref()
+            .is_none_or(|best_path| natural_cmp_path(&path, best_path).is_lt())
+        {
+            best = Some(path);
         }
     }
-    best.map(|(path, _)| path)
+    best
 }
 
 pub(super) fn first_image_or_child(root: &Path, path: &Path) -> CoverScan {
@@ -191,8 +193,8 @@ pub(super) fn first_image_or_child(root: &Path, path: &Path) -> CoverScan {
     let Ok(entries) = fs::read_dir(path) else {
         return CoverScan::None;
     };
-    let mut best_image: Option<(PathBuf, NameOrder)> = None;
-    let mut first_child: Option<(PathBuf, NameOrder)> = None;
+    let mut best_image: Option<PathBuf> = None;
+    let mut first_child: Option<PathBuf> = None;
     for entry in entries.flatten() {
         let entry_path = entry.path();
         if super::imaging::cover_supported(&entry_path) {
@@ -202,12 +204,11 @@ pub(super) fn first_image_or_child(root: &Path, path: &Path) -> CoverScan {
             if linked(&kind) || !kind.is_file() {
                 continue;
             }
-            let key = name_order(&entry_path);
             if best_image
                 .as_ref()
-                .is_none_or(|(_, best_key)| key < *best_key)
+                .is_none_or(|best_path| natural_cmp_path(&entry_path, best_path).is_lt())
             {
-                best_image = Some((entry_path, key));
+                best_image = Some(entry_path);
             }
         } else if best_image.is_none() {
             let Ok(file_type) = entry.file_type() else {
@@ -222,18 +223,17 @@ pub(super) fn first_image_or_child(root: &Path, path: &Path) -> CoverScan {
             if linked(&kind) || !kind.is_dir() {
                 continue;
             }
-            let key = name_order(&entry_path);
             if first_child
                 .as_ref()
-                .is_none_or(|(_, best_key)| key < *best_key)
+                .is_none_or(|best_path| natural_cmp_path(&entry_path, best_path).is_lt())
             {
-                first_child = Some((entry_path, key));
+                first_child = Some(entry_path);
             }
         }
     }
-    if let Some((image, _)) = best_image {
+    if let Some(image) = best_image {
         CoverScan::Image(image)
-    } else if let Some((child, _)) = first_child {
+    } else if let Some(child) = first_child {
         CoverScan::Child(child)
     } else {
         CoverScan::None
