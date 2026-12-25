@@ -11,6 +11,25 @@ use model::{
 };
 use std::path::{Path, PathBuf};
 
+fn build_sticky_overlay(sticky_elements: Vec<AnyElement>) -> Stateful<Div> {
+    div()
+        .id("tree-sticky-scroll")
+        .absolute()
+        .top_0()
+        .left_0()
+        .right_0()
+        .flex()
+        .flex_col()
+        .bg(rgb(theme::bg_nav_opened()))
+        .border_b_1()
+        .border_color(rgb(theme::border_subtle()))
+        .occlude()
+        .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
+        .on_mouse_down(MouseButton::Right, |_, _, cx| cx.stop_propagation())
+        .on_mouse_down(MouseButton::Middle, |_, _, cx| cx.stop_propagation())
+        .children(sticky_elements)
+}
+
 impl Viewer {
     fn tree_row_toggle(
         &self,
@@ -196,6 +215,32 @@ impl Viewer {
             .collect()
     }
 
+    fn sync_tree_scroll(
+        &mut self,
+        nav: &[NavRow],
+        heights: &[f32],
+        nav_height: f32,
+        cx: &mut Context<Self>,
+    ) -> (std::ops::Range<usize>, f32) {
+        if self.browser.read(cx).reveal_tree() {
+            if let Some((active_origin, active_folder)) = self.active_nav_target()
+                && let Some(active_idx) = find_active_nav_index(nav, &active_origin, &active_folder)
+            {
+                let y = heights.iter().take(active_idx).sum::<f32>();
+                let next = reveal_nav_offset(nav, heights, y, NAV_STICKY_MAX);
+                self.browser.update(cx, |b, _| b.set_tree_offset(next));
+            }
+            self.browser.update(cx, |b, _| b.set_reveal_tree(false));
+        }
+        let range = self.browser.update(cx, |b, _| {
+            let mut offset = b.tree_offset();
+            let range = visible_nav(heights, nav_height, &mut offset);
+            b.set_tree_offset(offset);
+            range
+        });
+        (range, self.browser.read(cx).tree_offset())
+    }
+
     pub(super) fn nav_tree_panel(
         &mut self,
         w: f32,
@@ -208,30 +253,9 @@ impl Viewer {
             return None;
         }
         let nav = nav_rows(&mut self.service);
-        // Action bar (28)
-        let top_chrome = NAV_ACTION_BAR;
-        let nav_height = (h - title_bar::HEIGHT - top_chrome).max(0.);
+        let nav_height = (h - title_bar::HEIGHT - NAV_ACTION_BAR).max(0.);
         let heights: Vec<_> = nav.iter().map(NavRow::height).collect();
-        if self.browser.read(cx).reveal_tree() {
-            if let Some((active_origin, active_folder)) = self.active_nav_target()
-                && let Some(active_idx) =
-                    find_active_nav_index(&nav, &active_origin, &active_folder)
-            {
-                let y = heights.iter().take(active_idx).sum::<f32>();
-                let next = reveal_nav_offset(&nav, &heights, y, NAV_STICKY_MAX);
-                self.browser.update(cx, |b, _| {
-                    b.set_tree_offset(next);
-                });
-            }
-            self.browser.update(cx, |b, _| b.set_reveal_tree(false));
-        }
-        let range = self.browser.update(cx, |b, _| {
-            let mut offset = b.tree_offset();
-            let range = visible_nav(&heights, nav_height, &mut offset);
-            b.set_tree_offset(offset);
-            range
-        });
-        let tree_offset = self.browser.read(cx).tree_offset();
+        let (range, tree_offset) = self.sync_tree_scroll(&nav, &heights, nav_height, cx);
         let sticky_elements = self.render_sticky_nav(&nav, &heights, tree_offset, cx);
         let mut top = heights.iter().take(range.start).sum::<f32>() - tree_offset;
         let mut drawn = Vec::new();
@@ -269,24 +293,7 @@ impl Viewer {
             }))
             .children(drawn);
         if !sticky_elements.is_empty() {
-            tree = tree.child(
-                div()
-                    .id("tree-sticky-scroll")
-                    .absolute()
-                    .top_0()
-                    .left_0()
-                    .right_0()
-                    .flex()
-                    .flex_col()
-                    .bg(rgb(theme::bg_nav_opened()))
-                    .border_b_1()
-                    .border_color(rgb(theme::border_subtle()))
-                    .occlude()
-                    .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
-                    .on_mouse_down(MouseButton::Right, |_, _, cx| cx.stop_propagation())
-                    .on_mouse_down(MouseButton::Middle, |_, _, cx| cx.stop_propagation())
-                    .children(sticky_elements),
-            );
+            tree = tree.child(build_sticky_overlay(sticky_elements));
         }
         let panel = div()
             .id("nav-panel")
@@ -304,7 +311,12 @@ impl Viewer {
             ))
             .child(tree)
             .into_any_element();
-        let divider = div()
+        let divider = self.nav_resize_divider(split, cx);
+        Some((panel, divider, split + 5.))
+    }
+
+    fn nav_resize_divider(&self, split: f32, cx: &mut Context<Self>) -> AnyElement {
+        div()
             .absolute()
             .left(px(split))
             .top(px(title_bar::HEIGHT))
@@ -318,8 +330,7 @@ impl Viewer {
                 MouseButton::Left,
                 cx.listener(|v, _, _, cx| v.start_sidebar_resize(cx)),
             )
-            .into_any_element();
-        Some((panel, divider, split + 5.))
+            .into_any_element()
     }
     fn start_sidebar_resize(&mut self, cx: &mut Context<Self>) {
         if !self.service.view_model().is_picking() {

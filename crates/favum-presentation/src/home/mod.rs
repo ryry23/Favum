@@ -231,6 +231,24 @@ impl Viewer {
         (section, cols, rows)
     }
 
+    fn render_empty_home(&mut self, window: &mut Window, cx: &mut Context<Self>) -> AnyElement {
+        let _ = self.image_cache.update(cx, |cache, _| {
+            cache.prepare(&[], &[], |image| {
+                let _ = window.drop_image(image);
+            })
+        });
+        self.service.request_images(&[], &[], Vec::new());
+        div()
+            .size_full()
+            .flex()
+            .items_center()
+            .justify_center()
+            .text_sm()
+            .text_color(rgb(theme::text_muted()))
+            .child("「フォルダを開く…」または Ctrl+O でライブラリを追加")
+            .into_any_element()
+    }
+
     pub(super) fn render_home(
         &mut self,
         split: f32,
@@ -253,21 +271,7 @@ impl Viewer {
         let bottom_pad = 36.;
 
         if bookmarks.is_empty() && roots.is_empty() {
-            let _ = self.image_cache.update(cx, |cache, _| {
-                cache.prepare(&[], &[], |image| {
-                    let _ = window.drop_image(image);
-                })
-            });
-            self.service.request_images(&[], &[], Vec::new());
-            return div()
-                .size_full()
-                .flex()
-                .items_center()
-                .justify_center()
-                .text_sm()
-                .text_color(rgb(theme::text_muted()))
-                .child("「フォルダを開く…」または Ctrl+O でライブラリを追加")
-                .into_any_element();
+            return self.render_empty_home(window, cx);
         }
 
         let (has_bookmarks, has_roots) = (!bookmarks.is_empty(), !roots.is_empty());
@@ -313,22 +317,18 @@ impl Viewer {
         let max_scroll = (est_h - height).max(0.);
         let content_left = split + ((width - content_w) / 2.).max(SIDE_PAD);
         let offset = self.home.update(cx, |h, _| {
-            h.max_scroll = max_scroll;
-            h.clamp();
-            h.bookmark_cols = bookmark_cols;
-            h.bookmark_count = bookmark_count;
-            h.library_cols = library_cols;
-            h.library_count = library_count;
-            h.card_edge = edge;
-            h.bookmark_grid_origin = (
+            h.update_layout(state::HomeLayout {
+                max_scroll,
+                bookmark_cols,
+                bookmark_count,
+                library_cols,
+                library_count,
+                card_edge: edge,
                 content_left,
-                title_bar::HEIGHT + top_pad + heading_h - h.offset,
-            );
-            h.library_grid_origin = (
-                content_left,
-                title_bar::HEIGHT + library_top + heading_h - h.offset,
-            );
-            h.offset
+                top_pad,
+                library_top,
+                heading_h,
+            })
         });
 
         div()
