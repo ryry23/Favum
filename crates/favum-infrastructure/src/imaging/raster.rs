@@ -424,3 +424,28 @@ fn bin_rows(
     }
     binner.finish()
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn fitted_size_preserves_aspect_and_clamps_to_edge() {
+        assert_eq!(fitted_size(1000, 500, 200), Some((200, 100)));
+        assert_eq!(fitted_size(500, 1000, 200), Some((100, 200)));
+        assert_eq!(fitted_size(100, 50, 200), None);
+    }
+
+    #[test]
+    fn row_binner_averages_uniform_rgba() {
+        let mut binner = RowBinner::new(4, 4, 2, 2, 4);
+        let row = [10u8, 20, 30, 255].repeat(4);
+        for y in 0..4 {
+            binner.begin_row(y);
+            binner.push_row(&row);
+        }
+        let out = binner.finish().unwrap();
+        assert_eq!(out.len(), 2 * 2 * 4);
+        assert_eq!(&out[0..4], &[10, 20, 30, 255]);
+    }
+}
