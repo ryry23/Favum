@@ -78,3 +78,7 @@
 `./scripts/write-third-party-licenses.ps1` は Windows x64 の MSVC と GNU の通常依存をまとめ、原文と追加通知を `THIRD_PARTY_LICENSES.txt` に出力する。`-Check` は差異があれば失敗する。通常のリリースビルドはコンパイル前に再生成し、`./scripts/package-release.ps1` は生成結果と EXE 内の本文が一致しなければ ZIP を作らない。
 
 `.github/workflows/release.yml` を含むコミットにタグを付けて push すると、タグ名を問わずテストとリリースビルドが走る。成果物は GitHub Releases の `Favum.zip`（Windows x64）と、Actions の `Favum-Windows-x64`（30日）。ZIP には `Favum.exe` と空の `viewer-data/` を入れる。本体と依存ライブラリのライセンスは EXE に埋め込み、三本線メニューの「ライセンス」で表示する。既存のリリースには ZIP を追加する。同名は上書きしないため、更新時は新しいタグを使う。Actions と公開ジョブの `contents: write` が要る。push は依頼されたときだけ行う。
+
+## CI
+
+`.github/workflows/ci.yml` は全ブランチへの push と手動実行（`workflow_dispatch`）で `windows-2022` 上に `./verify.ps1 -Scope All -Fast` を実行する（PR トリガーは重複を避けるため設けない）。`Swatinem/rust-cache` でビルドキャッシュを共有し、同じブランチで新しい push が来たら古い実行をキャンセルする。LTO を含む release ビルドはタグ push 時の `release.yml` で行う。
