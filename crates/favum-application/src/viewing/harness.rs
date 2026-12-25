@@ -65,6 +65,7 @@ impl crate::ports::EffectRunner for FakeBackend {
         for effect in effects {
             match effect {
                 Effect::Visit { id, destination } => self.visit(id, destination),
+                Effect::OpenTab { id, destination } => self.open_tab(id, destination),
                 Effect::Activate { generation, scope } => {
                     self.set_generation(generation);
                     self.replace_images(Vec::new(), Vec::new());
@@ -145,6 +146,23 @@ impl BackgroundPort for FakeBackend {
         let mut io = self.0.borrow_mut();
         io.calls.push(Call::Visit(id.get()));
         io.events.push(BackgroundEvent::Visited {
+            id,
+            result: Ok(Visit {
+                root,
+                folder,
+                contents: Default::default(),
+            }),
+        });
+    }
+    fn open_tab(&mut self, id: crate::ids::OpenId, d: Destination) {
+        let (root, folder) = match d {
+            Destination::Root(p) => (p.clone(), p),
+            Destination::Restore(r, p) => (r.clone(), p.unwrap_or(r)),
+            Destination::Folder(r, p) => (r, p),
+        };
+        let mut io = self.0.borrow_mut();
+        io.calls.push(Call::Visit(id.get()));
+        io.events.push(BackgroundEvent::TabOpened {
             id,
             result: Ok(Visit {
                 root,

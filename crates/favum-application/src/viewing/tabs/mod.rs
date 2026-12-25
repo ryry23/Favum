@@ -39,7 +39,11 @@ impl ViewerService {
     pub(super) fn tab_preview_target(&self, i: usize) -> Option<crate::ports::TabPreviewTarget> {
         self.tab_at(i)?.preview_target()
     }
-    pub fn update_tab_preview(&mut self, index: Option<usize>, edge: u32) -> Option<u64> {
+    pub fn update_tab_preview(
+        &mut self,
+        index: Option<usize>,
+        edge: u32,
+    ) -> Option<crate::ids::PreviewId> {
         let target = index.and_then(|i| self.tab_preview_target(i));
         let update = self.model.preview.update(target, edge);
         if let Some(request) = update.effect {
@@ -48,7 +52,7 @@ impl ViewerService {
                 .push(crate::effect::Effect::TabPreview(request));
             self.flush_effects();
         }
-        update.id.map(crate::ids::PreviewId::get)
+        update.id
     }
     pub fn take_tab_preview(&mut self) -> Option<DecodedImage> {
         self.model.preview.take_result()

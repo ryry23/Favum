@@ -45,6 +45,7 @@ impl EffectRunner for Runtime {
         for effect in effects {
             match effect {
                 Effect::Visit { id, destination } => self.backend.visit(id, destination),
+                Effect::OpenTab { id, destination } => self.backend.open_tab(id, destination),
                 Effect::Activate { generation, scope } => {
                     self.backend.set_generation(generation);
                     self.backend.replace_images(Vec::new(), Vec::new());

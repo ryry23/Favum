@@ -30,7 +30,7 @@ fn preview_tracks_only_latest_hover_and_uses_background_root() {
     let b = s.update_tab_preview(Some(1), 1024).unwrap();
     assert_eq!(io.borrow().previews[1].as_ref().unwrap().edge, 512);
     let result = |id, byte| BackgroundEvent::TabPreview {
-        id: crate::ids::PreviewId::new(id),
+        id,
         result: Ok(DecodedImage::rgba([1, 1], vec![byte; 4])),
     };
     io.borrow_mut().events.extend([result(b, 2), result(a, 1)]);
@@ -1140,7 +1140,7 @@ fn failed_or_closed_placeholder_does_not_leave_a_tab() {
     s.poll();
     s.execute(BackgroundFolder("r/missing".into()));
     assert_eq!(s.tab_count(), 2);
-    if let BackgroundEvent::Visited { result, .. } = io.borrow_mut().events.last_mut().unwrap() {
+    if let BackgroundEvent::TabOpened { result, .. } = io.borrow_mut().events.last_mut().unwrap() {
         *result = Err(crate::error::ViewerError::FolderUnavailable);
     }
     s.poll();

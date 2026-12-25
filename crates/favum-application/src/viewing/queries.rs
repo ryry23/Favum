@@ -170,12 +170,8 @@ impl ViewerService {
         if let Some(contents) = self.contents(folder) {
             return contents.folders.clone();
         }
-        if let Some(folders) = self.model.tree.branches.get(folder) {
-            return folders.clone();
-        }
         self.model
-            .tab
-            .browser
+            .tree
             .branches
             .get(folder)
             .cloned()

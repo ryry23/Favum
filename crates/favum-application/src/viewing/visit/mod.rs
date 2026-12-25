@@ -221,7 +221,6 @@ impl ViewerService {
         };
         if self.model.tab.browser.contents.contains_key(&folder)
             || self.model.tree.contains(&folder)
-            || self.model.tab.browser.branches.contains_key(&folder)
         {
             return;
         }
@@ -237,16 +236,16 @@ impl ViewerService {
     }
     pub(super) fn adopt(&mut self, event: BackgroundEvent) {
         match event {
-            BackgroundEvent::Visited { id, result } if id == self.model.visit_id => {
-                if self.model.restoring.is_some() {
-                    self.restore_next(result)
-                } else {
-                    self.finish_visit(result)
+            BackgroundEvent::Visited { id, result } => {
+                if id == self.model.visit_id {
+                    if self.model.restoring.is_some() {
+                        self.restore_next(result)
+                    } else {
+                        self.finish_visit(result)
+                    }
                 }
             }
-            BackgroundEvent::Visited { id, result } => {
-                self.background_visit(crate::ids::OpenId::new(id.get()), result)
-            }
+            BackgroundEvent::TabOpened { id, result } => self.background_visit(id, result),
             BackgroundEvent::Cover { epoch, path, image } => {
                 self.model.tab.browser.accept_cover(epoch, path, image);
             }
@@ -257,11 +256,7 @@ impl ViewerService {
             } => {
                 self.model.tree.pending.remove(&path);
                 if epoch == self.model.tab.browser.epoch {
-                    self.model
-                        .tree
-                        .branches
-                        .insert(path.clone(), folders.clone());
-                    self.model.tab.browser.accept_branch(epoch, path, folders);
+                    self.model.tree.branches.insert(path, folders);
                 }
             }
             BackgroundEvent::Folder {

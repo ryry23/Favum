@@ -267,6 +267,13 @@ impl BackgroundPort for WorkerBackend {
                 .map_err(|_| favum_application::error::ViewerError::FolderUnavailable),
         });
     }
+    fn open_tab(&mut self, id: favum_application::ids::OpenId, destination: Destination) {
+        self.spawn(move || BackgroundEvent::TabOpened {
+            id,
+            result: super::filesystem::visit(destination)
+                .map_err(|_| favum_application::error::ViewerError::FolderUnavailable),
+        });
+    }
     fn set_scope(&mut self, root: PathBuf) {
         *self.scope.lock().unwrap() = root;
         super::document::clear_caches();

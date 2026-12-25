@@ -39,7 +39,7 @@ pub(crate) const TAB_HIGHLIGHT: Duration = Duration::from_millis(600);
 
 #[derive(Default)]
 pub(crate) struct TabPreview {
-    pub(crate) id: Option<u64>,
+    pub(crate) id: Option<favum_application::ids::PreviewId>,
     pub(crate) image: Option<Arc<RenderImage>>,
 }
 
