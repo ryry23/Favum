@@ -4,122 +4,109 @@
 
 | 日本語 | コード上の名称 | 定義 |
 | --- | --- | --- |
-| Favum | `favum` | Windows用画像ビューアーの製品名。クレート名には `favum`、環境変数の接頭辞には `FAVUM_` を使う |
-| 画像 | `Image` | 1つの画像ファイルの識別情報。デコード済みデータやテクスチャとは別物 |
-| 画像情報 | `ImageMetadata` | EXIF回転反映後の幅・高さ。取得失敗は0寸法で表す |
-| フォルダ | `Folder` / `folder` | 画像一覧の取得元。現在は標準ライブラリの `PathBuf` を使用し、独立した型は設けない |
+| Favum | `favum` | Windows 用画像ビューアーの製品名。クレート名は `favum`、環境変数接頭辞は `FAVUM_` |
+| 画像 | `Image` | 1 つの画像ファイルの識別情報。デコード済みデータやテクスチャとは別物 |
+| 画像情報 | `ImageMetadata` | EXIF 回転反映後の幅・高さ。取得失敗は 0 寸法で表す |
+| フォルダ | `Folder` / `folder` | 画像一覧の取得元。現在は `PathBuf` を使用 |
 | 閲覧タブ | `TabState` | 一覧・ホーム・画像・書籍・動画・音声を切り替え、履歴と閲覧位置を保持する単位 |
-| 仮の閲覧タブ | `pending_open` | フォルダ取得が終わる前にタブ列へ出す閲覧タブ。種別はフォルダ、表示名はパス末尾のフォルダ名。設定へは書かない |
-| タブの中身 | `TabContent` | フォルダ一覧（`Folder`）、ホーム（`Home`）、画像（`Image`）、書籍（`Document`）、動画・音声（`Media`）のどれを前面にしているか |
-| タブ列 | `Tabs` | 表示順の閲覧タブと選択中タブの位置、選択履歴（MRU）、背面で開く待ち行列 |
-| タブの選択履歴 | `Tabs.mru` | タブを閉じたときの戻り先を決める、直前に選択していたタブ順の履歴。セッション内のみ保持する |
+| 仮の閲覧タブ | `pending_open` | フォルダ取得完了前にタブ列へ出す閲覧タブ。フォルダ種別、表示名は末尾フォルダ名。保存しない |
+| タブの中身 | `TabContent` | フォルダ一覧（`Folder`）、ホーム（`Home`）、画像（`Image`）、書籍（`Document`）、動画・音声（`Media`） |
+| タブ列 | `Tabs` | `background_tabs/mod.rs` の非選択タブ配列、`active`、`mru`、背面で開く待ち行列を保持する型 |
+| タブの選択履歴 | `Tabs.mru` | タブを閉じたときの戻り先を決める履歴。セッション内のみ保持 |
 | 起点フォルダ | `TabState.root` | タブの閲覧範囲の最上位 |
-| 一時起点 | `TabState.root`（ライブラリ外） | ライブラリ外のフォルダ（ブックマークや最近開いたフォルダ等）をタブで開いたときの起点。サイドバーには追加・表示しない |
+| 一時起点 | `TabState.root`（ライブラリ外） | ライブラリ外のフォルダを開いたときの起点。サイドバーに追加・表示しない |
 | 現在フォルダ | `TabState.folder()` | 移動履歴の現在の訪問先 |
-| 戻り元 | `from_home` / `from_list` | 戻る操作（`←` / `Esc` / 中クリック）でホームへ戻るか、一覧へ戻るか、戻らないか（直接開き）の区別 |
+| 戻り元 | `from_home` / `from_list` | 戻る操作でホームへ戻るか、一覧へ戻るか、戻らないか（新しいタブ開き）の区別 |
 | 移動管理 | `Navigation` | 移動要求と復元情報を管理する |
-| 移動履歴 | `NavigationHistory` | 訪問順の履歴項目と現在位置。ホームからフォルダを開いた場合は、戻るでそのホームへ帰れる |
+| 移動履歴 | `NavigationHistory` | 訪問順の履歴項目と現在位置 |
 | 履歴項目 | `HistoryEntry` | フォルダ、画像表示中の画像パス、一覧の選択パス、スクロール量 |
-| 戻る・進む・親へ | `Step::Back / Forward / Up` | 一覧でのフォルダ移動。画像の前後移動とは独立 |
-| 移動先 | `Destination` | 開こうとしているフォルダ。起点の変更、履歴、外部からのパス、子フォルダを区別する |
-| 訪問結果 | `Visit` | 起点の検証が済んだ起点、フォルダ、フォルダ内容 |
-| フォルダ内容 | `FolderContents` | 直下の子フォルダ、書籍、動画・音声、順序付きの画像一覧、取得エラー |
-| 書籍 | `documents` / `Document` | フォルダ内のEPUB・ZIP/CBZ・PDF。画像の送り順には含めない |
-| 動画・音声 | `media` / `Media` | フォルダ内の対応する動画または音声。画像の送り順には含めない。書籍とも別 |
-| ジャケット画像 | `cover.rs` | 音声ファイルに埋め込まれたカバーアート画像。外部画像や一覧サムネイルには使わない |
-| 再生 | `playback` | 動画または音声を先頭から進め、止め、位置を移すこと。画像の前後移動とは別 |
-| 再生状態 | `Playback` | 開いている1件の動画または音声の再生位置、時計、終了判定を保持する型（旧 `Session`） |
-| 再生位置履歴 | `media_positions` | 動画・音声を続きから再開するための記録。最大200件まで古い順に削除して `app-settings.ron` に保存する |
-| 再生エラー | `PlaybackError` | `infrastructure/playback` 内部の失敗種類。境界で `ViewerError` に変換する |
-| 書籍エラー | `DocumentError` | `infrastructure/document` 内部の失敗種類。境界で `ViewerError` に変換する |
-| 画像エラー | `ImagingError` | `infrastructure/imaging` 内部の失敗種類。境界で `ViewerError` に変換する |
-| 音量 | `volume` | 動画と音声の大きさ。0から1。アプリ全体で持ち、再起動でも戻す |
-| フレーム | `frame` | 書籍内の1枚。EPUBとZIP/CBZでは収録画像、PDFではそのページの描画結果 |
-| 一覧の選択位置 | `BrowserState.selection` | 子フォルダ、書籍、動画・音声、画像の順で並べたときの位置 |
-| 画像一覧 | `ImageList` | 決められた順序の `Image` の列 |
-| タブ種別 | `TabKind` | ホーム（`Home`）、フォルダ一覧（`Folder`）、画像（`Image`）、書籍（`Document`）、動画・音声（`Media`）の5種類。アイコンと表示名を決める |
-| タブプレビュー | `TabPreviewTarget` | ホバーしたタブの起点、画像または書籍のパス、書籍のフレームを使って取得する縮小画像 |
-| フッター | `FooterRect` | シークバーを置く帯。全画面では画像に重ねる |
-| メディア操作部 | `MediaLayout` | 動画・音声の操作ボタン、トラック、時間表示、音量スライダーの配置 |
-| トラック | `TrackRect` | フッターの中で横位置を閲覧位置や再生位置に変換する範囲 |
-| 表示モード | `DisplayMode` | 通常表示、見開き（右開き）、見開き（左開き） |
-| サムネイル枠 | `thumbnail_edge` | 一覧・ホームの1枠の一辺。段は96、128、160、224、320。初期値は224。間隔は6。アプリ全体で記憶する |
-| 通常表示 | `DisplayMode::Single` | 画像を1枚ずつ表示するモード。画面では「1枚表示」 |
-| 見開き（右開き） | `DisplayMode::ToLeft` | 表紙を除き縦長2枚を組む。先の画像を右に置く。画像表示中は左右キーを逆にする |
-| 見開き（左開き） | `DisplayMode::ToRight` | 同じ組。先の画像を左に置く。左右キーは通常表示と同じ |
-| 表紙を単独表示 | `spread_cover` | 見開きで先頭1枚を表紙として単独表示するか。初期値は `true`。アプリ全体で持ち、再起動でも戻す |
-| 表示単位 | `DisplayUnit` | 一度に表示する1枚または2枚の画像。元の画像一覧内の範囲を持つ |
-| 先読み | `prefetch` | 現在の表示の読み込み完了後、周辺の表示単位を準備する処理。前後各5組まで |
+| 戻る・進む・親へ | `Step::Back / Forward / Up` | 一覧でのフォルダ移動（画像の前後移動とは独立） |
+| 移動先 | `Destination` | 開こうとしているフォルダ（起点変更・履歴・外部パス・子フォルダ） |
+| 訪問結果 | `Visit` | 起点検証済みの起点、フォルダ、フォルダ内容 |
+| フォルダ内容 | `FolderContents` | 直下の子フォルダ、書籍、動画・音声、実行ファイル、順序付き画像一覧、取得エラー |
+| 書籍 | `documents` / `Document` | フォルダ内の EPUB・ZIP・CBZ・PDF。画像の送り順には含めない |
+| 動画・音声 | `media` / `Media` | フォルダ内の対応動画・音声。画像の送り順・書籍とは別 |
+| ジャケット画像 | `cover.rs` | 音声ファイルに埋め込まれたカバーアート画像 |
+| 再生 | `playback` | 動画・音声の再生・停止・シーク処理 |
+| 再生状態 | `Playback` | 1 件の動画・音声の再生位置・時計・終了判定を保持する型（旧 `Session`） |
+| 再生位置履歴 | `media_positions` | 動画・音声の続きから再開するための記録（最大 200 件、`app-settings.ron` に保存） |
+| 再生エラー | `PlaybackError` | `infrastructure/playback` 内部の失敗種類。境界で `ViewerError` へ変換 |
+| 書籍エラー | `DocumentError` | `infrastructure/document` 内部の失敗種類。境界で `ViewerError` へ変換 |
+| 画像エラー | `ImagingError` | `infrastructure/imaging` 内部の失敗種類。境界で `ViewerError` へ変換 |
+| 音量 | `volume` | `0.0`〜`1.0`。アプリ全体で保持・復元 |
+| フレーム | `frame` | 書籍内の 1 枚（EPUB/ZIP/CBZ は収録画像、PDF はページ描画結果） |
+| 一覧の選択位置 | `BrowserState.selection` | 一覧の並び順における選択位置 |
+| 画像一覧 | `ImageList` | 順序付きの `Image` 列 |
+| タブ種別 | `TabKind` | `Home` / `Folder` / `Image` / `Document` / `Media` の 5 種 |
+| タブプレビュー | `TabPreviewTarget` | ホバー対象タブの起点・パス・フレーム情報 |
+| フッター | `FooterRect` | シークバーを置く帯 |
+| メディア操作部 | `MediaLayout` | 動画・音声の操作ボタン、トラック、時間表示、音量スライダー配置 |
+| トラック | `TrackRect` | 横位置を閲覧位置・再生位置へ変換する範囲 |
+| 表示モード | `DisplayMode` | `Single`（1枚表示）、`ToLeft`（見開き・右開き）、`ToRight`（見開き・左開き） |
+| サムネイル枠 | `thumbnail_edge` | 一覧・ホームの 1 枠の一辺（96, 128, 160, 224, 320。初期値 224、間隔 6） |
+| 表紙を単独表示 | `spread_cover` | 見開きで先頭 1 枚を単独表示するか（初期値 `true`） |
+| 表示単位 | `DisplayUnit` | 一度に表示する 1 枚または 2 枚の画像範囲 |
+| 先読み | `prefetch` | 現在表示完了後に前後各 5 組まで準備する処理 |
 | 閲覧状態 | `ViewerState` | 選択画像、一覧／画像表示、表示単位の情報 |
-| 一覧取得状態 | `BrowserState` | フォルダ内容の取得結果、処理中の要求、一覧世代 |
-| 一覧の引き継ぎ | `hand_over` | タブ切り替え時に走査済みのフォルダ内容・代表画像・ツリー分岐を旧タブから新タブへ移す操作 |
-| 代表画像 | `cover_image` | 子フォルダのカードに表示する先頭画像（直下、無ければ自然順で先頭の子フォルダ直下）。書籍の「表紙」とは別 |
-| フォルダカード | `FolderCard` / `folder_card.rs` | 一覧とホームで共用する、代表画像（または輪郭アイコン）と下部ラベルを持つカードUI |
-| 次へ／前へ | `Direction::Next / Previous` | 現在の表示モードに沿った画像の移動。入力方向とも、フォルダの戻る・進むとも独立 |
+| 一覧取得状態 | `BrowserState` | フォルダ内容の取得結果、処理中要求、一覧世代 |
+| 一覧の引き継ぎ | `hand_over` | タブ切替時に走査済み内容・代表画像・ツリー分岐を旧タブから新タブへ移す操作 |
+| 代表画像 | `cover_image` | 子フォルダカードの先頭画像（書籍の「表紙」とは別） |
+| フォルダカード | `FolderCard` / `folder_card.rs` | 一覧・ホーム共用の代表画像／輪郭アイコン付きカード UI |
+| 次へ／前へ | `Direction::Next / Previous` | 現在の表示モードに沿った画像の移動 |
 | 選択中のタブ | `Model.tab` | いま操作している閲覧タブ |
-| 背面のタブ | `BackgroundTabs` | 選択中以外の閲覧タブを、表示順で保持する集合 |
-| タブ位置 | `active` | 表示順の中での、選択中タブの番号 |
-| 保存するタブ | `SavedTab` | 再起動用のフォルダ、画像パス、一覧の選択パス、スクロール量、一覧から開いたか、起点、ホームかの区別 |
-| 本棚 | `Shelf` / `shelf.rs` | ブックマーク（`bookmarks`）、ライブラリ（`roots`）、最近開いたフォルダ（`recent`）の3つをまとめて保持するドメイン上の集合（旧 `Library`） |
-| ブックマーク | `bookmarks` | 階層を思い出さずに1発でアクセスするためのショートカットフォルダ。パンくずの栞ボタン・右クリック・`Ctrl+D` で追加・解除し、ホーム上でドラッグ並び替えできる。文字表記は「ブックマーク」に統一 |
-| ライブラリ | `roots` | 「フォルダを開く…」または `Ctrl+O` で追加した探索の起点フォルダ。サイドバーのフォルダツリーとホームの「ライブラリ」欄に並ぶ |
-| 最近開いたフォルダ | `recent` | 三本線メニューの「最近のフォルダ ▶」から開く一覧。新しい順に最大10件。選ぶとライブラリには足さず、右隣の前面の新しいタブで開く。ブックマークやタブの戻る履歴とは別 |
-| ホーム | `Home` / `HomeState` / `home/` | ブックマークとライブラリを一覧するトップ画面。縦スクロール位置とブックマークのドラッグ並び替え状態を持つ |
-| サイドバー | `sidebar` | アクションバーとライブラリのフォルダツリー。幅はタブ間で共有する |
-| アクションバー | `sidebar` | サイドバー最上端の高さ28pxの帯。「現在のフォルダへ移動」「すべて閉じる」を並べる |
-| 新しいタブ | `NewHomeTab` | タブ列右端の「＋」。左クリックでホームの閲覧タブを一番右へ足し、前面で選ぶ |
-| メイン領域 | `home/` / `browser/` / `image_pane/` | サイドバーの右側にあり、タブの中身（ホーム・フォルダ一覧・画像・書籍・動画・音声）を表示する本体領域 |
-| ナビ開閉 | `NavExpand` | ライブラリで展開中の起点と、起点ごとのサブフォルダ展開。タブを切り替えても共有する |
-| ツリー展開 | `expanded` | ライブラリの起点内で開いているフォルダ。直下の排他とサブフォルダの履歴は分けて持つ |
-| 上部固定表示 | `nav_tree/chrome.rs` | スクロールで上端から外れた見出し行と祖先フォルダをサイドバー上部に最大5行固定する表示（Sticky Scroll） |
-| ツリー表示名 | `nav_tree` | 先頭が `[...]`（中身が空でない）かつ後ろにも文字がある場合に、表示上だけ `[...]` を省略したフォルダ名 |
-| パンくずバー | `breadcrumb.rs` | フォルダ一覧上部に表示する高さ28pxの相対パスバー。左端にブックマークのトグルボタンを持つ |
-| パンくず項目 | `Segment` | パンくずバーを構成する、起点から現在フォルダまでの各階層要素 |
-| 画像表示 | `ViewerState.viewing` | 一覧ではなく画像を前面にしている状態 |
-| シークバー | `seek_bar` | 画像表示領域の下部に出すバー。画像と書籍では閲覧位置、動画と音声では再生位置。既読率や読み込みの進み具合ではない。一覧では出さない。全画面では下部へポインターを寄せたときに出す |
-| 全画面 | fullscreen | 画像表示中に OS の全画面へ切り替えた状態。タブには保存せず、最大化とも別 |
-| 画面 | `Viewer` | ウィンドウ1つの入力と描画。閲覧状態そのものではない |
-| 閲覧世代 | `Generation` / `generation` | 選択中タブの画像・ヘッダー結果を区別する番号。タブを切り替えると増える |
-| 一覧世代 | `Epoch` / `epoch` | フォルダ取得結果を区別する番号。起点を変えると増え、タブ切り替え時は閲覧世代に合わせる |
-| 要求枠 | `width`, `height` | 展開結果を収める幅と高さ。一覧のサムネイルは常に256（大きいセルは描画時にGPUで拡大）。画像表示は表示領域の幅と高さをそれぞれDPI倍し、256単位に切り上げ、最大4096 |
-| 移動要求ID | `VisitId` | 最新の移動要求だけを採用するための番号 |
-| プレビュー要求ID | `PreviewId` | 最新のタブプレビュー要求だけを採用するための番号 |
-| 背面で開く要求ID | `OpenId` | 背面タブのフォルダ取得を区別する番号 |
-| エラー | `ViewerError` | 画面に出す失敗の種類。文言は `ViewerError` の `Display` が決める |
+| タブ位置 | `active` | 表示順の中での選択中タブ番号 |
+| 保存するタブ | `SavedTab` | 再起動用のフォルダ、画像パス、一覧選択パス、スクロール量、戻り元、起点、ホーム判定 |
+| 本棚 | `Shelf` / `shelf.rs` | `bookmarks` / `roots` / `recent` の 3 つをまとめて保持するドメイン型（旧 `Library`） |
+| ブックマーク | `bookmarks` | ショートカットフォルダ。ホーム上でドラッグ並び替え可 |
+| ライブラリ | `roots` | 「フォルダを開く…」/`Ctrl+O` で追加した起点フォルダ群 |
+| 最近開いたフォルダ | `recent` | 三本線メニュー「最近のフォルダ ▶」の新しい順最大 10 件 |
+| ホーム | `Home` / `HomeState` / `home/` | ブックマークとライブラリを一覧するトップ画面 |
+| サイドバー | `sidebar` | アクションバーとライブラリのフォルダツリー（幅はタブ間共有） |
+| アクションバー | `nav_tree/chrome.rs` | サイドバー最上端 28px の帯（「現在のフォルダへ移動」「すべて閉じる」） |
+| 上部固定表示 | `nav_tree/mod.rs` + `nav_tree/model.rs` | スクロールで外れた見出し・祖先フォルダを上部へ最大 5 行固定（Sticky Scroll） |
+| 新しいタブ | `NewHomeTab` | タブ列右端の「＋」ボタン |
+| ナビ開閉 | `NavExpand` | ライブラリで展開中の起点と起点ごとのサブフォルダ展開（タブ間共有） |
+| ツリー展開 | `expanded` | 起点内で開いているフォルダ |
+| パンくずバー | `breadcrumb.rs` | フォルダ一覧上部の 28px 相対パスバー（左端に栞トグル） |
+| パンくず項目 | `Segment` | パンくずバーの各階層要素 |
+| シークバー | `seek_bar` | 画像表示領域下部の閲覧位置／再生位置バー |
+| 全画面 | fullscreen | OS の全画面状態（タブには保存せず最大化とも別） |
+| 画面 | `Viewer` | ウィンドウ 1 つの入力と描画 |
+| 閲覧世代 | `Generation` / `generation` | 選択中タブの画像・ヘッダー結果を区別する番号 |
+| 一覧世代 | `Epoch` / `epoch` | フォルダ取得結果を区別する番号 |
+| 要求枠 | `width`, `height` | 展開結果を収める幅と高さ（一覧は 256、画像表示は DPI 倍の 256 単位切上げ・最大 4096） |
+| 移動要求 ID | `VisitId` | 最新の移動要求を採用するための番号 |
+| プレビュー要求 ID | `PreviewId` | 最新のタブプレビュー要求を採用するための番号 |
+| 背面で開く要求 ID | `OpenId` | 背面タブのフォルダ取得を区別する番号 |
+| エラー | `ViewerError` | 画面に出す失敗の種類 |
 | ウィンドウ状態 | `WindowStateStore` / `SavedWindow` | `window.ron` の読み書きと値 |
-| 表示要求 | `display` | いま画面に必要な未取得画像。先読みより先に展開する |
-| 画像キャッシュ | `ImageCache` | Presentationが保持する展開結果。画像やデコード済み画像とは別 |
-| アプリ設定 | `AppSettings` | タブの並び、選択中のタブ、ブックマーク、ライブラリ、最近開いたフォルダ、起点、最後のフォルダ、表示モード、表紙の単独表示、サムネイル枠、ナビ開閉、音量、再生位置履歴。保存先は `app-settings.ron`。ウィンドウ状態は `window.ron` |
-| 画像読み込み要求 | `ImageRequest` | 画像または書籍のパス、要求枠、閲覧世代。書籍ではフレーム番号を持つ |
-| デコード済み画像 | `DecodedImage` | 寸法と非乗算の画素列。展開直後は RGBA。表示へ渡す前に、デコードしたスレッドで BGRA へ並べ替える。GUI非依存 |
-| 描画用画像 | `RenderImage` | GPUI用のBGRAデータ。Presentationだけが保持 |
+| 表示要求 | `display` | いま画面に必要な未取得画像の列 |
+| 画像キャッシュ | `ImageCache` | Presentation が保持する展開結果 |
+| アプリ設定 | `AppSettings` | `app-settings.ron` に保存するアプリ全体の設定値 |
+| 画像読み込み要求 | `ImageRequest` | パス・要求枠・閲覧世代・フレーム番号（書籍） |
+| デコード済み画像 | `DecodedImage` | 寸法と非乗算画素列（UI 引き渡し前に BGRA 並べ替え） |
+| 描画用画像 | `RenderImage` | GPUI 用の BGRA データ（Presentation のみが保持） |
 | メッセージ | `Msg` | 操作（`ViewerCommand`）または完了通知（`BackgroundEvent`） |
-| 副作用要求 | `Effect` | Application が Infrastructure に頼む処理を表す値 |
-| 副作用の実行器 | `EffectRunner` | `Effect` を実行し、完了通知を返すポート |
-| 閲覧モデル | `Model` | Application の状態全体。`update` で変える（閲覧状態 `ViewerState` とは別） |
-| 操作待ち | `Modal` | フォルダ選択中など、他の操作を止めている状態 |
-| 画面用の値 | `ViewModel` | Presentation が読む、読み取り専用の窓（閲覧状態 `ViewerState` とは別） |
-| 一時状態のリセット判定 | `Reset` / `reset_for` | `ViewerCommand` ごとにシーク・音量ポップアップ・タブホバーを消すかどうかを表す値と分類関数 |
-| コマンド転送 | `forward` | 子 Entity が発行した `ViewerCommand` を `Viewer::command` へ転送する登録補助関数 |
-| サイドバーツリー | `nav_tree` | サイドバーのツリー行の生成・表示範囲・追従計算・描画を担当する Presentation モジュール |
-| 画面の枠 | `Frame` | 上端・左端・下端・フッター矩形・フッター表示有無を保持する GPUI 非依存の構造体（`layout.rs`） |
-| 画像配置 | `Placement` | 画像・動画ペインの配置範囲（`left`、`top`、`width`、`height`）をまとめる構造体（`image_pane.rs`） |
-| タブストリップ | `tab_strip` | タブの幅計算・ドラッグ・ツールチップ・タブプレビュー・`tab_button` を担当する Presentation モジュール。幅計算から右端の「＋」を除く |
+| 副作用要求 / 実行器 | `Effect` / `EffectRunner` | Application が Infrastructure へ依頼する値とポート |
+| 閲覧モデル | `Model` | Application の状態全体（`ViewerState` とは別） |
+| 操作待ち | `Modal` | フォルダ選択中など他操作を止めている状態 |
+| 画面用の値 | `ViewModel` | Presentation が読む読み取り専用の窓 |
+| 一時状態のリセット判定 | `Reset` / `reset_for` | `ViewerCommand` ごとにシーク・音量・タブホバーを消す判定 |
+| コマンド転送 | `forward` | 子 Entity の `ViewerCommand` を `Viewer::command` へ転送する補助関数 |
+| 画面の枠 | `Frame` | `layout/mod.rs` の GPUI 非依存な矩形構造体 |
+| 画像配置 | `Placement` | `image_pane/state.rs` のペイン配置範囲構造体 |
+| タブストリップ | `tab_strip/` | タブ幅計算・ドラッグ・ツールチップ・プレビュー・描画モジュール |
 
 ## 命名規則
 
-- 型は `ViewerState` / `ViewerService` / `ViewerCommand`、機能ディレクトリは動名詞の `viewing/` を使用する。`viewer` と `viewing` を無秩序に置き換えない。
-- 設定は `Settings` に統一し、同義の `Preferences` は使用しない。
-- 見開きの組み合わせは `DisplayUnit` / `display_units` で扱う。`ToLeft` は見開き（右開き）、`ToRight` は見開き（左開き）。左右の配置は Presentation が決める。
-- 写真も扱うため、ドメインの型に `Page`・`Book`・`Pagination` を導入しない。「表紙」は先頭画像の扱いを説明する仕様上の語。子フォルダカードの先頭画像は「代表画像」と呼び分ける。
-- `FolderContents` と `ImageList` を区別し、曖昧な `Listing`・`files` を業務上のモデル名にしない。
-- 技術用語の `MouseWheelUnit::Page` や旧保存形式の `favorites`・`opened`・`favorites_list`・`opened_list`・`spread_folders` は外部仕様・過去データとの互換性のために `persistence/dto.rs` にのみ残す。ドメインの用語と混同しない。
-- **ブックマーク** は `bookmarks`、**ライブラリ** は `roots`、それらと **最近開いたフォルダ**（`recent`）をまとめる集合は **本棚**（`Shelf`）と呼ぶ。「お気に入り」「指定フォルダ」は現行仕様では使わない。
-- **ホーム**（`Home` / `TabContent::Home` / `TabKind::Home` / `HomeState` / `home/`）は正式な画面名・型名として使う。
-- タブは `TabState`、選択中は `tab`、背面は `BackgroundTabs` と呼ぶ。選択中タブを `session`、`home`、`parked` とは呼ばない。
-- タブの中身と種別はどちらもフォルダ一覧を `Folder`（`TabContent::Folder` / `TabKind::Folder`）で揃える。
-- 画像パスを履歴へ書く操作は `record_image` と呼ぶ。ページとは呼ばない。
-- 画像キャッシュは `ImageCache` と呼ぶ。画像（`Image`）とは呼ばない。
-- `display` は表示要求の列に限る。表示モード、画像表示、画面には使わない。
-- 閲覧世代と一覧世代を、単に世代と呼ばない。
+- 型は `ViewerState` / `ViewerService` / `ViewerCommand`、機能フォルダは `viewing/` を使用する。
+- 設定は `Settings` に統一し、`Preferences` は使用しない。
+- 見開き組は `DisplayUnit` / `display_units` で扱う（`ToLeft`＝右開き、`ToRight`＝左開き）。
+- ドメインの型に `Page`・`Book`・`Pagination` を導入しない。「表紙」は書籍/先頭画像、「代表画像」は子フォルダカードの先頭画像と呼び分ける。
+- `FolderContents` と `ImageList` を区別し、曖昧な `Listing`・`files` を業務モデル名にしない。
+- 旧保存形式キー（`favorites`、`opened`、`opened_root`、`opened_branches`、`favorites_list`、`opened_list`、`spread_folders`、`spread`）と `MouseWheelUnit::Page` は互換性のため `persistence/dto.rs` 等にのみ残す。
+- **ブックマーク**＝`bookmarks`、**ライブラリ**＝`roots`、**最近開いたフォルダ**＝`recent`、集合＝`Shelf`。「お気に入り」「指定フォルダ」は現行仕様では使わない。
+- タブは `TabState`、選択中は `tab`、タブ列／非選択タブ集合は `Tabs`。フォルダ一覧の種別・中身は `Folder` で揃える。
+- 画像パスを履歴へ書く操作は `record_image` と呼ぶ。
+- `display` は表示要求の列に限り、閲覧世代と一覧世代を単に「世代」とは呼ばない。
 - 全画面、最大化、画像表示を互いに置き換えない。
