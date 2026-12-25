@@ -31,18 +31,14 @@ fn folder_label(path: &Path) -> String {
 }
 
 fn strip_verbatim_prefix(path: &Path) -> &Path {
-    let text = path.to_string_lossy();
-    if let Some(stripped) = text.strip_prefix(r"\\?\") {
-        let len = r"\\?\".len();
-        let bytes = path.as_os_str().as_encoded_bytes();
-        if bytes.len() >= len && stripped.len() == text.len() - len {
-            // SAFETY: we only strip the ASCII prefix `\\?\` verified above.
-            return Path::new(unsafe {
-                std::ffi::OsStr::from_encoded_bytes_unchecked(&bytes[len..])
-            });
-        }
+    #[cfg(windows)]
+    {
+        dunce::simplified(path)
     }
-    path
+    #[cfg(not(windows))]
+    {
+        path
+    }
 }
 
 pub(super) fn build_segments(root: &Path, current: &Path) -> Vec<Segment> {

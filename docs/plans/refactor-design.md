@@ -1,7 +1,7 @@
 # 全体リファクタリング設計書
 
 - 作成日: 2026-12-25
-- ステータス: 実装中（Phase 7 も必須対象として順次に実施）
+- ステータス: 実装中（一部フェーズ完了・PR 積み上げ中）
 - 対象: `favum-domain` / `favum-application` / `favum-infrastructure` / `favum-presentation` / `src/main.rs`
 - 目的: 設計・責務・拡張性・保守性・依存関係の観点で現行コードベースを棚卸しし、対応者が判断に迷わず 1 タスク＝1 PR で段階的に実施できる具体的なリファクタリング計画を残す。
 
@@ -433,16 +433,16 @@ flowchart TD
 
 ## 5. 完了時の目標指標（Before / After）
 
-| 指標 | Before（2026-12-25 時点） | After（全フェーズ完了時） |
-|---|---|---|
-| `impl ViewerService` 分散ファイル数 | 8 ファイル | 3 ファイル以下 |
-| `Viewer` からの子 Entity 直接フィールド書換 | 5 Entity | 0 Entity |
-| 120 行超の描画組み立て関数 | 4 関数 | 0 関数 |
-| `theme.rs` 外の色直書き | 3 箇所（`folder_card.rs`） | 0 箇所 |
-| `#[expect(clippy::too_many_lines)]` | 5 箇所（テスト） | 0 箇所 |
-| `#[allow(...)]` | 0 箇所 | 0 箇所（維持） |
-| 二重保持（ツリー分岐・音量） | 2 箇所 | 0 箇所 |
-| `OpenId`/`VisitId` の `u64::MAX - seq` ハック | あり | 撤去 |
-| JPEG デコード実装の重複 | 2 経路 | 1 ヘルパー |
-| `imaging/raster.rs` の単体テスト | 0 件 | 主要経路・境界値を網羅 |
-| `favum-presentation` の `unsafe` | 3 箇所（2 ファイル） | 2 箇所（`window.rs` のみ） |
+| 指標 | Before（2026-12-25 時点） | After（全フェーズ完了時） | 現状（本 PR 時点） |
+|---|---|---|---|
+| `impl ViewerService` 分散ファイル数 | 8 ファイル | 3 ファイル以下 | 8 ファイル（長大関数分割済み） |
+| `Viewer` からの子 Entity 直接フィールド書換 | 5 Entity | 0 Entity | 1 Entity（`TitleBar` の残り一部のみ） |
+| 120 行超の描画組み立て関数 | 4 関数 | 0 関数 | 0 関数（解消済み） |
+| `theme.rs` 外の色直書き | 3 箇所（`folder_card.rs`） | 0 箇所 | 0 箇所（解消済み） |
+| `#[expect(clippy::too_many_lines)]` | 5 箇所（テスト） | 0 箇所 | 4 箇所（`keymap/tests`, `command_reset` 解消済み） |
+| `#[allow(...)]` | 0 箇所 | 0 箇所（維持） | 0 箇所（維持） |
+| 二重保持（ツリー分岐・音量） | 2 箇所 | 0 箇所 | 0 箇所（解消済み） |
+| `OpenId`/`VisitId` の `u64::MAX - seq` ハック | あり | 撤去 | 撤去済み |
+| JPEG デコード実装の重複 | 2 経路 | 1 ヘルパー | 1 ヘルパー（`imaging/jpeg.rs` へ統合済み） |
+| `imaging/raster.rs` の単体テスト | 0 件 | 主要経路・境界値を網羅 | 2 件追加済み |
+| `favum-presentation` の `unsafe` | 3 箇所（2 ファイル） | 2 箇所（`window.rs` のみ） | 2 箇所（`breadcrumb.rs` 解消済み） |

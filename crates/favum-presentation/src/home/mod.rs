@@ -267,15 +267,22 @@ impl Viewer {
         };
 
         let content_w = (width - SIDE_PAD * 2.).clamp(0., MAX_CONTENT_W);
-        let top_pad = 36.;
-        let bottom_pad = 36.;
+        const TOP_PAD: f32 = 36.;
+        const BOTTOM_PAD: f32 = 36.;
+        const SECTION_GAP: f32 = 36.;
+        let top_pad = TOP_PAD;
+        let bottom_pad = BOTTOM_PAD;
 
         if bookmarks.is_empty() && roots.is_empty() {
             return self.render_empty_home(window, cx);
         }
 
         let (has_bookmarks, has_roots) = (!bookmarks.is_empty(), !roots.is_empty());
-        let mut column = div().w(px(content_w)).flex().flex_col().gap(px(36.));
+        let mut column = div()
+            .w(px(content_w))
+            .flex()
+            .flex_col()
+            .gap(px(SECTION_GAP));
         let mut est_h = top_pad + bottom_pad;
         let heading_h = state::SECTION_HEADING_H;
         let bookmark_count = bookmarks.len();
@@ -295,7 +302,7 @@ impl Viewer {
             column = column.child(section);
         }
         if has_bookmarks && has_roots {
-            let divider_h = 36. * 2. + 1.;
+            let divider_h = SECTION_GAP * 2. + 1.;
             est_h += divider_h;
             library_top += divider_h;
             column = column.child(div().w_full().h(px(1.)).bg(rgb(theme::bg_home_divider())));
