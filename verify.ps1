@@ -62,9 +62,13 @@ try {
     if ($LASTEXITCODE -ne 0) { throw 'Cannot list untracked files' }
     if ($Scope -eq 'Auto') { $Scope = Get-VerificationScope $paths }
     $willBuild = $Scope -ne 'Docs' -and -not $SkipBuild -and -not $Fast
-    $totalSteps = if ($Scope -eq 'Docs') { 2 } elseif ($willBuild) { 7 } else { 6 }
+    $licenseInputsChanged = @($paths | Where-Object {
+        $_ -match '(^|/)Cargo\.(toml|lock)$|^scripts/licenses/|^scripts/write-third-party-licenses\.ps1$|^THIRD_PARTY_LICENSES\.txt$'
+    }).Count -gt 0
+    $checkLicenses = $Scope -ne 'Docs' -and -not $willBuild -and ($Scope -eq 'All' -or $licenseInputsChanged)
+    $totalSteps = if ($Scope -eq 'Docs') { 2 } else { 6 + $(if ($willBuild) { 2 } elseif ($checkLicenses) { 1 } else { 0 }) }
     if ($PlanOnly) {
-        Write-Output "Scope: $Scope; fast: $($Fast.IsPresent); release build: $willBuild"
+        Write-Output "Scope: $Scope; fast: $($Fast.IsPresent); licenses: $(if ($willBuild) { 'write' } elseif ($checkLicenses) { 'check' } else { 'skip' }); release build: $willBuild"
         Write-Output 'Real GUI: required only for changed visuals/native integration; see docs/TESTING.md.'
         exit 0
     }
@@ -75,9 +79,9 @@ try {
         . "$PSScriptRoot/scripts/toolchain.ps1"
         Use-FavumToolchain | Out-Null
         if ($willBuild) {
-            & "$PSScriptRoot/scripts/write-third-party-licenses.ps1"
-        } else {
-            & "$PSScriptRoot/scripts/write-third-party-licenses.ps1" -Check
+            Invoke-Check 'licenses' $shell @('-NoProfile', '-File', "$PSScriptRoot/scripts/write-third-party-licenses.ps1")
+        } elseif ($checkLicenses) {
+            Invoke-Check 'licenses' $shell @('-NoProfile', '-File', "$PSScriptRoot/scripts/write-third-party-licenses.ps1", '-Check')
         }
         Invoke-Check 'format' 'cargo' @('fmt', '--', '--check')
         $profileArgs = if ($Fast) { @() } elseif ($ReleaseFast) { @('--profile', 'release-fast') } else { @('--release') }
@@ -87,7 +91,7 @@ try {
             $testArgs = @('test') + $profileArgs + @('--locked', '-p', 'favum-infrastructure', '-p', 'favum-application')
         }
         Invoke-Check 'unit' 'cargo' $testArgs -Tests
-        Invoke-Check 'architecture' 'cargo' (@('test') + $profileArgs + @('--locked', '--test', 'architecture')) -Tests
+        Invoke-Check 'architecture' 'cargo' (@('test') + $profileArgs + @('--locked', '-p', 'favum-domain', '--test', 'architecture')) -Tests
         Invoke-Check 'clippy' 'cargo' (@('clippy') + $profileArgs + @('--locked', '--workspace', '--all-targets', '--no-deps', '--', '-D', 'warnings'))
         if (-not $SkipBuild -and -not $Fast) {
             Invoke-Check 'release' 'cargo' (@('build') + $profileArgs + @('--locked', '--manifest-path', "$PSScriptRoot/Cargo.toml"))
