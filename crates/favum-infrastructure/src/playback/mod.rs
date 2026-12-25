@@ -6,7 +6,7 @@ use worker::video_frame_due;
 mod audio;
 #[cfg(windows)]
 mod audio_stream;
-mod cover;
+pub(super) mod cover;
 #[cfg(windows)]
 mod engine;
 #[cfg(not(windows))]
