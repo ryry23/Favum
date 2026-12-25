@@ -20,10 +20,12 @@ pub(crate) struct EpubIndex {
 const MAX_INDEX_CACHE: usize = 64;
 const HEADER_PROBE_BYTES: u64 = 64 * 1024;
 
+const MAX_ZIP_POOL: usize = 4;
+
 type CachedZip = (PathBuf, (SystemTime, u64), zip::ZipArchive<File>);
 
-pub(crate) static ZIP_CACHE: LazyLock<Mutex<Option<CachedZip>>> =
-    LazyLock::new(|| Mutex::new(None));
+pub(crate) static ZIP_CACHE: LazyLock<Mutex<Vec<CachedZip>>> =
+    LazyLock::new(|| Mutex::new(Vec::new()));
 static ZIP_CACHE_GEN: AtomicU64 = AtomicU64::new(0);
 
 pub fn clear_caches() {
@@ -33,7 +35,7 @@ pub fn clear_caches() {
 
 pub fn clear_zip_cache() {
     ZIP_CACHE_GEN.fetch_add(1, Ordering::AcqRel);
-    *ZIP_CACHE.lock().unwrap() = None;
+    ZIP_CACHE.lock().unwrap().clear();
 }
 
 pub(crate) fn with_zip<T>(
@@ -44,14 +46,12 @@ pub(crate) fn with_zip<T>(
 ) -> Result<T, DocumentError> {
     let generation = ZIP_CACHE_GEN.load(Ordering::Acquire);
     let cached = {
-        let mut slot = ZIP_CACHE.lock().unwrap();
-        if slot.as_ref().is_some_and(|(cached_path, cached_stamp, _)| {
-            cached_path == path && *cached_stamp == stamp
-        }) {
-            slot.take()
-        } else {
-            None
-        }
+        let mut pool = ZIP_CACHE.lock().unwrap();
+        pool.iter()
+            .position(|(cached_path, cached_stamp, _)| {
+                cached_path == path && *cached_stamp == stamp
+            })
+            .map(|idx| pool.swap_remove(idx))
     };
     let mut archive = match cached {
         Some((_, _, archive)) => archive,
@@ -59,9 +59,14 @@ pub(crate) fn with_zip<T>(
     };
     let result = use_archive(&mut archive);
     if result.is_ok() && ZIP_CACHE_GEN.load(Ordering::Acquire) == generation {
-        let mut slot = ZIP_CACHE.lock().unwrap();
-        if ZIP_CACHE_GEN.load(Ordering::Acquire) == generation && slot.is_none() {
-            *slot = Some((path.to_path_buf(), stamp, archive));
+        let mut pool = ZIP_CACHE.lock().unwrap();
+        if ZIP_CACHE_GEN.load(Ordering::Acquire) == generation {
+            pool.retain(|(cached_path, cached_stamp, _)| {
+                cached_path == path && *cached_stamp == stamp
+            });
+            if pool.len() < MAX_ZIP_POOL {
+                pool.push((path.to_path_buf(), stamp, archive));
+            }
         }
     }
     result

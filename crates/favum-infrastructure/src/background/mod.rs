@@ -82,7 +82,8 @@ impl WorkerBackend {
         let stopped = Arc::new(AtomicBool::new(false));
         let (tx, rx) = mpsc::channel();
         // Separate bounds keep unpolled prefetch results from blocking display results.
-        let (display_tx, display_rx) = mpsc::sync_channel(2);
+        // Display capacity allows list thumbnail batches to coalesce without stalling workers.
+        let (display_tx, display_rx) = mpsc::sync_channel(8);
         let (prefetch_tx, prefetch_rx) = mpsc::sync_channel(2);
         let load = Arc::new(load);
         let mut handles = Vec::new();

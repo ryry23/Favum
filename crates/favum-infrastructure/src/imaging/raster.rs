@@ -2,11 +2,7 @@ use super::row_binner::bin_rows_png;
 use super::{MAX_SIDE, exceeds_alloc};
 use favum_application::loading::DecodedImage;
 use image::metadata::Orientation;
-use std::{
-    fs::File,
-    io::{BufRead, BufReader, Read, Seek, SeekFrom},
-    path::Path,
-};
+use std::io::{BufRead, Read, Seek, SeekFrom};
 
 pub(super) fn fitted_size(width: u32, height: u32, edge: u32) -> Option<(u32, u32)> {
     let long = width.max(height);
@@ -20,6 +16,54 @@ pub(super) fn fitted_size(width: u32, height: u32, edge: u32) -> Option<(u32, u3
         let width = (u64::from(width) * u64::from(edge) / u64::from(height)).max(1) as u32;
         (width, edge)
     })
+}
+
+/// Shrink an RGB24 image directly in 3-channel space and pack into BGRA in a single pass.
+pub(super) fn shrink_rgb(src: image::RgbImage, edge: u32) -> DecodedImage {
+    let Some((dst_w, dst_h)) = fitted_size(src.width(), src.height(), edge) else {
+        let size = [src.width() as usize, src.height() as usize];
+        return DecodedImage::bgra(size, rgb_to_bgra(&src.into_raw()));
+    };
+    use fast_image_resize::{
+        FilterType, IntoImageView, PixelType, ResizeAlg, ResizeOptions, Resizer, images::Image,
+    };
+    let pixel = src.pixel_type().unwrap_or(PixelType::U8x3);
+    let mut dest = Image::new(dst_w, dst_h, pixel);
+    let options = ResizeOptions::new().resize_alg(ResizeAlg::Convolution(FilterType::Bilinear));
+    thread_local! {
+        static RESIZER: std::cell::RefCell<Resizer> = std::cell::RefCell::new(Resizer::new());
+    }
+    let ok = RESIZER.with(|resizer| {
+        resizer
+            .borrow_mut()
+            .resize(&src, &mut dest, &options)
+            .is_ok()
+    });
+    if ok {
+        return DecodedImage::bgra(
+            [dst_w as usize, dst_h as usize],
+            rgb_to_bgra(&dest.into_vec()),
+        );
+    }
+    let mut bgra = Vec::with_capacity((dst_w * dst_h * 4) as usize);
+    for y in 0..dst_h {
+        let sy = y * src.height() / dst_h;
+        for x in 0..dst_w {
+            let sx = x * src.width() / dst_w;
+            let p = src.get_pixel(sx, sy).0;
+            bgra.extend_from_slice(&[p[2], p[1], p[0], 255]);
+        }
+    }
+    DecodedImage::bgra([dst_w as usize, dst_h as usize], bgra)
+}
+
+fn rgb_to_bgra(rgb: &[u8]) -> Vec<u8> {
+    let pixels = rgb.len() / 3;
+    let mut bgra = Vec::with_capacity(pixels * 4);
+    for p in rgb.as_chunks::<3>().0 {
+        bgra.extend_from_slice(&[p[2], p[1], p[0], 255]);
+    }
+    bgra
 }
 
 /// Shrink an RGBA image on this thread. SIMD stays inside the resizer and does not spawn work.
@@ -61,32 +105,6 @@ fn nearest(src: &image::RgbaImage, dst_w: u32, dst_h: u32) -> DecodedImage {
         }
     }
     DecodedImage::rgba([dst_w as usize, dst_h as usize], rgba)
-}
-
-pub(super) fn downscale_file(
-    path: &Path,
-    format: image::ImageFormat,
-    edge: u32,
-    orientation: Orientation,
-) -> Result<Option<DecodedImage>, super::ImagingError> {
-    let scaled = match format {
-        image::ImageFormat::Png => downscale_png_read(
-            BufReader::with_capacity(
-                64 * 1024,
-                File::open(path).map_err(|e| super::ImagingError::Message(e.to_string()))?,
-            ),
-            edge,
-        )?,
-        image::ImageFormat::Bmp => downscale_bmp_read(
-            BufReader::with_capacity(
-                64 * 1024,
-                File::open(path).map_err(|e| super::ImagingError::Message(e.to_string()))?,
-            ),
-            edge,
-        )?,
-        _ => None,
-    };
-    Ok(scaled.map(|image| orient(image, orientation)))
 }
 
 pub(super) fn downscale_png_read(
@@ -169,10 +187,10 @@ fn downscale_png(
         png::ColorType::Rgba => 4,
         png::ColorType::Indexed => return Ok(None),
     };
-    let rgba = bin_rows_png(&mut reader, width, height, dst_w, dst_h, channels)?;
-    Ok(Some(DecodedImage::rgba(
+    let bgra = bin_rows_png(&mut reader, width, height, dst_w, dst_h, channels)?;
+    Ok(Some(DecodedImage::bgra(
         [dst_w as usize, dst_h as usize],
-        rgba,
+        bgra,
     )))
 }
 
@@ -216,7 +234,7 @@ fn downscale_bmp(
     let stride = (width as usize * channels).div_ceil(4) * 4;
     let row_bytes = width as usize * channels;
     let mut stored = vec![0u8; stride];
-    let mut binner = super::row_binner::RowBinner::new(width, height, dst_w, dst_h, channels);
+    let mut binner = super::row_binner::RowBinner::new_bmp(width, height, dst_w, dst_h, channels);
     for source_y in 0..height {
         binner.begin_row(source_y);
         let file_row = if top_down {
@@ -230,19 +248,12 @@ fn downscale_bmp(
         .map_err(|e| super::ImagingError::Message(e.to_string()))?;
         file.read_exact(&mut stored)
             .map_err(|e| super::ImagingError::Message(e.to_string()))?;
-        for px in stored[..row_bytes].chunks_exact_mut(channels) {
-            px.swap(0, 2);
-            if channels == 4 {
-                // BI_RGB 32-bit BMP treats the 4th byte as reserved padding (often 0), so output opaque alpha.
-                px[3] = 255;
-            }
-        }
         binner.push_row(&stored[..row_bytes]);
     }
-    let rgba = binner.finish()?;
-    Ok(Some(DecodedImage::rgba(
+    let bgra = binner.finish()?;
+    Ok(Some(DecodedImage::bgra(
         [dst_w as usize, dst_h as usize],
-        rgba,
+        bgra,
     )))
 }
 
@@ -258,7 +269,7 @@ mod tests {
     }
 
     #[test]
-    fn row_binner_averages_uniform_rgba() {
+    fn row_binner_averages_uniform_bgra() {
         let mut binner = crate::imaging::row_binner::RowBinner::new(4, 4, 2, 2, 4);
         let row = [10u8, 20, 30, 255].repeat(4);
         for y in 0..4 {
@@ -267,6 +278,6 @@ mod tests {
         }
         let out = binner.finish().unwrap();
         assert_eq!(out.len(), 2 * 2 * 4);
-        assert_eq!(&out[0..4], &[10, 20, 30, 255]);
+        assert_eq!(&out[0..4], &[30, 20, 10, 255]);
     }
 }

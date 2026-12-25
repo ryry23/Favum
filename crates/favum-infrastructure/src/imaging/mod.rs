@@ -94,29 +94,15 @@ fn extension_is(path: &Path, candidates: &[&str]) -> bool {
                 .any(|candidate| candidate.eq_ignore_ascii_case(ext))
         })
 }
-struct FileHeader {
-    size: ImageMetadata,
-    orientation: Orientation,
-    format: Option<ImageFormat>,
-}
-fn read_header(path: &Path) -> Option<FileHeader> {
+fn read_header(path: &Path) -> Option<ImageMetadata> {
     let reader = ImageReader::open(path).ok()?.with_guessed_format().ok()?;
-    let format = reader.format();
     let mut decoder = reader.into_decoder().ok()?;
     let (mut width, mut height) = decoder.dimensions();
     let orientation = decoder.orientation().unwrap_or(Orientation::NoTransforms);
-    use image::metadata::Orientation::*;
-    if matches!(
-        orientation,
-        Rotate90 | Rotate270 | Rotate90FlipH | Rotate270FlipH
-    ) {
+    if swaps_axes(orientation) {
         std::mem::swap(&mut width, &mut height);
     }
-    Some(FileHeader {
-        size: ImageMetadata { width, height },
-        orientation,
-        format,
-    })
+    Some(ImageMetadata { width, height })
 }
 fn swaps_axes(orientation: Orientation) -> bool {
     matches!(
@@ -149,7 +135,7 @@ pub(super) fn metadata(path: &Path) -> ImageMetadata {
             })
             .unwrap_or_default();
     }
-    read_header(path).map(|h| h.size).unwrap_or_default()
+    read_header(path).unwrap_or_default()
 }
 pub(super) fn decode(
     path: &Path,
@@ -190,31 +176,67 @@ fn decode_with_options(
         }
         return decode_jpeg_file(path, frame_w, frame_h);
     }
-    let header = read_header(path);
-    let (size, orientation, format) = match header {
-        Some(h) => (h.size, h.orientation, h.format),
-        None => (ImageMetadata::default(), Orientation::NoTransforms, None),
-    };
-    let edge = fit_long_side(size.width, size.height, frame_w, frame_h);
     let result = (|| -> Result<DecodedImage, Box<dyn std::error::Error>> {
+        let file = std::fs::File::open(path)?;
+        let reader = ImageReader::new(std::io::BufReader::with_capacity(64 * 1024, file))
+            .with_guessed_format()?;
+        let format = reader.format();
         if animate && format == Some(ImageFormat::Gif) {
-            return decode_gif_animated(path, edge);
-        }
-        if matches!(format, Some(ImageFormat::Png | ImageFormat::Bmp))
-            && let Some(scaled) = raster::downscale_file(path, format.unwrap(), edge, orientation)?
-        {
-            return Ok(scaled);
+            let (w, h) = reader.into_dimensions().unwrap_or((0, 0));
+            return decode_gif_animated(path, fit_long_side(w, h, frame_w, frame_h));
         }
         if format == Some(ImageFormat::Jpeg) {
             return decode_jpeg_file(path, frame_w, frame_h).map_err(|e| e.to_string().into());
         }
-        let reader = match format {
-            Some(fmt) => {
-                ImageReader::with_format(std::io::BufReader::new(std::fs::File::open(path)?), fmt)
+        let mut limits = image::Limits::default();
+        limits.max_alloc = Some(MAX_ALLOC);
+        limits.max_image_width = Some(MAX_SIDE);
+        limits.max_image_height = Some(MAX_SIDE);
+        let mut reader = reader;
+        reader.limits(limits);
+        if matches!(format, Some(ImageFormat::Png | ImageFormat::Bmp)) {
+            let mut buf = reader.into_inner();
+            let header = {
+                let r = ImageReader::with_format(&mut buf, format.unwrap());
+                r.into_decoder().ok().map(|mut d| {
+                    let (mut w, mut h) = d.dimensions();
+                    let orientation = d.orientation().unwrap_or(Orientation::NoTransforms);
+                    if swaps_axes(orientation) {
+                        std::mem::swap(&mut w, &mut h);
+                    }
+                    (
+                        ImageMetadata {
+                            width: w,
+                            height: h,
+                        },
+                        orientation,
+                    )
+                })
+            };
+            buf.seek(std::io::SeekFrom::Start(0))?;
+            let (size, orientation) =
+                header.unwrap_or((ImageMetadata::default(), Orientation::NoTransforms));
+            let edge = fit_long_side(size.width, size.height, frame_w, frame_h);
+            let scaled = match format.unwrap() {
+                ImageFormat::Png => raster::downscale_png_read(&mut buf, edge)?,
+                ImageFormat::Bmp => raster::downscale_bmp_read(&mut buf, edge)?,
+                _ => None,
+            };
+            if let Some(scaled) = scaled {
+                return Ok(raster::orient(scaled, orientation));
             }
-            None => ImageReader::open(path)?.with_guessed_format()?,
-        };
-        full(reader, edge)
+            buf.seek(std::io::SeekFrom::Start(0))?;
+            return full(ImageReader::with_format(buf, format.unwrap()), edge);
+        }
+        let mut decoder = reader.into_decoder()?;
+        let (mut width, mut height) = decoder.dimensions();
+        let orientation = decoder.orientation().unwrap_or(Orientation::NoTransforms);
+        if swaps_axes(orientation) {
+            std::mem::swap(&mut width, &mut height);
+        }
+        let edge = fit_long_side(width, height, frame_w, frame_h);
+        let img = DynamicImage::from_decoder(decoder)?;
+        Ok(raster::orient(fit(img, edge), orientation))
     })();
     result.map_err(|e| ImagingError::Message(e.to_string()))
 }
@@ -300,7 +322,10 @@ fn full<R: BufRead + Seek>(
 }
 fn fit(img: DynamicImage, edge: u32) -> DecodedImage {
     // The view scales up at draw time, so a smaller file stays at its own size.
-    raster::shrink(img.into_rgba8(), edge)
+    match img {
+        DynamicImage::ImageRgb8(rgb) => raster::shrink_rgb(rgb, edge),
+        other => raster::shrink(other.into_rgba8(), edge),
+    }
 }
 fn exceeds_alloc(width: u32, height: u32, channels: u64) -> bool {
     u64::from(width)

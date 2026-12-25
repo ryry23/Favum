@@ -40,6 +40,21 @@ use std::{sync::Arc, time::Instant};
 pub use theme::install_theme;
 
 type MediaFrame = ((u64, u64), Arc<gpui::RenderImage>);
+const LIST_WAKE_COOLDOWN: std::time::Duration = std::time::Duration::from_millis(32);
+
+fn list_wake_delay(
+    viewing: bool,
+    last_notify: Option<Instant>,
+    now: Instant,
+) -> Option<std::time::Duration> {
+    if viewing {
+        return None;
+    }
+    let elapsed = now.saturating_duration_since(last_notify?);
+    LIST_WAKE_COOLDOWN
+        .checked_sub(elapsed)
+        .filter(|d| !d.is_zero())
+}
 pub struct Viewer {
     service: ViewerService,
     image_cache: Entity<ImageCache>,
@@ -86,7 +101,16 @@ impl Viewer {
         let focus = cx.focus_handle();
         window.focus(&focus, cx);
         let wake = cx.spawn(async move |view, cx| {
+            let mut last_notify: Option<Instant> = None;
             while receiver.recv().await.is_ok() {
+                let viewing = view
+                    .read_with(cx, |v, _| v.service.view_model().state().viewing)
+                    .unwrap_or(true);
+                if let Some(delay) = list_wake_delay(viewing, last_notify, Instant::now()) {
+                    cx.background_executor().timer(delay).await;
+                    while receiver.try_recv().is_ok() {}
+                }
+                last_notify = Some(Instant::now());
                 if view.update(cx, |_, cx| cx.notify()).is_err() {
                     break;
                 }
@@ -486,5 +510,29 @@ impl Render for Viewer {
             }
         }
         root
+    }
+}
+
+#[cfg(test)]
+mod wake_tests {
+    use super::{LIST_WAKE_COOLDOWN, list_wake_delay};
+    use std::time::{Duration, Instant};
+
+    #[test]
+    fn list_wake_throttles_bursts_without_delaying_first_or_viewing() {
+        let t0 = Instant::now();
+        assert_eq!(list_wake_delay(false, None, t0), None);
+        assert_eq!(
+            list_wake_delay(false, Some(t0), t0 + Duration::from_millis(10)),
+            Some(LIST_WAKE_COOLDOWN - Duration::from_millis(10))
+        );
+        assert_eq!(
+            list_wake_delay(false, Some(t0), t0 + LIST_WAKE_COOLDOWN),
+            None
+        );
+        assert_eq!(
+            list_wake_delay(true, Some(t0), t0 + Duration::from_millis(1)),
+            None
+        );
     }
 }
