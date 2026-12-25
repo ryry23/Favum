@@ -29,38 +29,44 @@ pub(super) fn attach_seek_preview(
     let Some(unit) = service.state().preview_unit(mode, count, index) else {
         return root;
     };
-    let ratios: Vec<f32> = unit
-        .images
-        .clone()
-        .map(|i| {
-            service
-                .state()
-                .metadata
-                .get(i)
-                .filter(|m| m.width > 0 && m.height > 0)
-                .map(|m| m.width as f32 / m.height as f32)
-                .unwrap_or(0.7)
-        })
-        .collect();
-    if ratios.is_empty() || track.width <= 4. || footer_top <= 12. {
+    let mut ratios = [0.0f32; 2];
+    let mut len = 0usize;
+    for i in unit.images.clone().take(2) {
+        ratios[len] = service
+            .state()
+            .metadata
+            .get(i)
+            .filter(|m| m.width > 0 && m.height > 0)
+            .map(|m| m.width as f32 / m.height as f32)
+            .unwrap_or(0.7);
+        len += 1;
+    }
+    if len == 0 || track.width <= 4. || footer_top <= 12. {
         return root;
     }
     let mut preview_h = layout::SEEK_PREVIEW.min(footer_top - 12.);
-    let mut widths: Vec<f32> = ratios.iter().map(|ratio| ratio * preview_h).collect();
-    let mut total: f32 = widths.iter().sum();
+    let mut widths = [0.0f32; 2];
+    let mut total = 0.0f32;
+    for i in 0..len {
+        widths[i] = ratios[i] * preview_h;
+        total += widths[i];
+    }
     let max_w = track.width - 4.;
     if total > max_w {
         let fit = max_w / total;
         preview_h *= fit;
-        widths = ratios.iter().map(|ratio| ratio * preview_h).collect();
-        total = widths.iter().sum();
+        total = 0.0;
+        for i in 0..len {
+            widths[i] = ratios[i] * preview_h;
+            total += widths[i];
+        }
     }
     let origin = layout::preview_left(pointer_x, total, track.left + 2., track.width - 4.);
     let top = footer_top - 10. - preview_h;
-    let order: Vec<usize> = if mode == DisplayMode::ToRight {
-        (0..widths.len()).collect()
+    let order = if len == 2 && mode != DisplayMode::ToRight {
+        [1usize, 0usize]
     } else {
-        (0..widths.len()).rev().collect()
+        [0usize, 1usize]
     };
     let mut x = origin;
     root = root.child(
@@ -76,7 +82,7 @@ pub(super) fn attach_seek_preview(
             .overflow_hidden()
             .bg(rgb(theme::bg_seek_rail())),
     );
-    for i in order {
+    for &i in &order[..len] {
         let w = widths[i];
         root = root.child(
             div()
@@ -88,8 +94,11 @@ pub(super) fn attach_seek_preview(
                 .bg(rgb(theme::bg_seek_preview())),
         );
         if let Some(request) = requests.get(i) {
-            let resolved = cache.resolve(request);
-            if let Some(image) = cache.get(&resolved) {
+            let image = cache.get(request).or_else(|| {
+                let resolved = cache.resolve(request);
+                cache.get(&resolved)
+            });
+            if let Some(image) = image {
                 root = root.child(
                     img(image)
                         .absolute()
