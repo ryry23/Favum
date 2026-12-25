@@ -18,7 +18,7 @@ impl Viewer {
         Some((root.clone(), folder.clone()))
     }
 
-    fn entry_label(&self, path: &Path) -> String {
+    pub(super) fn entry_label(&self, path: &Path) -> String {
         let name = path
             .file_name()
             .unwrap_or(path.as_os_str())

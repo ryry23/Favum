@@ -6,8 +6,8 @@ use chrome::nav_action_bar;
 pub(super) use model::should_toggle_on_tree_click;
 use model::{
     NAV_ACTION_BAR, NAV_ROW, NAV_STICKY_ELLIPSIS, NAV_STICKY_MAX, NavRow, StickyNavItem,
-    find_active_nav_index, nav_rows, reveal_nav_offset, sticky_nav_items, tree_name_command,
-    tree_toggle_command, visible_uniform_nav,
+    estimate_nav_row_width, find_active_nav_index, nav_rows, reveal_nav_offset, sticky_nav_items,
+    tree_name_command, tree_toggle_command, visible_uniform_nav,
 };
 use std::path::{Path, PathBuf};
 
@@ -308,11 +308,16 @@ impl Viewer {
             ))
             .child(tree)
             .into_any_element();
-        let divider = self.nav_resize_divider(split, cx);
+        let divider = self.nav_resize_divider(split, w, cx);
         Some((panel, divider, split + 5.))
     }
 
-    fn nav_resize_divider(&self, split: f32, cx: &mut Context<Self>) -> AnyElement {
+    fn nav_resize_divider(
+        &self,
+        split: f32,
+        window_width: f32,
+        cx: &mut Context<Self>,
+    ) -> AnyElement {
         div()
             .absolute()
             .left(px(split))
@@ -325,9 +330,45 @@ impl Viewer {
             .cursor_col_resize()
             .on_mouse_down(
                 MouseButton::Left,
-                cx.listener(|v, _, _, cx| v.start_sidebar_resize(cx)),
+                cx.listener(move |v, event: &MouseDownEvent, _, cx| {
+                    if event.click_count == 2 {
+                        cx.stop_propagation();
+                        v.auto_fit_sidebar(window_width, cx);
+                    } else {
+                        v.start_sidebar_resize(cx);
+                    }
+                }),
             )
             .into_any_element()
+    }
+    fn auto_fit_sidebar(&mut self, window_width: f32, cx: &mut Context<Self>) {
+        if self.service.view_model().is_picking() {
+            return;
+        }
+        let nav = nav_rows(&mut self.service);
+        let desired = nav
+            .iter()
+            .map(|row| match row {
+                NavRow::Root { path, .. } => {
+                    let label = self.entry_label(path);
+                    estimate_nav_row_width(0, &label)
+                }
+                NavRow::Folder { path, depth, .. } => {
+                    let name = ui::file_name_label(path);
+                    let display = match nav_item::split_bracket_prefix(&name) {
+                        Some((_, body)) => body,
+                        None => name.as_str(),
+                    };
+                    estimate_nav_row_width(*depth, display)
+                }
+            })
+            .fold(0.0_f32, f32::max);
+        if self
+            .sidebar
+            .update(cx, |s, _| s.set_auto_fit_width(desired, window_width))
+        {
+            cx.notify();
+        }
     }
     fn start_sidebar_resize(&mut self, cx: &mut Context<Self>) {
         if !self.service.view_model().is_picking() {
