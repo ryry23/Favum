@@ -227,7 +227,9 @@ impl Viewer {
             self.title_bar.update(cx, |t, _| t.clear_tab_hover());
         }
         self.title_bar.update(cx, |t, _| t.clear_nav_hover());
-        self.image_pane.update(cx, |p, _| p.reset_clicks());
+        if reset.clicks {
+            self.image_pane.update(cx, |p, _| p.reset_clicks());
+        }
         let before_count = self.service.view_model().tab_count();
         let before_active = self.service.view_model().active_index();
         let moved = match &command {
