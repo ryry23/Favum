@@ -1,5 +1,7 @@
 mod parts;
 mod target;
+#[cfg(test)]
+mod tests;
 
 use super::*;
 use parts::{
@@ -24,7 +26,7 @@ pub(super) fn popup(
     let reserve = match &popup.target {
         Some(target) => target.reserve_height(),
         None if popup.main_menu => 148.,
-        None if viewing => 188.,
+        None if viewing => 156.,
         None => 80.,
     };
     let width = if viewing {
@@ -401,20 +403,21 @@ fn main_menu(
             menu = menu.child(submenu("最近のフォルダ", cx));
         }
     }
-    overlay = overlay.child(
-        menu.child(separator())
-            .child(
-                sibling_item("licenses", "ライセンス", cx).on_click(cx.listener(|v, _, _, cx| {
-                    v.menu = None;
-                    v.submenu_open = false;
-                    v.licenses_open = true;
-                    cx.notify();
-                })),
-            )
-            .child(
-                sibling_item("quit", "終了", cx).on_click(|_, window, _| window.remove_window()),
-            ),
-    );
+    let mut menu = menu.child(separator());
+    if show_licenses_item(is_main) {
+        menu = menu.child(
+            sibling_item("licenses", "ライセンス", cx).on_click(cx.listener(|v, _, _, cx| {
+                v.menu = None;
+                v.submenu_open = false;
+                v.licenses_open = true;
+                cx.notify();
+            })),
+        );
+    }
+    overlay =
+        overlay.child(menu.child(
+            sibling_item("quit", "終了", cx).on_click(|_, window, _| window.remove_window()),
+        ));
     if is_main && submenu_open {
         let recent: Vec<_> = service.view_model().recent().cloned().collect();
         if let Some(sub) = recent_submenu(recent, x, y, w, cx) {
@@ -472,6 +475,10 @@ struct DisplayModeMenuProps {
     x: f32,
     y: f32,
     w: f32,
+}
+
+fn show_licenses_item(main_menu: bool) -> bool {
+    main_menu
 }
 
 fn shortcut_hint(label: &'static str) -> Div {
