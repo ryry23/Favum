@@ -250,17 +250,25 @@ impl Viewer {
                 f32::from(event.position.x) - frame.left,
                 width - frame.left,
             );
-        if self.service.view_model().viewing_media() && in_image && event.click_count == 1 {
-            self.image_pane.update(cx, |p, _| p.set_media_click(true));
+        let viewing_media = self.service.view_model().viewing_media();
+        if viewing_media && in_image && event.click_count == 1 {
+            self.image_pane.update(cx, |p, _| p.begin_media_click());
         }
-        if self.service.view_model().viewing_media() && in_image && event.click_count == 2 {
-            self.image_pane.update(cx, |p, _| p.set_media_click(false));
+        if viewing_media && in_image && event.click_count == 2 {
+            self.image_pane.update(cx, |p, _| p.cancel_media_click());
         }
         if !fullscreen
             && self.image_pane.update(cx, |p, _| {
                 p.should_toggle_maximize(in_band, event.click_count)
             })
         {
+            if viewing_media
+                && self
+                    .image_pane
+                    .update(cx, |p, _| p.take_media_click_toggled())
+            {
+                self.command(ViewerCommand::TogglePlayback, cx);
+            }
             window::toggle_maximized(window);
         }
         let x = f32::from(event.position.x);

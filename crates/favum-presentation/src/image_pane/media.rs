@@ -27,6 +27,8 @@ impl Viewer {
         let media = self.service.view_model().media().clone();
         let media_error = media.error.as_ref().map(|e| e.to_string());
         if let Some(error) = media_error.or_else(|| self.service.view_model().error()) {
+            self.image_pane
+                .update(cx, |p, _| p.clear_media_frame(window));
             return root.child(
                 div()
                     .absolute()
@@ -92,7 +94,23 @@ impl Viewer {
                     .object_fit(ObjectFit::Contain),
             );
         }
+        if !media.ready
+            && let Some((ratio, image)) = self.image_pane.read(cx).retained_media_frame()
+        {
+            let rect = layout::placed(width - left, height - top, &[ratio], false)[0];
+            return root.child(
+                img(image)
+                    .absolute()
+                    .left(px(rect[0] + left))
+                    .top(px(rect[1] + top))
+                    .w(px(rect[2]))
+                    .h(px(rect[3]))
+                    .object_fit(ObjectFit::Contain),
+            );
+        }
         if media.ready && !media.has_video {
+            self.image_pane
+                .update(cx, |p, _| p.clear_media_frame(window));
             root = root.child(
                 div()
                     .absolute()
