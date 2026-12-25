@@ -5,6 +5,7 @@ pub(super) struct Reset {
     pub seek: bool,
     pub volume: bool,
     pub tab_hover: bool,
+    pub clicks: bool,
 }
 
 pub(super) fn reset_for(command: &ViewerCommand) -> Reset {
@@ -42,10 +43,12 @@ pub(super) fn reset_for(command: &ViewerCommand) -> Reset {
             | ViewerCommand::ShowList
             | ViewerCommand::OpenItem(_)
     );
+    let clicks = !matches!(command, ViewerCommand::TogglePlayback);
     Reset {
         seek,
         volume,
         tab_hover,
+        clicks,
     }
 }
 
@@ -72,6 +75,7 @@ mod tests {
                     seek: false,
                     volume: true,
                     tab_hover: false,
+                    clicks: true,
                 },
             ),
             (
@@ -80,6 +84,7 @@ mod tests {
                     seek: false,
                     volume: true,
                     tab_hover: false,
+                    clicks: true,
                 },
             ),
             (
@@ -88,6 +93,7 @@ mod tests {
                     seek: false,
                     volume: true,
                     tab_hover: false,
+                    clicks: true,
                 },
             ),
             (
@@ -96,6 +102,7 @@ mod tests {
                     seek: false,
                     volume: false,
                     tab_hover: false,
+                    clicks: true,
                 },
             ),
             (
@@ -104,6 +111,7 @@ mod tests {
                     seek: false,
                     volume: false,
                     tab_hover: false,
+                    clicks: true,
                 },
             ),
             (
@@ -112,6 +120,7 @@ mod tests {
                     seek: false,
                     volume: false,
                     tab_hover: false,
+                    clicks: true,
                 },
             ),
             (
@@ -120,6 +129,7 @@ mod tests {
                     seek: false,
                     volume: false,
                     tab_hover: false,
+                    clicks: false,
                 },
             ),
             (
@@ -128,6 +138,7 @@ mod tests {
                     seek: true,
                     volume: true,
                     tab_hover: false,
+                    clicks: true,
                 },
             ),
             (
@@ -136,6 +147,7 @@ mod tests {
                     seek: true,
                     volume: true,
                     tab_hover: false,
+                    clicks: true,
                 },
             ),
             (
@@ -144,6 +156,7 @@ mod tests {
                     seek: true,
                     volume: true,
                     tab_hover: false,
+                    clicks: true,
                 },
             ),
             (
@@ -152,6 +165,7 @@ mod tests {
                     seek: true,
                     volume: true,
                     tab_hover: false,
+                    clicks: true,
                 },
             ),
             (
@@ -160,6 +174,7 @@ mod tests {
                     seek: true,
                     volume: true,
                     tab_hover: false,
+                    clicks: true,
                 },
             ),
             (
@@ -168,6 +183,7 @@ mod tests {
                     seek: true,
                     volume: true,
                     tab_hover: false,
+                    clicks: true,
                 },
             ),
             (
@@ -176,6 +192,7 @@ mod tests {
                     seek: true,
                     volume: true,
                     tab_hover: false,
+                    clicks: true,
                 },
             ),
             (
@@ -184,6 +201,7 @@ mod tests {
                     seek: true,
                     volume: true,
                     tab_hover: false,
+                    clicks: true,
                 },
             ),
             (
@@ -192,6 +210,7 @@ mod tests {
                     seek: true,
                     volume: true,
                     tab_hover: false,
+                    clicks: true,
                 },
             ),
             (
@@ -200,6 +219,7 @@ mod tests {
                     seek: true,
                     volume: true,
                     tab_hover: true,
+                    clicks: true,
                 },
             ),
             (
@@ -208,6 +228,7 @@ mod tests {
                     seek: true,
                     volume: true,
                     tab_hover: true,
+                    clicks: true,
                 },
             ),
             (
@@ -216,6 +237,7 @@ mod tests {
                     seek: true,
                     volume: true,
                     tab_hover: true,
+                    clicks: true,
                 },
             ),
             (
@@ -224,6 +246,7 @@ mod tests {
                     seek: true,
                     volume: true,
                     tab_hover: true,
+                    clicks: true,
                 },
             ),
             (
@@ -232,6 +255,7 @@ mod tests {
                     seek: true,
                     volume: true,
                     tab_hover: true,
+                    clicks: true,
                 },
             ),
             (
@@ -240,6 +264,7 @@ mod tests {
                     seek: true,
                     volume: true,
                     tab_hover: true,
+                    clicks: true,
                 },
             ),
             (
@@ -248,6 +273,7 @@ mod tests {
                     seek: true,
                     volume: true,
                     tab_hover: true,
+                    clicks: true,
                 },
             ),
             (
@@ -256,6 +282,7 @@ mod tests {
                     seek: true,
                     volume: true,
                     tab_hover: true,
+                    clicks: true,
                 },
             ),
             (
@@ -264,6 +291,7 @@ mod tests {
                     seek: true,
                     volume: true,
                     tab_hover: true,
+                    clicks: true,
                 },
             ),
             (
@@ -272,6 +300,7 @@ mod tests {
                     seek: true,
                     volume: true,
                     tab_hover: true,
+                    clicks: true,
                 },
             ),
             (
@@ -280,6 +309,7 @@ mod tests {
                     seek: true,
                     volume: true,
                     tab_hover: true,
+                    clicks: true,
                 },
             ),
             (
@@ -288,6 +318,7 @@ mod tests {
                     seek: true,
                     volume: true,
                     tab_hover: true,
+                    clicks: true,
                 },
             ),
         ];
