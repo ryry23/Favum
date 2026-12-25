@@ -74,15 +74,15 @@
 - [ ] **B-2 [高] ホーム画面の仮想化と毎フレーム全 `bookmarks` / `roots` クローン解消**
   - 対象: `crates/favum-presentation/src/home/mod.rs:116-254`
   - 案: `browser/` と同様に可視行範囲のみ描画・`resolve`・`request_cover`・`cover_wanted` を行い、不要な `Vec<PathBuf>` / `PathBuf` クローンを削減。
-- [ ] **B-3 [高] `ImageCache::prepare_view` / `prepare` の毎フレーム最大 5 `HashSet` 構築と線形探索**
+- [x] **B-3 [高] `ImageCache::prepare_view` / `prepare` の毎フレーム最大 5 `HashSet` 構築と線形探索**
   - 対象: `crates/favum-presentation/src/image_cache/mod.rs:32-49, 167-279`
   - 案: 入力不変時の早期スキップ、`HashSet` 再利用、`current.contains` の置換、`CachedAnimation` の `total_frame_bytes` 事前計算。
 - [ ] **B-4 [高] アニメーション画像の CPU/GPU 二重保持とフルフレーム clone**
   - 対象: `crates/favum-presentation/src/image_cache/mod.rs:16-19, 77-84`, `image_pane/state.rs:11, 130-137`
   - 案: `RenderImage` 化後の生バイト列保持方針を見直し、`frame.rgba.clone()` と 2 倍保持を解消。
-- [ ] **B-5 [高] `ImageCache::resolve` のミス時 `PathBuf` クローン解消**
+- [x] **B-5 [高] `ImageCache::resolve` のミス時 `PathBuf` クローン解消**
   - 対象: `crates/favum-presentation/src/image_cache/mod.rs:11-15, 125-159`
-  - 案: 借用キー検索または `Arc<Path>` 化でクローンをゼロにする。
+  - 実施: `ready_by_asset.is_empty()` 早期リターンを追加（借用キー化は C-1 の `Arc<Path>` と合わせて検討）。
 - [ ] **B-6 [中] `nav_tree` の定数高さ `Vec<f32>` 廃止と毎フレーム全 `Vec<NavRow>` 再構築の見直し**
   - 対象: `crates/favum-presentation/src/nav_tree/mod.rs:252-255`, `model.rs:60-71, 205-225`
   - 案: `idx * NAV_ROW` / `offset / NAV_ROW` の O(1) 計算化、可能ならツリー変更時のみ再構築。
@@ -235,9 +235,9 @@
   - 対象: `crates/favum-infrastructure/src/background/timings.rs:51-85`, `mod.rs:134-143`
 
 ### Presentation
-- [ ] **D-26 [低] `ImageCache` の `HashMap`/`HashSet` 閾値 `shrink_to_fit`**
+- [x] **D-26 [低] `ImageCache` の `HashMap`/`HashSet` 閾値 `shrink_to_fit`**
   - 対象: `crates/favum-presentation/src/image_cache/mod.rs:20-28, 241-257`
-- [ ] **D-27 [低] `ImageCache::accept()` の線形 `entries.contains(&req)` を `ready.insert` 戻り値で代替**
+- [x] **D-27 [低] `ImageCache::accept()` の線形 `entries.contains(&req)` を `ready.insert` 戻り値で代替**
   - 対象: `crates/favum-presentation/src/image_cache/mod.rs:71-106`
 - [ ] **D-28 [低] `nav_item::nav_id()`（SipHash）の同一行 2〜3 回計算を 1 回に集約**
   - 対象: `crates/favum-presentation/src/nav_tree/mod.rs:47, 100, 135`, `sidebar/mod.rs:106, 134`

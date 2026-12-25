@@ -15,6 +15,7 @@ type ResolveKey = (
 );
 pub(super) struct CachedAnimation {
     pub(super) first_delay_ms: u32,
+    pub(super) total_frame_bytes: u64,
     pub(super) frames: Vec<AnimationFrame>,
 }
 #[derive(Default)]
@@ -52,6 +53,7 @@ impl ImageCache {
             && current
                 .iter()
                 .all(|r| self.ready.contains_key(r) || self.failed(r))
+            && (self.displayed != current || self.displayed_ratios != ratios)
         {
             self.displayed = current.to_vec();
             self.displayed_ratios = ratios.to_vec();
@@ -84,10 +86,13 @@ impl ImageCache {
                         );
                         let req = result.request.clone();
                         if !image.frames.is_empty() {
+                            let total_frame_bytes =
+                                image.frames.iter().map(|f| f.rgba.len() as u64).sum();
                             self.animations.insert(
                                 req.clone(),
                                 Arc::new(CachedAnimation {
                                     first_delay_ms: image.first_frame_delay_ms,
+                                    total_frame_bytes,
                                     frames: image.frames,
                                 }),
                             );
@@ -107,10 +112,8 @@ impl ImageCache {
                                 });
                             }
                         }
-                        self.ready.insert(result.request, render_image);
-                        let entries = self.ready_by_asset.entry(key).or_default();
-                        if !entries.contains(&req) {
-                            entries.push(req);
+                        if self.ready.insert(result.request, render_image).is_none() {
+                            self.ready_by_asset.entry(key).or_default().push(req);
                         }
                     } else {
                         self.errors.insert(result.request);
@@ -134,7 +137,10 @@ impl ImageCache {
     /// Keeps a decoded image across a window-size change when it already has
     /// the file's own pixels, or when the new frame needs at most 1.5× fewer pixels.
     pub fn resolve(&self, request: &ImageRequest) -> ImageRequest {
-        if self.ready.contains_key(request) || self.errors.contains(request) {
+        if self.ready_by_asset.is_empty()
+            || self.ready.contains_key(request)
+            || self.errors.contains(request)
+        {
             return request.clone();
         }
         let key = (request.generation, request.path.clone(), request.frame);
@@ -185,9 +191,10 @@ impl ImageCache {
             || max_rgba_bytes(r.width, r.height),
             |image| {
                 let base = image.as_bytes(0).map_or(0, <[u8]>::len) as u64;
-                let extra = self.animations.get(r).map_or(0, |anim| {
-                    anim.frames.iter().map(|f| f.rgba.len() as u64).sum()
-                });
+                let extra = self
+                    .animations
+                    .get(r)
+                    .map_or(0, |anim| anim.total_frame_bytes);
                 base.saturating_add(extra)
             },
         )
@@ -225,21 +232,24 @@ impl ImageCache {
     ) -> (Vec<ImageRequest>, Vec<ImageRequest>) {
         let next = self.fit_groups(current, groups, CACHE_BYTES);
         // Keep CPU buffers on backtracking, but release the old GPU atlas entries.
-        let displayed_set: HashSet<&ImageRequest> = self.displayed.iter().collect();
-        let next_set: HashSet<&ImageRequest> = next.iter().collect();
-        for r in &self.previous_frame {
-            if !displayed_set.contains(r)
-                && !current.contains(r)
-                && next_set.contains(r)
-                && let Some(image) = self.get(r)
-            {
-                retire(image);
+        let current_set: HashSet<&ImageRequest> = current.iter().collect();
+        if !self.previous_frame.is_empty() {
+            let displayed_set: HashSet<&ImageRequest> = self.displayed.iter().collect();
+            let next_set: HashSet<&ImageRequest> = next.iter().collect();
+            for r in &self.previous_frame {
+                if !displayed_set.contains(r)
+                    && !current_set.contains(r)
+                    && next_set.contains(r)
+                    && let Some(image) = self.get(r)
+                {
+                    retire(image);
+                }
             }
         }
         self.previous_frame.clone_from(&self.displayed);
         let (keep, mut missing) = self.prepare(current, &next, retire);
         if paused {
-            missing.retain(|r| current.contains(r));
+            missing.retain(|r| current_set.contains(r));
         }
         (keep, missing)
     }
@@ -249,25 +259,34 @@ impl ImageCache {
         next: &[ImageRequest],
         mut retire: impl FnMut(Arc<RenderImage>),
     ) -> (Vec<ImageRequest>, Vec<ImageRequest>) {
-        let mut retained = current.to_vec();
+        let mut retained = Vec::with_capacity(current.len() + next.len());
+        retained.extend_from_slice(current);
         retained.extend_from_slice(next);
         let retained_set: HashSet<&ImageRequest> = retained.iter().collect();
         let displayed_set: HashSet<&ImageRequest> = self.displayed.iter().collect();
+        let mut removed_any = false;
         self.ready.retain(|r, image| {
             if retained_set.contains(r) || displayed_set.contains(r) {
                 true
             } else {
                 self.animations.remove(r);
                 retire(image.clone());
+                removed_any = true;
                 false
             }
         });
-        self.ready_by_asset.retain(|_, entries| {
-            entries.retain(|r| self.ready.contains_key(r));
-            !entries.is_empty()
-        });
+        if removed_any {
+            self.ready_by_asset.retain(|_, entries| {
+                entries.retain(|r| self.ready.contains_key(r));
+                !entries.is_empty()
+            });
+            shrink_map(&mut self.ready);
+            shrink_map(&mut self.animations);
+            shrink_map(&mut self.ready_by_asset);
+        }
         self.errors
             .retain(|r| retained_set.contains(r) || displayed_set.contains(r));
+        shrink_set(&mut self.errors);
         let current_set: HashSet<&ImageRequest> = current.iter().collect();
         let complete = current
             .iter()
@@ -282,6 +301,18 @@ impl ImageCache {
             .cloned()
             .collect();
         (retained, missing)
+    }
+}
+
+fn shrink_map<K: Eq + std::hash::Hash, V>(map: &mut HashMap<K, V>) {
+    if map.capacity() > 64 && map.len().saturating_mul(4) < map.capacity() {
+        map.shrink_to_fit();
+    }
+}
+
+fn shrink_set<K: Eq + std::hash::Hash>(set: &mut HashSet<K>) {
+    if set.capacity() > 64 && set.len().saturating_mul(4) < set.capacity() {
+        set.shrink_to_fit();
     }
 }
 
