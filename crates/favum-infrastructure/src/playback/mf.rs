@@ -4,7 +4,8 @@ use windows::Win32::{
         IMFAttributes, IMFMediaType, IMFSample, MF_MT_AUDIO_BITS_PER_SAMPLE,
         MF_MT_AUDIO_NUM_CHANNELS, MF_MT_AUDIO_SAMPLES_PER_SECOND, MF_MT_MAJOR_TYPE, MF_MT_SUBTYPE,
         MF_SOURCE_READER_CONSTANTS, MF_SOURCE_READER_ENABLE_ADVANCED_VIDEO_PROCESSING,
-        MFAudioFormat_PCM, MFCreateAttributes, MFCreateMediaType, MFMediaType_Audio,
+        MFAudioFormat_Float, MFAudioFormat_PCM, MFCreateAttributes, MFCreateMediaType,
+        MFMediaType_Audio,
     },
     System::{
         Com::StructuredStorage::PROPVARIANT,
@@ -49,6 +50,53 @@ pub(super) fn pcm_type(rate: u32, channels: u16) -> Result<IMFMediaType, Playbac
     }
 }
 
+pub(super) fn audio_subtype_type(
+    subtype: &windows::core::GUID,
+) -> Result<IMFMediaType, PlaybackError> {
+    // SAFETY: media type is created on the playback thread.
+    unsafe {
+        let media_type = MFCreateMediaType().map_err(|_| PlaybackError::OpenFailed)?;
+        media_type
+            .SetGUID(&MF_MT_MAJOR_TYPE, &MFMediaType_Audio)
+            .map_err(|_| PlaybackError::OpenFailed)?;
+        media_type
+            .SetGUID(&MF_MT_SUBTYPE, subtype)
+            .map_err(|_| PlaybackError::OpenFailed)?;
+        Ok(media_type)
+    }
+}
+
+pub(super) fn is_pcm_subtype(subtype: &windows::core::GUID) -> bool {
+    *subtype == MFAudioFormat_PCM
+}
+
+pub(super) fn is_float_subtype(subtype: &windows::core::GUID) -> bool {
+    *subtype == MFAudioFormat_Float
+}
+
+pub(super) fn format_mf_error(step: &str, hresult: i32, message: &str) -> String {
+    let message = message.trim();
+    if message.is_empty() {
+        format!("[playback] {step} failed: hr=0x{:08X}", hresult as u32)
+    } else {
+        format!(
+            "[playback] {step} failed: hr=0x{:08X} ({message})",
+            hresult as u32
+        )
+    }
+}
+
+pub(super) fn log_error(step: &str, err: &windows::core::Error) {
+    eprintln!("{}", format_mf_error(step, err.code().0, &err.message()));
+}
+
+pub(super) fn log_error_with_context(step: &str, context: &str, err: &windows::core::Error) {
+    eprintln!(
+        "{} [{context}]",
+        format_mf_error(step, err.code().0, &err.message())
+    );
+}
+
 pub(super) fn sample_bytes(sample: &IMFSample) -> Result<Vec<u8>, PlaybackError> {
     struct UnlockGuard<'a>(&'a windows::Win32::Media::MediaFoundation::IMFMediaBuffer);
     impl Drop for UnlockGuard<'_> {
@@ -61,16 +109,21 @@ pub(super) fn sample_bytes(sample: &IMFSample) -> Result<Vec<u8>, PlaybackError>
     }
     // SAFETY: sample was returned by ReadSample on this playback thread.
     unsafe {
-        let buffer = sample
-            .ConvertToContiguousBuffer()
-            .map_err(|_| PlaybackError::OpenFailed)?;
+        let buffer = sample.ConvertToContiguousBuffer().map_err(|err| {
+            log_error("ConvertToContiguousBuffer", &err);
+            PlaybackError::OpenFailed
+        })?;
         let mut ptr = std::ptr::null_mut();
         let mut length = 0u32;
         buffer
             .Lock(&mut ptr, None, Some(&mut length))
-            .map_err(|_| PlaybackError::OpenFailed)?;
+            .map_err(|err| {
+                log_error("IMFMediaBuffer::Lock", &err);
+                PlaybackError::OpenFailed
+            })?;
         let _guard = UnlockGuard(&buffer);
         if ptr.is_null() {
+            eprintln!("[playback] IMFMediaBuffer::Lock returned null pointer");
             return Err(PlaybackError::OpenFailed);
         }
         let bytes = std::slice::from_raw_parts(ptr, length as usize).to_vec();
@@ -94,4 +147,25 @@ pub(super) fn variant_u64(value: &PROPVARIANT) -> Option<u64> {
 
 pub(super) fn stream(value: MF_SOURCE_READER_CONSTANTS) -> u32 {
     value.0 as u32
+}
+
+#[cfg(test)]
+mod tests {
+    use super::format_mf_error;
+
+    #[test]
+    fn format_mf_error_prints_hex_hresult_and_message() {
+        assert_eq!(
+            format_mf_error(
+                "video SetCurrentMediaType",
+                -1072875852,
+                "No suitable transform"
+            ),
+            "[playback] video SetCurrentMediaType failed: hr=0xC00D36B4 (No suitable transform)"
+        );
+        assert_eq!(
+            format_mf_error("Flush", -2147467259, "  "),
+            "[playback] Flush failed: hr=0x80004005"
+        );
+    }
 }
