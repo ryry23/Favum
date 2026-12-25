@@ -172,6 +172,12 @@ impl Viewer {
     }
 
     fn handle_key_down(&mut self, event: &KeyDownEvent, window: &Window, cx: &mut Context<Self>) {
+        if self.licenses_open {
+            if is_plain_escape(event.keystroke.key.as_str(), event.keystroke.modifiers) {
+                self.escape(window, cx);
+            }
+            return;
+        }
         if self.title_bar.update(cx, |t, _| t.cancel_drag()) {
             cx.notify();
             return;
@@ -325,5 +331,41 @@ impl Viewer {
             },
             cx,
         );
+    }
+}
+
+fn is_plain_escape(key: &str, mods: gpui::Modifiers) -> bool {
+    key == "escape"
+        && !mods.control
+        && !mods.alt
+        && !mods.shift
+        && !mods.platform
+        && !mods.function
+}
+
+#[cfg(test)]
+mod tests {
+    use super::is_plain_escape;
+    use gpui::Modifiers;
+
+    #[test]
+    fn licenses_modal_only_accepts_plain_escape() {
+        assert!(is_plain_escape("escape", Modifiers::default()));
+        assert!(!is_plain_escape(
+            "escape",
+            Modifiers {
+                control: true,
+                ..Modifiers::default()
+            }
+        ));
+        assert!(!is_plain_escape("w", Modifiers::default()));
+        assert!(!is_plain_escape(
+            "w",
+            Modifiers {
+                control: true,
+                ..Modifiers::default()
+            }
+        ));
+        assert!(!is_plain_escape("left", Modifiers::default()));
     }
 }
