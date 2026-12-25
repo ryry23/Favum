@@ -64,6 +64,17 @@ fn clean(path: &Path) -> bool {
     path.ancestors()
         .all(|p| fs::symlink_metadata(p).is_ok_and(|m| !linked(&m)))
 }
+fn clean_within(root: &Path, path: &Path) -> bool {
+    for p in path.ancestors() {
+        if !fs::symlink_metadata(p).is_ok_and(|m| !linked(&m)) {
+            return false;
+        }
+        if p == root {
+            break;
+        }
+    }
+    true
+}
 pub(super) fn valid(root: &Path, path: &Path) -> bool {
     contains(root, path)
         && fs::canonicalize(path).is_ok_and(|actual| actual == path && contains(root, &actual))
@@ -78,9 +89,11 @@ pub(super) fn canonical_folder(path: &Path) -> Result<PathBuf, FsError> {
 }
 pub(super) fn visit(destination: Destination) -> Result<Visit, FsError> {
     let restore = matches!(destination, Destination::Restore(..));
+    let mut verified = false;
     let (root, mut folder) = match destination {
         Destination::Root(path) => {
             let path = canonical_folder(&path)?;
+            verified = true;
             (path.clone(), path)
         }
         Destination::Restore(saved, child) => {
@@ -93,17 +106,22 @@ pub(super) fn visit(destination: Destination) -> Result<Visit, FsError> {
                 .filter(|p| contains(&saved, p))
                 .and_then(|p| p.strip_prefix(&saved).ok())
                 .map(|p| root.join(p))
-                .filter(|p| valid(&root, p) && clean(p))
+                .filter(|p| valid(&root, p) && clean_within(&root, p))
                 .unwrap_or_else(|| root.clone());
+            verified = true;
             (root, folder)
         }
         Destination::Folder(root, path) => (root, path),
     };
     // A saved child that cannot be listed falls back to the root. The probe is the scan itself.
-    let mut contents = scan(&root, &folder);
+    let mut contents = if verified {
+        scan_verified(&folder)
+    } else {
+        scan(&root, &folder)
+    };
     if restore && contents.error.is_some() && folder != root {
         folder = root.clone();
-        contents = scan(&root, &folder);
+        contents = scan_verified(&folder);
     }
     if let Some(error) = contents.error {
         return Err(FsError::Io(error));
@@ -115,11 +133,16 @@ pub(super) fn visit(destination: Destination) -> Result<Visit, FsError> {
     })
 }
 pub(super) fn scan(root: &Path, path: &Path) -> FolderContents {
-    let mut contents = FolderContents::default();
-    if !valid(root, path) || !clean(path) {
-        contents.error = Some("フォルダを開けません".into());
-        return contents;
+    if !valid(root, path) || !clean_within(root, path) {
+        return FolderContents {
+            error: Some("フォルダを開けません".into()),
+            ..Default::default()
+        };
     }
+    scan_verified(path)
+}
+fn scan_verified(path: &Path) -> FolderContents {
+    let mut contents = FolderContents::default();
     match std::fs::read_dir(path) {
         Err(e) => contents.error = Some(e.to_string()),
         Ok(entries) => {
@@ -128,23 +151,49 @@ pub(super) fn scan(root: &Path, path: &Path) -> FolderContents {
                     Ok(entry) => entry,
                     Err(_) => continue,
                 };
-                let Ok(kind) = entry.metadata() else {
+                let Ok(file_type) = entry.file_type() else {
                     continue;
                 };
-                if linked(&kind) {
+                if file_type.is_symlink() {
                     continue;
                 }
-                let path = entry.path();
-                if kind.is_dir() {
-                    contents.folders.push(path);
-                } else if kind.is_file() && super::imaging::supported(&path) {
-                    contents.images.push(Image { path });
-                } else if kind.is_file() && super::document::is_document(&path) {
-                    contents.documents.push(path);
-                } else if kind.is_file() && super::playback::is_media(&path) {
-                    contents.media.push(path);
-                } else if kind.is_file() && super::exe_icon::is_executable(&path) {
-                    contents.executables.push(path);
+                if file_type.is_dir() {
+                    let Ok(kind) = entry.metadata() else {
+                        continue;
+                    };
+                    if linked(&kind) || !kind.is_dir() {
+                        continue;
+                    }
+                    contents.folders.push(entry.path());
+                } else if file_type.is_file() {
+                    let file_name = entry.file_name();
+                    let name_path = Path::new(&file_name);
+                    let is_image = super::imaging::supported(name_path);
+                    let is_doc = !is_image && super::document::is_document(name_path);
+                    let is_media = !is_image && !is_doc && super::playback::is_media(name_path);
+                    let is_exe = !is_image
+                        && !is_doc
+                        && !is_media
+                        && super::exe_icon::is_executable(name_path);
+                    if !is_image && !is_doc && !is_media && !is_exe {
+                        continue;
+                    }
+                    let Ok(kind) = entry.metadata() else {
+                        continue;
+                    };
+                    if linked(&kind) || !kind.is_file() {
+                        continue;
+                    }
+                    let path = entry.path();
+                    if is_image {
+                        contents.images.push(Image { path });
+                    } else if is_doc {
+                        contents.documents.push(path);
+                    } else if is_media {
+                        contents.media.push(path);
+                    } else {
+                        contents.executables.push(path);
+                    }
                 }
             }
         }
@@ -160,7 +209,7 @@ pub(super) enum CoverScan {
 }
 
 pub(super) fn first_direct_image(root: &Path, path: &Path) -> Option<PathBuf> {
-    if !valid(root, path) || !clean(path) {
+    if !valid(root, path) || !clean_within(root, path) {
         return None;
     }
     let entries = fs::read_dir(path).ok()?;
@@ -187,7 +236,7 @@ pub(super) fn first_direct_image(root: &Path, path: &Path) -> Option<PathBuf> {
 }
 
 pub(super) fn first_image_or_child(root: &Path, path: &Path) -> CoverScan {
-    if !valid(root, path) || !clean(path) {
+    if !valid(root, path) || !clean_within(root, path) {
         return CoverScan::None;
     }
     let Ok(entries) = fs::read_dir(path) else {
@@ -251,7 +300,7 @@ pub(super) fn first_image(root: &Path, path: &Path) -> Option<PathBuf> {
 
 pub(super) fn child_folders(root: &Path, path: &Path) -> Vec<PathBuf> {
     let mut folders = Vec::new();
-    if !valid(root, path) || !clean(path) {
+    if !valid(root, path) || !clean_within(root, path) {
         return folders;
     }
     let Ok(entries) = fs::read_dir(path) else {

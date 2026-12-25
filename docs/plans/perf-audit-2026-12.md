@@ -49,11 +49,11 @@
   - 対象: `crates/favum-infrastructure/src/imaging/raw_preview.rs:28-36`, `mod.rs:143-150`
   - 現象: `metadata()` でも RAW 全体を読み、`decode_with_options` ではヘッダ解析も重複。
   - 案: `File` + `Seek` で IFD と対象 JPEG スライスだけを読む。`bytes_header` / `decode_bytes` の重複解析も統合。
-- [ ] **A-4 [高] フォルダ走査の `valid` + `clean` 全祖先 `symlink_metadata` 重複**
+- [x] **A-4 [高] フォルダ走査の `valid` + `clean` 全祖先 `symlink_metadata` 重複**
   - 対象: `crates/favum-infrastructure/src/filesystem/mod.rs:63-70, 95-106, 120, 162, 187, 250`, `os.rs:5, 29`
   - 現象: 深いパスで毎回全階層の `symlink_metadata` + `canonicalize` が重複。
   - 案: `clean` は `root` より上へ遡らないようにし、`visit` 内の検証済みパスには `scan_verified` 等で再検証を避ける。
-- [ ] **A-5 [高] フォルダ走査で `entry.file_type()` ではなく `entry.metadata()` を毎エントリ呼び出し**
+- [x] **A-5 [高] フォルダ走査で `entry.file_type()` ではなく `entry.metadata()` を毎エントリ呼び出し**
   - 対象: `crates/favum-infrastructure/src/filesystem/mod.rs:132, 173, 199, 210-217, 258`
   - 現象: `first_image_or_child` は `file_type()` と `metadata()` の両方を呼び出し、`scan` は拡張子判定前に `metadata()` と `entry.path()` を実行。
   - 案: `entry.file_type()` で判別（reparse point の扱いは仕様確認のうえ維持）し、対象外ファイルで `metadata()` / `entry.path()` を呼ばない。
