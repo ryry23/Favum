@@ -6,27 +6,56 @@ description: >-
 
 # ベンチマーク
 
-通常の検証は `docs/TESTING.md`。
+通常の検証は `docs/TESTING.md`。開発ツールは PATH に入れない（`scripts/bench.ps1` が `Use-FavumToolchain` を呼ぶ）。
 
-## 実行と比較
+## 用途別の実行ガイド
 
-```powershell
-./scripts/bench.ps1                                  # 全ベンチ直列実行（release-fast）
-./scripts/bench.ps1 -Filter decode_matrix            # 名前で絞り込み
-./scripts/bench.ps1 -Profile release                 # 本番最適化で実行
-./scripts/bench.ps1 -SaveBaseline before             # ベースライン保存（target/verification/bench/baselines/before.json）
-./scripts/bench.ps1 -Compare before                  # ベースラインと自動比較（p50/total の増減率と FASTER/SLOWER 判定）
-./scripts/bench.ps1 -RealDir "D:\Photos"             # 実フォルダシナリオ（FAVUM_BENCH_DIR）
-./scripts/analyze-perf.ps1                           # FAVUM_PERF=1 で採取した最新 perf-*.jsonl を集計
-./scripts/analyze-perf.ps1 -Path target\perf\... -Top 10
-```
+| 用途 | 実行コマンド |
+| --- | --- |
+| 変更前のベースライン保存 | `./scripts/bench.ps1 -SaveBaseline before` |
+| 変更後の自動比較（全体） | `./scripts/bench.ps1 -Compare before` |
+| 特定領域だけ素早く比較 | `./scripts/bench.ps1 -Filter <名> -Compare before` |
+| 本番最適化（LTO 込み）で確認 | `./scripts/bench.ps1 -Profile release -Filter <名>` |
+| 手元の実フォルダで計測 | `./scripts/bench.ps1 -Filter bench_real_folder -RealDir "D:\Photos"` |
+| 実アプリ操作のボトルネック集計 | `./scripts/analyze-perf.ps1`（最新 `target/perf/perf-*.jsonl` を自動集計） |
 
-- 開発ツールは PATH に入れない（`scripts/bench.ps1` が `Use-FavumToolchain` を呼ぶ）。
-- ベンチ同士の CPU / I/O 干渉を避けるため、`scripts/bench.ps1` は常に `--test-threads=1` で直列実行する。
-- ログは `target/verification/bench/日時/bench.log` と構造化結果 `results.json` に保存される。
-- デバッグビルドの数値は最適化なしのため判断基準にせず、`release-fast` または `release` で測る。
+### 対象領域ごとの `-Filter` 一覧
 
-## 追加ルール
+| 調べたい領域 | `-Filter` に渡す名前 |
+| --- | --- |
+| 画像デコード 1080p（JPEG/PNG/WebP/EXIF回転） | `bench_image_decode_matrix_1080p` |
+| 画像デコード 4K（JPEG/PNG） | `bench_image_decode_matrix_4k` |
+| アニメ GIF デコード | `bench_gif_animated_decode` |
+| リサイズ・BGRA 変換 | `bench_resize_and_bgra` |
+| 書籍（CBZ / EPUB / PDF） | `bench_document_`（個別は `cbz` / `epub` / `pdf`） |
+| フォルダ走査・自然順ソート | `bench_filesystem_scan` / `bench_natural_sort` |
+| ワーカー（カバー走査・デコード・スクロール負荷） | `bench_worker_` |
+| Application 状態遷移 | `bench_folder_open` / `bench_next_image` |
+| Presentation（ImageCache / nav_tree Sticky） | `bench_image_cache` / `bench_nav_tree` |
+
+### 実アプリ計測（`FAVUM_PERF=1`）の手順
+
+1. 環境変数を付けて起動・操作する：
+   ```powershell
+   $env:FAVUM_PERF = "1"
+   .\target\release\favum.exe
+   Remove-Item Env:FAVUM_PERF
+   ```
+2. 出力された `target/perf/perf-*.jsonl` を集計する：
+   ```powershell
+   ./scripts/analyze-perf.ps1                # 最新ログの集計（Top 5）
+   ./scripts/analyze-perf.ps1 -Top 10        # 遅いファイル上位 10 件
+   ./scripts/analyze-perf.ps1 -Json          # 機械処理向け JSON 出力
+   ```
+
+## 計測・比較の原則
+
+- `scripts/bench.ps1` は CPU / I/O 干渉を避けるため常に `--test-threads=1` で直列実行する。
+- ログは `target/verification/bench/日時/bench.log`、構造化結果は `results.json`、ベースラインは `target/verification/bench/baselines/<name>.json` に保存される。
+- デバッグビルドの数値は判断基準にせず、`release-fast` または `release` で測る。
+- 最適化の前後は同じ `-Profile` と `-Filter` で実行し、`p50` / `p95` とあわせて `iqr`（ばらつき）を確認する（`-Compare` の既定閾値は ±3%、`-ThresholdPct` で変更可）。
+
+## ベンチ追加ルール
 
 - 新しい外部クレート（`criterion` 等）は追加せず、`std::time::Instant` を使う。
 - ベンチ関数は `#[test]` と `#[ignore]` を付け、通常の `./verify.ps1` ではスキップされるようにする。
@@ -36,4 +65,3 @@ description: >-
   - Application: `crates/favum-application/src/viewing/bench.rs`（`viewing/harness.rs` を流用）
   - Infrastructure: `crates/favum-infrastructure/src/bench.rs`
   - Presentation: 対象モジュールの `tests.rs` / `#[cfg(test)]`（例: `image_cache/tests.rs`, `nav_tree/model.rs`）
-- 最適化の前後は同じ `-Profile` と `-Filter` で `-SaveBaseline` / `-Compare` を使い、`p50` / `p95` / `iqr` を比較する。
