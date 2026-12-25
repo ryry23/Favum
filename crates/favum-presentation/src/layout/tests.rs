@@ -194,6 +194,8 @@ fn compute_frame_handles_normal_and_fullscreen() {
     assert!(!normal.contains_content(224., 50.));
     assert!(!normal.contains_content(300., 35.));
     assert!(normal.contains_content(225., 36.));
+    assert!(!normal.contains_content(300., normal.bottom));
+    assert!(!normal.contains_content(300., normal.bottom + 18.));
 
     let hidden_footer = compute_frame(1200., 800., 36., 220., false, false);
     assert_eq!(hidden_footer.bottom, 800.);

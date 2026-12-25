@@ -131,7 +131,7 @@ pub(super) struct Frame {
 }
 impl Frame {
     pub fn contains_content(self, x: f32, y: f32) -> bool {
-        y >= self.top && x >= self.left
+        y >= self.top && y < self.bottom && x >= self.left
     }
 }
 pub(super) fn compute_frame(
