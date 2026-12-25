@@ -71,14 +71,55 @@ fn keymap_table_covers_all_keys_modes_modifiers_and_guards() {
         Option<KeyAction>,
     );
     let cases: &[KeyCase<'_>] = &[
-        // Escape works in every state, even when menu is open or fullscreen
+        // Escape closes overlays, exits fullscreen, returns to list, or navigates up on list
         (
-            "Escape on list",
+            "Escape on list navigates up",
             "escape",
             NONE,
             false,
             base_list(),
-            Some(KeyAction::Escape),
+            Some(KeyAction::Command {
+                command: ViewerCommand::Navigate(Step::Up),
+                reveal_list: false,
+            }),
+        ),
+        (
+            "Escape held on list ignored",
+            "escape",
+            NONE,
+            true,
+            base_list(),
+            None,
+        ),
+        (
+            "Escape on home ignored",
+            "escape",
+            NONE,
+            false,
+            KeyContext {
+                is_home: true,
+                ..base_list()
+            },
+            None,
+        ),
+        (
+            "Escape while picking on list ignored",
+            "escape",
+            NONE,
+            false,
+            KeyContext {
+                picking: true,
+                ..base_list()
+            },
+            None,
+        ),
+        (
+            "Escape with Ctrl on list ignored",
+            "escape",
+            CTRL,
+            false,
+            base_list(),
+            None,
         ),
         (
             "Escape while menu open",
@@ -88,6 +129,18 @@ fn keymap_table_covers_all_keys_modes_modifiers_and_guards() {
             KeyContext {
                 menu_open: true,
                 ..base_image(DisplayMode::Single)
+            },
+            Some(KeyAction::Escape),
+        ),
+        (
+            "Escape while menu open on home",
+            "escape",
+            NONE,
+            false,
+            KeyContext {
+                menu_open: true,
+                is_home: true,
+                ..base_list()
             },
             Some(KeyAction::Escape),
         ),

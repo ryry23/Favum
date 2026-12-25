@@ -123,7 +123,16 @@ pub(super) fn resolve_key(
     ctx: KeyContext,
 ) -> Option<KeyAction> {
     if key == "escape" {
-        return Some(KeyAction::Escape);
+        if ctx.menu_open || ctx.fullscreen || ctx.viewing {
+            return Some(KeyAction::Escape);
+        }
+        if !is_held && mods.is_none() && !ctx.is_home && !ctx.picking {
+            return Some(KeyAction::Command {
+                command: ViewerCommand::Navigate(Step::Up),
+                reveal_list: false,
+            });
+        }
+        return None;
     }
     if ctx.menu_open {
         return None;
