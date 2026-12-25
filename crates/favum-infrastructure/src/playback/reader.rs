@@ -33,10 +33,7 @@ enum SampleRead {
     Eos,
     Empty,
     Gap,
-    FormatChanged {
-        data: Option<SampleData>,
-        eos: bool,
-    },
+    FormatChanged { data: Option<SampleData>, eos: bool },
     Data(SampleData),
 }
 fn native_subtype(reader: &IMFSourceReader, stream_index: u32) -> String {

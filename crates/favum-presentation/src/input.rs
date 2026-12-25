@@ -350,12 +350,7 @@ impl Viewer {
 }
 
 fn is_plain_escape(key: &str, mods: gpui::Modifiers) -> bool {
-    key == "escape"
-        && !mods.control
-        && !mods.alt
-        && !mods.shift
-        && !mods.platform
-        && !mods.function
+    key == "escape" && !mods.control && !mods.alt && !mods.shift && !mods.platform && !mods.function
 }
 
 #[cfg(test)]

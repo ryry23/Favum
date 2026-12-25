@@ -311,8 +311,7 @@ mod tests {
         assert_eq!(top.thumb_y, top.track_y);
         assert!((top.thumb_h - top.track_h * 0.5).abs() < 0.001);
 
-        let bottom =
-            ScrollbarMetrics::compute(1000., 500., 500., 40.).expect("visible scrollbar");
+        let bottom = ScrollbarMetrics::compute(1000., 500., 500., 40.).expect("visible scrollbar");
         assert!((bottom.thumb_y + bottom.thumb_h - (bottom.track_y + bottom.track_h)).abs() < 0.01);
 
         let tiny = ScrollbarMetrics::compute(100_000., 200., 0., 0.).expect("visible scrollbar");

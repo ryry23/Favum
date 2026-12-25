@@ -225,7 +225,9 @@ impl Viewer {
                 MouseButton::Left,
                 cx.listener(|v, e: &MouseDownEvent, _, cx| {
                     let y = f32::from(e.position.y);
-                    if v.browser.update(cx, |b, _| b.start_scrollbar_drag(y, false)) {
+                    if v.browser
+                        .update(cx, |b, _| b.start_scrollbar_drag(y, false))
+                    {
                         v.mark_scroll_active(cx);
                         cx.stop_propagation();
                         cx.notify();

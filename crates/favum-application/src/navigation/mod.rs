@@ -57,7 +57,10 @@ mod tests {
             folders: vec![PathBuf::from("root/dir")],
             documents: vec![PathBuf::from("root/book.pdf")],
             media: vec![PathBuf::from("root/clip.mp4")],
-            executables: vec![PathBuf::from("root/app.exe"), PathBuf::from("root/tool.exe")],
+            executables: vec![
+                PathBuf::from("root/app.exe"),
+                PathBuf::from("root/tool.exe"),
+            ],
             images: vec![Image {
                 path: PathBuf::from("root/img.png"),
             }],
