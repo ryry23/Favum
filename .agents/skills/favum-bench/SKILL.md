@@ -7,7 +7,7 @@ description: >-
 
 # ベンチマーク
 
-計画は `docs/plans/PERFORMANCE_BENCHMARK.md`、通常の検証は `docs/TESTING.md`。
+通常の検証は `docs/TESTING.md`。
 
 ## 実行
 
