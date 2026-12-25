@@ -189,7 +189,7 @@
   - 対象: `crates/favum-infrastructure/src/imaging/raster.rs:69-77, 208-227`, `row_binner.rs:176`
 - [ ] **D-3 [中] 縮小**前**の `apply_orientation` を縮小**後**へ移動**
   - 対象: `crates/favum-infrastructure/src/imaging/jpeg.rs:155-157`, `mod.rs:255`
-- [ ] **D-4 [中] `fast_image_resize::Resizer::new()` のスレッドローカル再利用**
+- [x] **D-4 [中] `fast_image_resize::Resizer::new()` のスレッドローカル再利用**
   - 対象: `crates/favum-infrastructure/src/imaging/raster.rs:36`, `document/pdf.rs:134`
 - [ ] **D-5 [中] `cover_pool` の `Mutex<mpsc::Receiver>` を `async_channel` 化し古い `epoch` をスキップ**
   - 対象: `crates/favum-infrastructure/src/background/workers.rs:146-195`
@@ -215,11 +215,11 @@
   - 対象: `crates/favum-infrastructure/src/imaging/raw_preview.rs:52-53, 87-109, 148`
 - [ ] **D-16 [塵積] `imaging` 拡張子判定の線形走査（18 要素）高速化**
   - 対象: `crates/favum-infrastructure/src/imaging/mod.rs:42-60`
-- [ ] **D-17 [塵積] `WorkerBackend::poll` の空イベント時 `queue` ロック回避**
+- [x] **D-17 [塵積] `WorkerBackend::poll` の空イベント時 `queue` ロック回避**
   - 対象: `crates/favum-infrastructure/src/background/mod.rs:403-419`
 - [ ] **D-18 [塵積] `header_list` の `thread::spawn` しきい値引き上げ（例: 16〜32 枚未満は単一スレッド）**
   - 対象: `crates/favum-infrastructure/src/background/workers.rs:202-219`
-- [ ] **D-19 [塵積] `prefetching = false` 時の `notify_all()` → `notify_one()`**
+- [x] **D-19 [塵積] `prefetching = false` 時の `notify_all()` → `notify_one()`**
   - 対象: `crates/favum-infrastructure/src/background/mod.rs:125, 155`
 - [ ] **D-20 [塵積] `WorkerBackend` の `scope` を `Arc<Path>` 化**
   - 対象: `crates/favum-infrastructure/src/background/mod.rs:51-57`

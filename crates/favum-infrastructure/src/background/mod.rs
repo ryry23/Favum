@@ -155,7 +155,7 @@ impl WorkerBackend {
                         let mut q = queue.0.lock().unwrap();
                         q.prefetching = false;
                         drop(q);
-                        queue.1.notify_all();
+                        queue.1.notify_one();
                     }
                     if send_result.is_err() {
                         return;
@@ -410,7 +410,12 @@ impl BackgroundPort for WorkerBackend {
             .chain(self.images.display_rx.iter().flat_map(|rx| rx.try_iter()))
             .chain(self.images.prefetch_rx.iter().flat_map(|rx| rx.try_iter()))
             .collect();
-        self.images.clear_in_flight(&events);
+        if events
+            .iter()
+            .any(|event| matches!(event, BackgroundEvent::Image(_)))
+        {
+            self.images.clear_in_flight(&events);
+        }
         if let Some(poll_start) = poll_start {
             log_poll_batch(
                 poll_start,
