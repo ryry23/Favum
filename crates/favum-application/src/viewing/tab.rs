@@ -7,6 +7,14 @@ use crate::{
 use std::{path::PathBuf, sync::Arc};
 
 #[derive(Default)]
+pub(super) enum HomeTrail {
+    #[default]
+    None,
+    Resume(TabContent),
+    Ahead,
+}
+
+#[derive(Default)]
 pub(super) struct TabState {
     pub root: Option<PathBuf>,
     pub nav: Navigation,
@@ -14,6 +22,7 @@ pub(super) struct TabState {
     pub content: TabContent,
     pub from_home: bool,
     pub pending_from_home: Option<bool>,
+    pub home_trail: HomeTrail,
 }
 
 impl TabState {
@@ -25,6 +34,10 @@ impl TabState {
         self.root = Some(root);
         self.browser.reset();
         self.nav.history = Default::default();
+        self.home_trail = HomeTrail::None;
+    }
+    pub(super) fn clear_home_trail(&mut self) {
+        self.home_trail = HomeTrail::None;
     }
     pub fn arrive(&mut self, folder: PathBuf, contents: FolderContents) {
         self.content = TabContent::Folder;
@@ -61,6 +74,7 @@ impl TabState {
             .history
             .remember(Some(image.path.clone()), self.nav.offset);
         self.nav.history.commit(folder, None);
+        self.clear_home_trail();
         self.content = TabContent::Image(ViewerState {
             viewing: true,
             selected: Some(index),
@@ -81,6 +95,7 @@ impl TabState {
                 .history
                 .remember(Some(path.clone()), self.nav.offset);
             self.nav.history.commit(folder, None);
+            self.clear_home_trail();
         }
         self.content = TabContent::Document {
             path,
@@ -106,6 +121,7 @@ impl TabState {
                 .history
                 .remember(Some(path.clone()), self.nav.offset);
             self.nav.history.commit(folder, None);
+            self.clear_home_trail();
         }
         self.content = TabContent::Media { path };
         self.record_image();

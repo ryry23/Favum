@@ -39,10 +39,18 @@ impl ViewerService {
             .expect("viewer state mut requires Image or Document tab content")
     }
     pub fn folder(&self) -> Option<&PathBuf> {
-        self.model.tab.folder()
+        if self.model.tab.content.is_home() {
+            None
+        } else {
+            self.model.tab.folder()
+        }
     }
     pub fn root(&self) -> Option<&PathBuf> {
-        self.model.tab.root.as_ref()
+        if self.model.tab.content.is_home() {
+            None
+        } else {
+            self.model.tab.root.as_ref()
+        }
     }
     pub fn bookmarks(&self) -> impl Iterator<Item = &PathBuf> {
         self.model.shelf.bookmarks().iter()
@@ -191,15 +199,24 @@ impl ViewerService {
             };
             return self.can_step_media(direction);
         }
-        if step == Step::Back && self.model.tab.from_home && !self.model.tab.content.is_home() {
+        if self.model.tab.content.is_home() {
+            return step == Step::Back
+                && matches!(self.model.tab.home_trail, super::tab::HomeTrail::Resume(_));
+        }
+        if step == Step::Back && self.model.tab.from_home {
             return true;
         }
-        self.model
+        if self
+            .model
             .tab
             .root
             .as_ref()
             .and_then(|r| self.model.tab.nav.target(r, step))
             .is_some()
+        {
+            return true;
+        }
+        step == Step::Forward && matches!(self.model.tab.home_trail, super::tab::HomeTrail::Ahead)
     }
     pub fn active_index(&self) -> usize {
         self.model.background_tabs.active()
