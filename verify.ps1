@@ -65,7 +65,7 @@ try {
     $licenseInputsChanged = @($paths | Where-Object {
         $_ -match '(^|/)Cargo\.(toml|lock)$|^scripts/licenses/|^scripts/write-third-party-licenses\.ps1$|^THIRD_PARTY_LICENSES\.txt$'
     }).Count -gt 0
-    $checkLicenses = $Scope -ne 'Docs' -and -not $willBuild -and ($Scope -eq 'All' -or $licenseInputsChanged)
+    $checkLicenses = $Scope -ne 'Docs' -and -not $willBuild -and (($Scope -eq 'All' -and -not $Fast) -or $licenseInputsChanged)
     $totalSteps = if ($Scope -eq 'Docs') { 2 } else { 6 + $(if ($willBuild) { 2 } elseif ($checkLicenses) { 1 } else { 0 }) }
     if ($PlanOnly) {
         Write-Output "Scope: $Scope; fast: $($Fast.IsPresent); licenses: $(if ($willBuild) { 'write' } elseif ($checkLicenses) { 'check' } else { 'skip' }); release build: $willBuild"
