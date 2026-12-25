@@ -220,7 +220,7 @@ impl Viewer {
             .w(px(SCROLLBAR_WIDTH))
             .h(px(sb.track_h))
             .rounded(px(SCROLLBAR_WIDTH / 2.))
-            .bg(rgb(theme::bg_slider_track()))
+            .bg(rgb(theme::bg_scrollbar_track()))
             .on_mouse_down(
                 MouseButton::Left,
                 cx.listener(|v, e: &MouseDownEvent, _, cx| {
@@ -244,9 +244,14 @@ impl Viewer {
         cx: &mut Context<Self>,
     ) -> Stateful<Div> {
         let color = if dragging {
-            theme::bg_slider_thumb_active()
+            theme::bg_scrollbar_thumb_active()
         } else {
-            theme::border_thumb_idle()
+            theme::bg_scrollbar_thumb()
+        };
+        let hover_color = if dragging {
+            theme::bg_scrollbar_thumb_active()
+        } else {
+            theme::bg_scrollbar_thumb_hover()
         };
         div()
             .id(("browser-scrollbar-thumb", generation))
@@ -257,7 +262,7 @@ impl Viewer {
             .h(px(sb.thumb_h))
             .rounded(px(SCROLLBAR_WIDTH / 2.))
             .bg(rgb(color))
-            .hover(|s| s.bg(rgb(theme::border_thumb_hover())))
+            .hover(move |s| s.bg(rgb(hover_color)))
             .on_mouse_down(
                 MouseButton::Left,
                 cx.listener(|v, e: &MouseDownEvent, _, cx| {

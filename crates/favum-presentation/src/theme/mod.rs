@@ -26,6 +26,10 @@ pub(super) struct Palette {
     pub(super) bg_close_hover: u32,
     pub(super) bg_slider_track: u32,
     pub(super) bg_slider_thumb_active: u32,
+    pub(super) bg_scrollbar_track: u32,
+    pub(super) bg_scrollbar_thumb: u32,
+    pub(super) bg_scrollbar_thumb_hover: u32,
+    pub(super) bg_scrollbar_thumb_active: u32,
     pub(super) bg_volume_fill: u32,
     pub(super) bg_volume_track: u32,
 
@@ -167,6 +171,18 @@ pub(super) fn bg_slider_track() -> u32 {
 pub(super) fn bg_slider_thumb_active() -> u32 {
     active_palette().bg_slider_thumb_active
 }
+pub(super) fn bg_scrollbar_track() -> u32 {
+    active_palette().bg_scrollbar_track
+}
+pub(super) fn bg_scrollbar_thumb() -> u32 {
+    active_palette().bg_scrollbar_thumb
+}
+pub(super) fn bg_scrollbar_thumb_hover() -> u32 {
+    active_palette().bg_scrollbar_thumb_hover
+}
+pub(super) fn bg_scrollbar_thumb_active() -> u32 {
+    active_palette().bg_scrollbar_thumb_active
+}
 pub(super) fn bg_volume_fill() -> u32 {
     active_palette().bg_volume_fill
 }
@@ -292,5 +308,27 @@ mod tests {
         assert_eq!(parse_palette("palette = C").bg_base, NAVY.bg_base);
         assert_eq!(parse_palette("palette = E").bg_base, MOSS.bg_base);
         assert_eq!(parse_palette("palette = unknown").bg_base, SLATE.bg_base);
+    }
+
+    fn luma(color: u32) -> u32 {
+        let r = (color >> 16) & 0xff;
+        let g = (color >> 8) & 0xff;
+        let b = color & 0xff;
+        r * 2126 + g * 7152 + b * 722
+    }
+
+    #[test]
+    fn scrollbar_colors_increase_in_luminance_from_list_background() {
+        for palette in [SLATE, CHARCOAL, NAVY, MOSS, CURRENT] {
+            let bg = luma(palette.bg_list);
+            let track = luma(palette.bg_scrollbar_track);
+            let thumb = luma(palette.bg_scrollbar_thumb);
+            let hover = luma(palette.bg_scrollbar_thumb_hover);
+            let active = luma(palette.bg_scrollbar_thumb_active);
+            assert!(bg < track, "track should be slightly brighter than bg_list");
+            assert!(track < thumb, "thumb should be brighter than track");
+            assert!(thumb < hover, "hover should be brighter than thumb");
+            assert!(hover < active, "active should be brighter than hover");
+        }
     }
 }
