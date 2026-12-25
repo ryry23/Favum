@@ -34,11 +34,8 @@
 
 ## 検証・コミット・PR
 
-- 検証の正本は `docs/TESTING.md`（コマンドと範囲は `favum-verify` スキル）。
-  - コード変更時・コミット前・PR 前：`./verify.ps1 -Fast`（整形・Clippy・対象テスト。release の EXE ビルドは省略）
-  - ドキュメントのみ変更時：`./verify.ps1 -Scope Docs`（`diff --check` と選択テストのみ。Cargo は呼ばない）
-  - リリース前または明示依頼時：`./verify.ps1 -Scope All`
-- UI目視、実機確認、クリーンPC起動、署名、OS/GPUドライバ依存確認はコミット条件に含めない。未実施の項目は隠さず、コミット説明または完了報告に明記する。
+- 検証コマンドと範囲の正本は `docs/TESTING.md`（運用入口は `favum-verify` スキル）。コミット条件のゲートはコード変更＝`./verify.ps1 -Fast`、ドキュメントのみ＝`./verify.ps1 -Scope Docs`、リリース前＝`./verify.ps1 -Scope All`。
+- UI目視、実機確認、クリーンPC起動、署名、OS/GPUドライバ依存確認はコミット条件に含めない。未実施項目は隠さず報告する。
 - 1コミット＝機能・関心単位とする。コミット条件は次の両方：
   - 対象の差分確認済み（ユーザーの未コミット変更を巻き込まない、`.agents/rules/` 違反なし、必要な `docs/GLOSSARY.md` / `docs/SPEC.md` 更新済み）
   - 上記の検証が成功していること

@@ -12,7 +12,8 @@ description: >-
 - 実行コマンドは用途ごとに使い分ける（正本は `docs/TESTING.md`）：
   | 場面 | コマンド |
   | --- | --- |
-  | コード変更後・コミット前・PR 前 | `./verify.ps1 -Fast`（dev プロファイル、release ビルドなし） |
+  | 実装中の反復確認 | `cargo test -p <crate> <filter>`（最小実行） |
+  | コミット前・PR 前 | `./verify.ps1 -Fast`（dev プロファイル、release ビルドなし） |
   | ドキュメントのみ変更時 | `./verify.ps1 -Scope Docs`（`diff --check` と選択テストのみ、Cargo 不使用） |
   | 最適化動作のローカル確認 | `./verify.ps1 -ReleaseFast` |
   | リリース前・明示依頼時 | `./verify.ps1 -Scope All` |

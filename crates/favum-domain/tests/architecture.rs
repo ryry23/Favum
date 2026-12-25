@@ -368,9 +368,18 @@ fn find_violations(layer: &str, module: &[String], source: &str) -> Vec<String> 
     violations
 }
 
+fn workspace_root() -> PathBuf {
+    Path::new(env!("CARGO_MANIFEST_DIR"))
+        .parent()
+        .unwrap()
+        .parent()
+        .unwrap()
+        .to_path_buf()
+}
+
 #[test]
 fn layer_dependencies_point_inward() {
-    let manifest_dir = Path::new(env!("CARGO_MANIFEST_DIR"));
+    let manifest_dir = workspace_root();
     for layer in ["domain", "application", "infrastructure", "presentation"] {
         let layer_root = manifest_dir
             .join("crates")
@@ -491,7 +500,7 @@ fn detector_catches_grouped_use_super_chains_and_direct_paths() {
 
 #[test]
 fn viewer_service_does_not_implement_deref() {
-    let manifest_dir = Path::new(env!("CARGO_MANIFEST_DIR"));
+    let manifest_dir = workspace_root();
     let app_src = manifest_dir
         .join("crates")
         .join("favum-application")
@@ -517,7 +526,7 @@ fn strip_test_mod(source: &str) -> &str {
 
 #[test]
 fn presentation_uses_theme_constants_for_hex_colors() {
-    let manifest_dir = Path::new(env!("CARGO_MANIFEST_DIR"));
+    let manifest_dir = workspace_root();
     let pres_src = manifest_dir
         .join("crates")
         .join("favum-presentation")
