@@ -292,7 +292,7 @@ impl ViewerService {
                     self.save();
                 }
             }
-            ViewerCommand::OpenHome => self.open_home(),
+            ViewerCommand::NewHomeTab => self.new_home_tab(),
             ViewerCommand::ToggleBookmark(path)
                 if self.is_bookmarked(&path) || self.can_bookmark(&path) =>
             {

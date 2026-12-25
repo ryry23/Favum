@@ -25,7 +25,7 @@ mod tests {
         assert!(!modal.allows(&ViewerCommand::OpenRoot(PathBuf::from("r"))));
         assert!(!modal.allows(&ViewerCommand::OpenFolder(PathBuf::from("r/a"))));
         assert!(!modal.allows(&ViewerCommand::OpenInExplorer(PathBuf::from("r"))));
-        assert!(!modal.allows(&ViewerCommand::OpenHome));
+        assert!(!modal.allows(&ViewerCommand::NewHomeTab));
         assert!(!modal.allows(&ViewerCommand::SelectTab(0)));
         assert!(!modal.allows(&ViewerCommand::CloseTab(0)));
         assert!(!modal.allows(&ViewerCommand::CollapseTree));

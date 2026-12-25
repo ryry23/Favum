@@ -525,7 +525,7 @@ fn open_bookmark_failure_preserves_tab_root_and_home_state() {
     s.execute(ViewerCommand::OpenRoot("root".into()));
     s.poll();
     s.execute(ViewerCommand::AddBookmark("root/missing".into()));
-    s.execute(ViewerCommand::OpenHome);
+    s.execute(ViewerCommand::CloseTab(0));
     assert!(s.is_home());
     assert_eq!(s.root(), None);
 
@@ -567,7 +567,7 @@ fn open_in_explorer_uses_resolved_root_scope_on_home() {
     let (mut s, io, _) = setup();
     s.execute(ViewerCommand::OpenRoot("alpha".into()));
     s.poll();
-    s.execute(ViewerCommand::OpenHome);
+    s.execute(ViewerCommand::CloseTab(0));
     assert_eq!(s.root(), None);
 
     io.borrow_mut().take_calls();

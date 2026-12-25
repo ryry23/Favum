@@ -120,6 +120,19 @@ impl ViewerService {
         }
         self.save();
     }
+    pub(super) fn new_home_tab(&mut self) {
+        let tab = super::tab::TabState {
+            content: super::tab_content::TabContent::Home,
+            ..Default::default()
+        };
+        if self.tab_count() == 0 {
+            self.swap_tab(tab);
+            self.save();
+            return;
+        }
+        let index = self.model.background_tabs.insert_at_end(tab);
+        self.select_tab_with(index, false);
+    }
     pub(super) fn restore_image(&mut self) {
         let Some(path) = self
             .model

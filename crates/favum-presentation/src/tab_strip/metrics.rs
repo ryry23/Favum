@@ -10,6 +10,7 @@ pub(super) const TAB_CLOSE_COMPACT: f32 = 16.;
 pub(super) const TAB_CLOSE_RIGHT: f32 = 3.;
 pub(super) const TAB_CLOSE_RIGHT_COMPACT: f32 = 1.;
 const TAB_MARGIN: f32 = 4.;
+pub(crate) const TAB_NEW: f32 = 28.;
 
 pub(super) fn tab_close_right(compact: bool) -> f32 {
     if compact {
@@ -61,7 +62,7 @@ pub(crate) fn tab_tip_ready(since: Option<Instant>, now: Instant) -> bool {
 
 pub(crate) fn tab_margin(width: f32, split: f32, count: usize) -> f32 {
     let n = count.max(1) as f32;
-    let available = (width - split - CONTROLS - DRAG).max(0.);
+    let available = (width - split - CONTROLS - DRAG - TAB_NEW).max(0.);
     if available / n >= TAB_MARGIN + 4. {
         TAB_MARGIN
     } else {
@@ -72,7 +73,7 @@ pub(crate) fn tab_margin(width: f32, split: f32, count: usize) -> f32 {
 pub(crate) fn tab_width(width: f32, split: f32, count: usize) -> f32 {
     let n = count.max(1) as f32;
     let margin = tab_margin(width, split, count);
-    ((width - split - CONTROLS - DRAG - margin * n).max(0.) / n).min(180.)
+    ((width - split - CONTROLS - DRAG - TAB_NEW - margin * n).max(0.) / n).min(180.)
 }
 
 #[cfg(test)]
@@ -105,7 +106,7 @@ impl TabDrag {
             && step > 0.
             && (0.0..HEIGHT).contains(&y)
             && x >= split
-            && x < width - CONTROLS
+            && x < width - CONTROLS - TAB_NEW
         {
             Some((((x - split) / step).round() as usize).clamp(0, count))
         } else {
@@ -130,7 +131,8 @@ impl TabDrag {
 #[cfg(test)]
 mod tests {
     use super::{
-        CONTROLS, DRAG, should_show_tab_tip, tab_margin, tab_step, tab_tip_ready, tab_width,
+        CONTROLS, DRAG, TAB_NEW, should_show_tab_tip, tab_margin, tab_step, tab_tip_ready,
+        tab_width,
     };
     use crate::title_bar::split_width;
     use std::time::{Duration, Instant};
@@ -191,7 +193,7 @@ mod tests {
                 let margin = tab_margin(w, split, n);
                 let tw = tab_width(w, split, n);
                 assert!(split >= 152. && tw > 0. && tw <= 180.);
-                assert!(split + (tw + margin) * n as f32 + CONTROLS + DRAG <= w + 0.01);
+                assert!(split + (tw + margin) * n as f32 + TAB_NEW + CONTROLS + DRAG <= w + 0.01);
             }
         }
         assert_eq!(split_width(900., 280.), 280.);

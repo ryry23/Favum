@@ -1,5 +1,5 @@
 use super::*;
-use crate::tab_strip::{TabDrag, TabPreview, tab_margin, tab_tip_ready, tab_width};
+use crate::tab_strip::{TAB_NEW, TabDrag, TabPreview, tab_margin, tab_tip_ready, tab_width};
 
 #[derive(Default)]
 pub(super) struct TitleBar {
@@ -209,11 +209,11 @@ pub(super) fn title_bar(viewer: &Viewer, window: &Window, cx: &mut Context<Viewe
         bar = bar.child(button);
     }
     let count = viewer.service.view_model().tab_count();
+    let width = f32::from(window.viewport_size().width);
+    let height = f32::from(window.viewport_size().height);
+    let split = split_width(width, viewer.sidebar.read(cx).width());
+    bar = bar.child(drag(split - 4. * 38.));
     if count > 0 {
-        let width = f32::from(window.viewport_size().width);
-        let height = f32::from(window.viewport_size().height);
-        let split = split_width(width, viewer.sidebar.read(cx).width());
-        bar = bar.child(drag(split - 4. * 38.));
         let margin = tab_margin(width, split, count);
         let size = tab_width(width, split, count);
         let step = size + margin;
@@ -255,6 +255,10 @@ pub(super) fn title_bar(viewer: &Viewer, window: &Window, cx: &mut Context<Viewe
             );
         }
     }
+    bar = bar.child(new_home_tab_button(
+        viewer.service.view_model().is_picking(),
+        cx,
+    ));
     bar = bar
         .child(
             div()
@@ -265,4 +269,36 @@ pub(super) fn title_bar(viewer: &Viewer, window: &Window, cx: &mut Context<Viewe
         .children(window_controls(window))
         .children(tip);
     bar
+}
+
+fn new_home_tab_button(disabled: bool, cx: &mut Context<Viewer>) -> Stateful<Div> {
+    let mut button = div()
+        .id("tab-new-home")
+        .flex_none()
+        .w(px(TAB_NEW))
+        .h_full()
+        .flex()
+        .items_center()
+        .justify_center()
+        .font_family(theme::FONT_ICON)
+        .text_size(px(12.))
+        .text_color(rgb(if disabled {
+            theme::text_title_button_disabled()
+        } else {
+            theme::text_title_button()
+        }))
+        .child("\u{e710}");
+    if !disabled {
+        button = button
+            .cursor_pointer()
+            .hover(|s| {
+                s.bg(rgb(theme::bg_title_button_hover()))
+                    .text_color(rgb(theme::text_primary()))
+            })
+            .tooltip(|_, cx| ui::tip_view("新しいタブ", cx))
+            .on_click(cx.listener(|v, _, _, cx| {
+                v.command(ViewerCommand::NewHomeTab, cx);
+            }));
+    }
+    button
 }

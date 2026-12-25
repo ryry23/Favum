@@ -147,6 +147,14 @@ impl Tabs {
         index
     }
 
+    /// Inserts `tab` at the far right of the display order.
+    /// Returns the display index of the inserted tab.
+    pub(super) fn insert_at_end(&mut self, tab: TabState) -> usize {
+        let index = self.count();
+        self.tabs.push(tab);
+        index
+    }
+
     pub(super) fn enqueue(
         &mut self,
         requested: PathBuf,
@@ -407,5 +415,15 @@ mod tests {
         assert_eq!(t.active(), 0);
         assert_eq!(bg_names(&t), vec!["*", "x", "b", "c"]);
         assert_eq!(t.mru, vec![3, 2]);
+    }
+
+    #[test]
+    fn insert_at_end_keeps_active_and_mru() {
+        let mut t = tabs_with(&["a", "b", "c"], 1, &[0, 2]);
+        let idx = t.insert_at_end(tab("x"));
+        assert_eq!(idx, 3);
+        assert_eq!(t.active(), 1);
+        assert_eq!(bg_names(&t), vec!["a", "*", "c", "x"]);
+        assert_eq!(t.mru, vec![0, 2]);
     }
 }
