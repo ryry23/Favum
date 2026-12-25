@@ -419,4 +419,58 @@ mod tests {
         assert!(deeper > base);
         assert!(wide > base);
     }
+
+    #[test]
+    #[ignore]
+    fn bench_nav_tree_sticky_5000() {
+        use std::time::{Duration, Instant};
+
+        let root = PathBuf::from("C:/library");
+        let mut rows = Vec::with_capacity(5000);
+        rows.push(NavRow::Root {
+            index: 0,
+            path: root.clone(),
+        });
+        for i in 1..5000usize {
+            let depth = 1 + (i % 6);
+            rows.push(NavRow::Folder {
+                origin: root.clone(),
+                path: root.join(format!("dir_{:04}", i)),
+                depth,
+            });
+        }
+        let heights: Vec<f32> = rows.iter().map(NavRow::height).collect();
+        let max_offset = (rows.len() as f32) * super::NAV_ROW;
+
+        let warmup = 20usize;
+        let iters = 200usize;
+        let mut samples = Vec::with_capacity(iters);
+        for step in 0..(warmup + iters) {
+            let offset = ((step * 173) as f32 * super::NAV_ROW) % max_offset;
+            let t0 = Instant::now();
+            let sticky = super::sticky_nav_items(&rows, &heights, offset, super::NAV_STICKY_MAX);
+            let reveal = super::reveal_nav_offset(&rows, &heights, offset, super::NAV_STICKY_MAX);
+            std::hint::black_box((sticky, reveal));
+            let elapsed = t0.elapsed();
+            if step >= warmup {
+                samples.push(elapsed);
+            }
+        }
+        samples.sort();
+        let count = samples.len();
+        let total: Duration = samples.iter().copied().sum();
+        let avg_ms = total.as_secs_f64() * 1000.0 / count as f64;
+        let p25_idx = ((count as f64) * 0.25).ceil() as usize;
+        let p75_idx = ((count as f64) * 0.75).ceil() as usize;
+        let p95_idx = ((count as f64) * 0.95).ceil() as usize;
+        let p25_ms = samples[p25_idx.saturating_sub(1).min(count - 1)].as_secs_f64() * 1000.0;
+        let p50_ms = samples[count / 2].as_secs_f64() * 1000.0;
+        let p75_ms = samples[p75_idx.saturating_sub(1).min(count - 1)].as_secs_f64() * 1000.0;
+        let p95_ms = samples[p95_idx.saturating_sub(1).min(count - 1)].as_secs_f64() * 1000.0;
+        let max_ms = samples[count - 1].as_secs_f64() * 1000.0;
+        let iqr_ms = (p75_ms - p25_ms).max(0.0);
+        println!(
+            "BENCH pres.nav_tree_sticky_5000: n={count} warmup={warmup} avg={avg_ms:.3}ms p50={p50_ms:.3}ms p95={p95_ms:.3}ms max={max_ms:.3}ms iqr={iqr_ms:.3}ms"
+        );
+    }
 }

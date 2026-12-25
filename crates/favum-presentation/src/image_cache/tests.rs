@@ -274,9 +274,10 @@ fn bench_image_cache_scroll_1000() {
     cache.accept(all.iter().map(result).collect());
 
     let window = 60usize;
+    let warmup = 15usize;
     let steps = 100usize;
     let mut samples = Vec::with_capacity(steps);
-    for step in 0..steps {
+    for step in 0..(warmup + steps) {
         let start_idx = (step * 8) % (all.len() - window);
         let current = &all[start_idx..start_idx + window];
         let groups: Vec<Vec<ImageRequest>> = all
@@ -291,17 +292,25 @@ fn bench_image_cache_scroll_1000() {
         }
         let (keep, missing) = cache.prepare_view(current, &groups, false, |_| {});
         std::hint::black_box((keep, missing));
-        samples.push(t0.elapsed());
+        let elapsed = t0.elapsed();
+        if step >= warmup {
+            samples.push(elapsed);
+        }
     }
     samples.sort();
     let count = samples.len();
     let total: Duration = samples.iter().copied().sum();
     let avg_ms = total.as_secs_f64() * 1000.0 / count as f64;
-    let p50_ms = samples[count / 2].as_secs_f64() * 1000.0;
+    let p25_idx = ((count as f64) * 0.25).ceil() as usize;
+    let p75_idx = ((count as f64) * 0.75).ceil() as usize;
     let p95_idx = ((count as f64) * 0.95).ceil() as usize;
+    let p25_ms = samples[p25_idx.saturating_sub(1).min(count - 1)].as_secs_f64() * 1000.0;
+    let p50_ms = samples[count / 2].as_secs_f64() * 1000.0;
+    let p75_ms = samples[p75_idx.saturating_sub(1).min(count - 1)].as_secs_f64() * 1000.0;
     let p95_ms = samples[p95_idx.saturating_sub(1).min(count - 1)].as_secs_f64() * 1000.0;
     let max_ms = samples[count - 1].as_secs_f64() * 1000.0;
+    let iqr_ms = (p75_ms - p25_ms).max(0.0);
     println!(
-        "BENCH pres.image_cache_scroll_1000: n={count} avg={avg_ms:.3}ms p50={p50_ms:.3}ms p95={p95_ms:.3}ms max={max_ms:.3}ms"
+        "BENCH pres.image_cache_scroll_1000: n={count} warmup={warmup} avg={avg_ms:.3}ms p50={p50_ms:.3}ms p95={p95_ms:.3}ms max={max_ms:.3}ms iqr={iqr_ms:.3}ms"
     );
 }

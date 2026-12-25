@@ -8,8 +8,8 @@ use favum_application::{
     navigation::{Destination, Visit},
 };
 use favum_domain::{image::Image, navigation::contains};
-pub(super) use natural::natural_key;
-use natural::{name_order, natural_cmp_path, sort_by_name};
+use natural::{name_order, sort_by_name};
+pub(super) use natural::{natural_cmp_path, natural_key};
 use std::fmt;
 use std::fs;
 use std::path::{Path, PathBuf};
