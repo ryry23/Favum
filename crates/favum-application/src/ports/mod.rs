@@ -48,7 +48,27 @@ impl Default for MediaSnapshot {
     }
 }
 pub fn clamp_volume(volume: f32) -> f32 {
-    volume.clamp(0., 1.)
+    if volume.is_nan() {
+        1.
+    } else {
+        volume.clamp(0., 1.)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::clamp_volume;
+
+    #[test]
+    fn clamp_volume_handles_non_finite_values() {
+        assert!(clamp_volume(f32::NAN).is_finite());
+        assert_eq!(clamp_volume(f32::NAN), 1.0);
+        assert_eq!(clamp_volume(f32::INFINITY), 1.0);
+        assert_eq!(clamp_volume(f32::NEG_INFINITY), 0.0);
+        assert_eq!(clamp_volume(-0.5), 0.0);
+        assert_eq!(clamp_volume(1.5), 1.0);
+        assert_eq!(clamp_volume(0.35), 0.35);
+    }
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
