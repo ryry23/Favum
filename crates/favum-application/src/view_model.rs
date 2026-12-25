@@ -109,7 +109,7 @@ impl<'a> ViewModel<'a> {
         self.service.tree_known(path)
     }
 
-    pub fn tree_folders(&self, folder: &Path) -> Vec<PathBuf> {
+    pub fn tree_folders(&self, folder: &Path) -> &[PathBuf] {
         self.service.tree_folders(folder)
     }
 

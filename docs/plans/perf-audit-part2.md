@@ -11,10 +11,10 @@
 - [x] **C-6 [中] `BrowserState::contents` / `covers` の上限なし肥大化と `hand_over` 全件移送**
 - [x] **C-7 [中] `ClosedTab` の `BrowserState` / `metadata` / `units` 丸ごと保持**
 - [ ] **C-10 [中] `FolderContents::index_of()` の毎回全件線形スキャン**
-- [ ] **C-11 [中] `tree_folders()` の毎回 `Vec<PathBuf>` クローン解消**
+- [x] **C-11 [中] `tree_folders()` の毎回 `Vec<PathBuf>` クローン解消**
 - [x] **C-13 [中] `preview_target()` の比較前 `PathBuf` クローン解消**
 - [ ] **C-16 [低] `local_step()` + `restore_image()` の二重線形探索解消**
-- [ ] **C-19 [低] `execute_shelf_or_tab_command` を所有値で受け取り `PathBuf` move**
+- [x] **C-19 [低] `execute_shelf_or_tab_command` を所有値で受け取り `PathBuf` move**
 - [ ] **C-20 [低] `cover_image()` / `tab_label()` / `error()` の毎度所有型確保解消**
 - [x] **C-22 [塵積] `TabState` の `remember` + `record_image` 二重 clone と `nav.arrived` 借用化**
 - [ ] **C-24 [塵積] `media_neighbor()` の選択位置キャッシュ**
