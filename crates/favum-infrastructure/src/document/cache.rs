@@ -106,8 +106,11 @@ pub(crate) fn cache() -> &'static Mutex<HashMap<PathBuf, EpubIndex>> {
 
 pub(crate) fn insert_cached_index(path: PathBuf, stamp: (SystemTime, u64), frames: Arc<[String]>) {
     let mut map = cache().lock().unwrap();
-    if map.len() >= MAX_INDEX_CACHE && !map.contains_key(&path) {
-        map.clear();
+    if map.len() >= MAX_INDEX_CACHE
+        && !map.contains_key(&path)
+        && let Some(evict) = map.keys().next().cloned()
+    {
+        map.remove(&evict);
     }
     map.insert(path, EpubIndex { stamp, frames });
 }

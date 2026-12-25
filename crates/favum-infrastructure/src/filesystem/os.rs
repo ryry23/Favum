@@ -11,7 +11,7 @@ pub(crate) fn open_in_explorer(root: &Path, path: &Path) -> Result<(), FsError> 
         let mut command = std::process::Command::new(Path::new(&windows).join("explorer.exe"));
         for arg in explorer_args(path)? {
             // explorer は /select, の直後の引用符だけをパスとして読む。空白を含むと通常の引数引用では外れる。
-            if arg.to_string_lossy().starts_with("/select,") {
+            if arg.as_encoded_bytes().starts_with(b"/select,") {
                 std::os::windows::process::CommandExt::raw_arg(&mut command, arg);
             } else {
                 command.arg(arg);

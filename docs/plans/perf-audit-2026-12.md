@@ -199,7 +199,7 @@
   - 対象: `crates/favum-infrastructure/src/background/image_pool.rs:16-39`
 - [x] **D-8 [中] `document` 拡張子・`is_image_name` の `to_ascii_lowercase()` 排除と ZIP `Vec::with_capacity`**
   - 対象: `crates/favum-infrastructure/src/document/mod.rs:64-112`, `archive.rs:63-100`, `epub.rs:202-209`
-- [ ] **D-9 [中] `document::cache::insert_cached_index` の 64 件超過時全 `clear()` を改善**
+- [x] **D-9 [中] `document::cache::insert_cached_index` の 64 件超過時全 `clear()` を改善**
   - 対象: `crates/favum-infrastructure/src/document/cache.rs:107-112`
 - [ ] **D-10 [中] `playback::worker` の 8ms 毎 `snapshot()` クローンと `publish_if_changed` 先行差分判定**
   - 対象: `crates/favum-infrastructure/src/playback/worker.rs:23-24, 128`, `state.rs:44-61`
@@ -230,7 +230,7 @@
   - 対象: `crates/favum-infrastructure/src/playback/cover.rs:23-26`, `reader.rs:39-48, 116-117, 160-161, 205-221`, `worker.rs:106-110`
 - [x] **D-23 [塵積] `persistence` の `exists()` + `read_to_string()` 二重 syscall 解消と `canonical_roots` の `HashSet` 化**
   - 対象: `crates/favum-infrastructure/src/persistence/mod.rs:184-199`, `dto.rs:8-17`
-- [ ] **D-24 [塵積] `os::open_in_explorer` の `/select,` 再検査 `to_string_lossy()` 解消**
+- [x] **D-24 [塵積] `os::open_in_explorer` の `/select,` 再検査 `to_string_lossy()` 解消**
   - 対象: `crates/favum-infrastructure/src/filesystem/os.rs:13`
 - [ ] **D-25 [塵積] `background/timings.rs` の取りこぼし掃除と `FAVUM_PERF=1` 時キー軽量化**
   - 対象: `crates/favum-infrastructure/src/background/timings.rs:51-85`, `mod.rs:134-143`
