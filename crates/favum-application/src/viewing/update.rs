@@ -77,17 +77,9 @@ impl ViewerService {
         let (display, prefetch): (Vec<_>, Vec<_>) =
             missing.into_iter().partition(|r| current.contains(r));
         self.model.loading.replace(wanted);
-        if self
-            .model
-            .posted
-            .as_ref()
-            .is_some_and(|(sent_display, sent_prefetch)| {
-                sent_display == &display && sent_prefetch == &prefetch
-            })
-        {
+        if !self.model.loading.record_posted(&display, &prefetch) {
             return;
         }
-        self.model.posted = Some((display.clone(), prefetch.clone()));
         self.model
             .effects
             .push(Effect::ReplaceImages { display, prefetch });

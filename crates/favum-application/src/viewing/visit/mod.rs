@@ -388,7 +388,6 @@ impl ViewerService {
                 ) {
                     // Reject any in-flight ReadMetadata computed for the pre-refresh image list.
                     self.model.loading.invalidate();
-                    self.model.posted = None;
                     let generation = self.model.loading.generation();
                     let scope = self.model.tab.root.clone().unwrap_or_default();
                     self.model

@@ -95,7 +95,6 @@ impl ViewerService {
                 error,
                 picking: false,
                 loading: Default::default(),
-                posted: None,
                 media_state: super::media::MediaState::new(
                     volume(settings.volume),
                     settings.media_positions,

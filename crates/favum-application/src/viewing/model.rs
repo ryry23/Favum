@@ -3,10 +3,7 @@ use super::{
     tab::TabState, tree::TreeCache,
 };
 use crate::{
-    effect::Effects,
-    error::ViewerError,
-    ids::VisitId,
-    loading::{ImageRequest, LoadingCoordinator},
+    effect::Effects, error::ViewerError, ids::VisitId, loading::LoadingCoordinator,
     settings::NavExpand,
 };
 use favum_domain::{shelf::Shelf, viewing::DisplayMode};
@@ -25,7 +22,6 @@ pub struct Model {
     pub(super) picking: bool,
     pub(super) error: Option<ViewerError>,
     pub(super) loading: LoadingCoordinator,
-    pub(super) posted: Option<(Vec<ImageRequest>, Vec<ImageRequest>)>,
     pub(super) media_state: MediaState,
     pub(super) preview: PreviewState,
     pub(super) effects: Effects,
