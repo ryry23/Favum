@@ -99,6 +99,14 @@ impl AudioStream {
     }
 }
 
+pub(super) fn parse_audio_channels(raw: u32) -> Result<u16, PlaybackError> {
+    let channels = u16::try_from(raw).map_err(|_| PlaybackError::UnsupportedFile)?;
+    if channels == 0 {
+        return Err(PlaybackError::UnsupportedFile);
+    }
+    Ok(channels)
+}
+
 pub(super) fn read_audio_format(
     media_type: &IMFMediaType,
     fallback_rate: u32,
@@ -110,10 +118,10 @@ pub(super) fn read_audio_format(
             .GetUINT32(&MF_MT_AUDIO_SAMPLES_PER_SECOND)
             .unwrap_or(fallback_rate)
             .max(1);
-        let channels = media_type
+        let raw_channels = media_type
             .GetUINT32(&MF_MT_AUDIO_NUM_CHANNELS)
-            .unwrap_or(u32::from(fallback_channels))
-            .max(1) as u16;
+            .unwrap_or(u32::from(fallback_channels));
+        let channels = parse_audio_channels(raw_channels)?;
         let subtype = media_type
             .GetGUID(&MF_MT_SUBTYPE)
             .map_err(|_| PlaybackError::UnsupportedFile)?;
@@ -128,5 +136,25 @@ pub(super) fn read_audio_format(
         let input_format =
             PcmInputFormat::from_mf(is_float, bits).ok_or(PlaybackError::UnsupportedFile)?;
         Ok((sample_rate, channels, input_format))
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn parse_audio_channels_rejects_zero_and_overflow() {
+        assert_eq!(parse_audio_channels(0), Err(PlaybackError::UnsupportedFile));
+        assert_eq!(
+            parse_audio_channels(0x1_0000),
+            Err(PlaybackError::UnsupportedFile)
+        );
+        assert_eq!(
+            parse_audio_channels(u32::MAX),
+            Err(PlaybackError::UnsupportedFile)
+        );
+        assert_eq!(parse_audio_channels(2), Ok(2));
+        assert_eq!(parse_audio_channels(u16::MAX as u32), Ok(u16::MAX));
     }
 }

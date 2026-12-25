@@ -1,4 +1,4 @@
-use super::audio_stream::{AudioStream, read_audio_format};
+use super::audio_stream::{AudioStream, parse_audio_channels, read_audio_format};
 #[cfg(test)]
 use super::sync::PcmInputFormat;
 #[cfg(test)]
@@ -208,7 +208,8 @@ impl Opened {
             let rate = native
                 .GetUINT32(&MF_MT_AUDIO_SAMPLES_PER_SECOND)
                 .unwrap_or(44100);
-            let channels = native.GetUINT32(&MF_MT_AUDIO_NUM_CHANNELS).unwrap_or(2) as u16;
+            let channels =
+                parse_audio_channels(native.GetUINT32(&MF_MT_AUDIO_NUM_CHANNELS).unwrap_or(2))?;
 
             let candidates = [
                 ("PCM16", mf::pcm_type(rate, channels)?),
