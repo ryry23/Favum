@@ -2,11 +2,7 @@ use super::row_binner::bin_rows_png;
 use super::{MAX_SIDE, exceeds_alloc};
 use favum_application::loading::DecodedImage;
 use image::metadata::Orientation;
-use std::{
-    fs::File,
-    io::{BufRead, BufReader, Read, Seek, SeekFrom},
-    path::Path,
-};
+use std::io::{BufRead, Read, Seek, SeekFrom};
 
 pub(super) fn fitted_size(width: u32, height: u32, edge: u32) -> Option<(u32, u32)> {
     let long = width.max(height);
@@ -61,32 +57,6 @@ fn nearest(src: &image::RgbaImage, dst_w: u32, dst_h: u32) -> DecodedImage {
         }
     }
     DecodedImage::rgba([dst_w as usize, dst_h as usize], rgba)
-}
-
-pub(super) fn downscale_file(
-    path: &Path,
-    format: image::ImageFormat,
-    edge: u32,
-    orientation: Orientation,
-) -> Result<Option<DecodedImage>, super::ImagingError> {
-    let scaled = match format {
-        image::ImageFormat::Png => downscale_png_read(
-            BufReader::with_capacity(
-                64 * 1024,
-                File::open(path).map_err(|e| super::ImagingError::Message(e.to_string()))?,
-            ),
-            edge,
-        )?,
-        image::ImageFormat::Bmp => downscale_bmp_read(
-            BufReader::with_capacity(
-                64 * 1024,
-                File::open(path).map_err(|e| super::ImagingError::Message(e.to_string()))?,
-            ),
-            edge,
-        )?,
-        _ => None,
-    };
-    Ok(scaled.map(|image| orient(image, orientation)))
 }
 
 pub(super) fn downscale_png_read(
@@ -169,10 +139,10 @@ fn downscale_png(
         png::ColorType::Rgba => 4,
         png::ColorType::Indexed => return Ok(None),
     };
-    let rgba = bin_rows_png(&mut reader, width, height, dst_w, dst_h, channels)?;
-    Ok(Some(DecodedImage::rgba(
+    let bgra = bin_rows_png(&mut reader, width, height, dst_w, dst_h, channels)?;
+    Ok(Some(DecodedImage::bgra(
         [dst_w as usize, dst_h as usize],
-        rgba,
+        bgra,
     )))
 }
 
@@ -216,7 +186,7 @@ fn downscale_bmp(
     let stride = (width as usize * channels).div_ceil(4) * 4;
     let row_bytes = width as usize * channels;
     let mut stored = vec![0u8; stride];
-    let mut binner = super::row_binner::RowBinner::new(width, height, dst_w, dst_h, channels);
+    let mut binner = super::row_binner::RowBinner::new_bmp(width, height, dst_w, dst_h, channels);
     for source_y in 0..height {
         binner.begin_row(source_y);
         let file_row = if top_down {
@@ -230,19 +200,12 @@ fn downscale_bmp(
         .map_err(|e| super::ImagingError::Message(e.to_string()))?;
         file.read_exact(&mut stored)
             .map_err(|e| super::ImagingError::Message(e.to_string()))?;
-        for px in stored[..row_bytes].chunks_exact_mut(channels) {
-            px.swap(0, 2);
-            if channels == 4 {
-                // BI_RGB 32-bit BMP treats the 4th byte as reserved padding (often 0), so output opaque alpha.
-                px[3] = 255;
-            }
-        }
         binner.push_row(&stored[..row_bytes]);
     }
-    let rgba = binner.finish()?;
-    Ok(Some(DecodedImage::rgba(
+    let bgra = binner.finish()?;
+    Ok(Some(DecodedImage::bgra(
         [dst_w as usize, dst_h as usize],
-        rgba,
+        bgra,
     )))
 }
 
@@ -258,7 +221,7 @@ mod tests {
     }
 
     #[test]
-    fn row_binner_averages_uniform_rgba() {
+    fn row_binner_averages_uniform_bgra() {
         let mut binner = crate::imaging::row_binner::RowBinner::new(4, 4, 2, 2, 4);
         let row = [10u8, 20, 30, 255].repeat(4);
         for y in 0..4 {
@@ -267,6 +230,6 @@ mod tests {
         }
         let out = binner.finish().unwrap();
         assert_eq!(out.len(), 2 * 2 * 4);
-        assert_eq!(&out[0..4], &[10, 20, 30, 255]);
+        assert_eq!(&out[0..4], &[30, 20, 10, 255]);
     }
 }

@@ -6,15 +6,39 @@ pub(super) struct RowBinner {
     dst_w: u32,
     dst_h: u32,
     channels: usize,
+    input_bgr: bool,
+    force_opaque: bool,
     run_lens: Vec<usize>,
     sum: Vec<[u64; 4]>,
     rows_in_band: u64,
-    rgba: Vec<u8>,
+    bgra: Vec<u8>,
     band: u32,
 }
 
 impl RowBinner {
     pub(super) fn new(width: u32, height: u32, dst_w: u32, dst_h: u32, channels: usize) -> Self {
+        Self::with_layout(width, height, dst_w, dst_h, channels, false, false)
+    }
+
+    pub(super) fn new_bmp(
+        width: u32,
+        height: u32,
+        dst_w: u32,
+        dst_h: u32,
+        channels: usize,
+    ) -> Self {
+        Self::with_layout(width, height, dst_w, dst_h, channels, true, true)
+    }
+
+    fn with_layout(
+        width: u32,
+        height: u32,
+        dst_w: u32,
+        dst_h: u32,
+        channels: usize,
+        input_bgr: bool,
+        force_opaque: bool,
+    ) -> Self {
         let mut run_lens = vec![0usize; dst_w as usize];
         let mut num = 0u64;
         let step = u64::from(dst_w);
@@ -34,26 +58,28 @@ impl RowBinner {
             dst_w,
             dst_h,
             channels,
+            input_bgr,
+            force_opaque,
             run_lens,
             sum: vec![[0u64; 4]; dst_w as usize],
             rows_in_band: 0,
-            rgba: Vec::with_capacity((dst_w * dst_h * 4) as usize),
+            bgra: Vec::with_capacity((dst_w * dst_h * 4) as usize),
             band: 0,
         }
     }
 
     fn flush(&mut self) {
         let rows = self.rows_in_band;
-        let opaque = self.channels == 1 || self.channels == 3;
+        let opaque = self.force_opaque || self.channels == 1 || self.channels == 3;
         for (px, &run) in self.sum.iter_mut().zip(self.run_lens.iter()) {
             let n = (run as u64 * rows).max(1);
             let a = if opaque { 255u8 } else { (px[3] / n) as u8 };
-            self.rgba.extend_from_slice(&[
-                (px[0] / n) as u8,
-                (px[1] / n) as u8,
-                (px[2] / n) as u8,
-                a,
-            ]);
+            let (b, g, r) = if self.input_bgr {
+                ((px[0] / n) as u8, (px[1] / n) as u8, (px[2] / n) as u8)
+            } else {
+                ((px[2] / n) as u8, (px[1] / n) as u8, (px[0] / n) as u8)
+            };
+            self.bgra.extend_from_slice(&[b, g, r, a]);
             *px = [0; 4];
         }
         self.rows_in_band = 0;
@@ -140,10 +166,10 @@ impl RowBinner {
     pub(super) fn finish(mut self) -> Result<Vec<u8>, ImagingError> {
         self.flush();
         let expected = (self.dst_w * self.dst_h * 4) as usize;
-        if self.rgba.len() != expected {
+        if self.bgra.len() != expected {
             return Err(ImagingError::Message("画像を読み込めません".into()));
         }
-        Ok(self.rgba)
+        Ok(self.bgra)
     }
 }
 

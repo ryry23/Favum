@@ -26,7 +26,7 @@ src/main.rs：具体的な実装を生成して接続する Composition Root
 
 - `src/main.rs` が `ViewerService`、`WorkerBackend`、`FileSettingsStore` を接続し、`WindowStateStore`（`infrastructure/window_state.rs`）経由でウィンドウ状態を復元・保存する。
 - `build.rs` は Windows の配布 EXE へ `assets/favum.ico` と Common Controls 6.0 マニフェストを埋め込む。
-- ビルドプロファイルは `dev`（`debug = "line-tables-only"`）、`release-fast`（`release` 継承、`lto = false`、`codegen-units = 16`）、`release`（`opt-level = "s"`、`strip = true`、`lto = "fat"`、`codegen-units = 1`）の 3 区分。`image` / `jpeg-decoder` / `fast_image_resize` / `png` / `hayro`（`hayro-interpret`・`hayro-syntax`・`vello_cpu`） / `flate2` / `miniz_oxide` / `zip` は全区分で `opt-level = 3`。`panic = "abort"` は使わない。
+- ビルドプロファイルは `dev`（`debug = "line-tables-only"`）、`release-fast`（`release` 継承、`lto = false`、`codegen-units = 16`）、`release`（`opt-level = "s"`、`strip = true`、`lto = "fat"`、`codegen-units = 1`）の 3 区分。`image` / `jpeg-decoder` / `fast_image_resize` / `png` / `fdeflate` / `simd-adler32` / `crc32fast` / `image-webp` / `gif` / `weezl` / `tiff` / `hayro`（`hayro-interpret`・`hayro-syntax`・`vello_cpu`） / `flate2` / `miniz_oxide` / `zip` は全区分で `opt-level = 3`。`panic = "abort"` は使わない。
 
 ## モジュール配置
 
@@ -88,9 +88,9 @@ src/main.rs：具体的な実装を生成して接続する Composition Root
 ## 主要な処理フロー
 
 ### 表示・先読み・キャッシュ
-- `Viewer::poll_and_sync` と容量 1 の `async-channel` でバックグラウンド完了通知を受け、アイドル時の定周期ポーリングは行わない。
+- `Viewer::poll_and_sync` と容量 1 の `async-channel` でバックグラウンド完了通知を受け、アイドル時の定周期ポーリングは行わない。一覧表示中は連続到着するサムネイル通知を短時間（32ms）で合流し、フルフレーム再描画と GPU アップロードの連打を抑える（画像閲覧中は即時反映）。
 - `ImageCache` は読み込み要求（`current`）と確定済み表示（`displayed`）を分離し、`present` で全件完了時に一括確定する。ウィンドウサイズ変更時は描画前に `ImageCache::resolve` で保持済みキーを再利用判定する。
-- 表示用と先読み用の区別は Application（`ViewerService::request_images` → `replace_images(display, prefetch)`）が決める。結果チャネルは表示用・先読み用とも容量 2 で、未回収の先読みが表示結果を止めない。
+- 表示用と先読み用の区別は Application（`ViewerService::request_images` → `replace_images(display, prefetch)`）が決める。結果チャネルは表示用が容量 8・先読み用が容量 2 で、未回収の先読みが表示結果を止めず、一覧サムネイルのバッチ受け入れでもワーカーが詰まらない。
 - タブプレビューは独立ワーカー 1 本（待機枠 1 件）。完了後に `window.drop_image` で不要画像を解放する。
 
 ### フォルダ移動・タブ・画面切り替え

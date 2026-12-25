@@ -91,10 +91,13 @@ pub(super) fn decode_frame(
     downsample(width as u32, height as u32, rgba, edge)
 }
 
-/// Draw at twice the requested edge when that still fits in 4096, then reduce.
-/// A page's own point size is far below a screen, and a 1× raster stays softer than a browser.
+/// Draw at twice the requested edge for full view when that still fits in 4096, then reduce.
+/// Thumbnails (<= 320px) render at 1× to avoid 4× CPU rasterization cost.
 fn render_edge(edge: u32) -> u32 {
     let edge = edge.max(1);
+    if edge <= 320 {
+        return edge;
+    }
     let doubled = edge.saturating_mul(2);
     if doubled <= 4096 {
         doubled

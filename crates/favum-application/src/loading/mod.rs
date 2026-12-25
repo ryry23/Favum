@@ -70,6 +70,15 @@ impl DecodedImage {
             first_frame_delay_ms: 0,
         }
     }
+    pub fn bgra(size: [usize; 2], bgra: Vec<u8>) -> Self {
+        Self {
+            size,
+            rgba: bgra,
+            order: PixelOrder::Bgra,
+            frames: Vec::new(),
+            first_frame_delay_ms: 0,
+        }
+    }
     /// Swap channels on the calling thread. The composition root asks for BGRA.
     pub fn in_order(mut self, order: PixelOrder) -> Self {
         if self.order != order {

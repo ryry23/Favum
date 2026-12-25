@@ -194,8 +194,8 @@ fn assert_zip_released(path: &Path) {
         ZIP_CACHE
             .lock()
             .unwrap()
-            .as_ref()
-            .is_none_or(|(cached_path, _, _)| cached_path != path)
+            .iter()
+            .all(|(cached_path, _, _)| cached_path != path)
     );
     #[cfg(windows)]
     {
