@@ -191,8 +191,12 @@ impl ViewerService {
         current: &[ImageRequest],
         missing: Vec<ImageRequest>,
     ) {
-        let (display, prefetch): (Vec<_>, Vec<_>) =
-            missing.into_iter().partition(|r| current.contains(r));
+        let (display, prefetch): (Vec<_>, Vec<_>) = if missing.is_empty() {
+            (Vec::new(), Vec::new())
+        } else {
+            let current_set: std::collections::HashSet<&ImageRequest> = current.iter().collect();
+            missing.into_iter().partition(|r| current_set.contains(r))
+        };
         self.model.loading.replace(wanted);
         if !self.model.loading.record_posted(&display, &prefetch) {
             return;
@@ -240,12 +244,13 @@ impl ViewerService {
     }
     fn recompute_units(&mut self, cover: bool) {
         self.model.spread_cover = cover;
-        for tab in std::iter::once(&mut self.model.tab)
-            .chain(self.model.background_tabs.iter_background_mut())
-        {
+        if let Some(viewer) = self.model.tab.content.viewer_mut() {
+            viewer.units = (!viewer.metadata.is_empty())
+                .then(|| display_units(DisplayMode::ToLeft, cover, &viewer.metadata));
+        }
+        for tab in self.model.background_tabs.iter_background_mut() {
             if let Some(viewer) = tab.content.viewer_mut() {
-                viewer.units = (!viewer.metadata.is_empty())
-                    .then(|| display_units(DisplayMode::ToLeft, cover, &viewer.metadata));
+                viewer.units = None;
             }
         }
         self.save();

@@ -537,7 +537,7 @@ impl Opened {
         }
         if let Some((bytes, format)) = latest
             && let Some(video) = &mut self.video
-            && let Some(pixels) = VideoStream::pack_frame_with(format, &bytes)
+            && let Some(pixels) = VideoStream::pack_frame_with(format, bytes)
         {
             video.first_frame = Some(Arc::new(pixels));
             *frame = video.first_frame.clone();

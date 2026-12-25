@@ -451,14 +451,22 @@ fn retarget(model: &mut Model, selected: Option<PathBuf>, image: Option<PathBuf>
 }
 
 pub(super) fn settle(model: &mut Model) {
-    if let Some(folder) = model.folder().cloned() {
+    if let Some(folder) = model.folder()
+        && !model.tab.browser.contents.contains_key(folder)
+        && !model.tab.browser.pending.contains(folder)
+    {
+        let folder = folder.clone();
         ensure_folder(model, folder);
     }
-    if model.viewing_media()
-        && let Some(path) = model.tab.content.media_path().cloned()
-    {
+    if model.viewing_media() {
         let generation = model.loading.generation();
-        if model.media_state.needs_open(generation, &path) {
+        if let Some(path) = model
+            .tab
+            .content
+            .media_path()
+            .filter(|p| model.media_state.needs_open(generation, p))
+            .cloned()
+        {
             model.effects.push(crate::effect::Effect::Media(
                 crate::effect::MediaEffect::Open {
                     generation,
@@ -492,11 +500,12 @@ pub(super) fn settle(model: &mut Model) {
         && model.state().units.is_none()
         && !model.state().metadata.is_empty()
     {
-        let metadata = model.state().metadata.clone();
-        model.state_mut().units = Some(display_units(
+        let spread_cover = model.spread_cover;
+        let viewer = model.state_mut();
+        viewer.units = Some(display_units(
             DisplayMode::ToLeft,
-            model.spread_cover,
-            &metadata,
+            spread_cover,
+            &viewer.metadata,
         ));
     }
     if matches!(model.tab.content, super::tab_content::TabContent::Image(_))

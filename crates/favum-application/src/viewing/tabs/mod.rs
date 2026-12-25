@@ -81,7 +81,6 @@ pub(super) fn close_tab(model: &mut Model, store: &mut dyn SettingsStore, index:
             let old = std::mem::take(&mut model.tab);
             model.background_tabs.push_closed(old, 0, true);
             model.background_tabs.clear_mru();
-            visit::suspend(model);
             model.tab.root = None;
             model.tab.nav = Default::default();
             model.tab.from_home = false;

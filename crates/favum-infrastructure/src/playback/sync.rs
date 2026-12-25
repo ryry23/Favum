@@ -139,7 +139,7 @@ pub(super) fn append_aligned_pcm(
         let gap_end = start.min(max_time.max(cursor));
         let gap = (gap_end - cursor).clamp(0., MAX_GAP_SECONDS);
         let silence = pcm_bytes_for_seconds(gap, sample_rate, channels);
-        pending.extend(std::iter::repeat_n(0, silence));
+        pending.resize(pending.len() + silence, 0);
         cursor += pcm_duration_seconds(silence, sample_rate, channels);
         if start > cursor + epsilon && cursor + MAX_GAP_SECONDS <= start {
             // Keep the timeline moving when a corrupt gap exceeds the silence cap.
@@ -147,7 +147,7 @@ pub(super) fn append_aligned_pcm(
         }
     }
 
-    pending.extend(payload.iter().copied());
+    pending.extend(payload);
     cursor + pcm_duration_seconds(payload.len(), sample_rate, channels)
 }
 

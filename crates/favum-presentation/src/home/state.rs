@@ -37,7 +37,7 @@ impl BookmarkDrag {
     pub(super) fn update(&mut self, x: f32, y: f32) -> bool {
         let dx = x - self.start_x;
         let dy = y - self.start_y;
-        if !self.moving && (dx * dx + dy * dy).sqrt() >= DRAG_THRESHOLD {
+        if !self.moving && dx * dx + dy * dy >= DRAG_THRESHOLD * DRAG_THRESHOLD {
             self.moving = true;
         }
         if self.moving {
@@ -79,8 +79,11 @@ pub(crate) struct HomeState {
 }
 
 impl HomeState {
-    pub fn scroll(&mut self, delta: f32) {
-        self.offset = (self.offset - delta).clamp(0., self.max_scroll.max(0.));
+    pub fn scroll(&mut self, delta: f32) -> bool {
+        let next = (self.offset - delta).clamp(0., self.max_scroll.max(0.));
+        let changed = (next - self.offset).abs() > f32::EPSILON;
+        self.offset = next;
+        changed
     }
 
     pub fn clamp(&mut self) {

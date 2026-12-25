@@ -6,7 +6,7 @@ use std::{
     io::Read,
     path::{Path, PathBuf},
     sync::{
-        LazyLock, Mutex,
+        Arc, LazyLock, Mutex,
         atomic::{AtomicU64, Ordering},
     },
     time::SystemTime,
@@ -14,7 +14,7 @@ use std::{
 
 pub(crate) struct EpubIndex {
     pub(crate) stamp: (SystemTime, u64),
-    pub(crate) frames: Vec<String>,
+    pub(crate) frames: Arc<[String]>,
 }
 
 const MAX_INDEX_CACHE: usize = 64;
@@ -104,10 +104,13 @@ pub(crate) fn cache() -> &'static Mutex<HashMap<PathBuf, EpubIndex>> {
     &CACHE
 }
 
-pub(crate) fn insert_cached_index(path: PathBuf, stamp: (SystemTime, u64), frames: Vec<String>) {
+pub(crate) fn insert_cached_index(path: PathBuf, stamp: (SystemTime, u64), frames: Arc<[String]>) {
     let mut map = cache().lock().unwrap();
-    if map.len() >= MAX_INDEX_CACHE && !map.contains_key(&path) {
-        map.clear();
+    if map.len() >= MAX_INDEX_CACHE
+        && !map.contains_key(&path)
+        && let Some(evict) = map.keys().next().cloned()
+    {
+        map.remove(&evict);
     }
     map.insert(path, EpubIndex { stamp, frames });
 }

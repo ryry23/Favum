@@ -14,14 +14,14 @@ pub(super) struct SlotAnimation {
 
 impl SlotAnimation {
     pub(super) fn frame_count(&self) -> usize {
-        1 + self.animation.frames.len()
+        1 + self.animation.delays.len()
     }
 
     pub(super) fn delay_ms(&self, index: usize) -> u32 {
         if index == 0 {
             self.animation.first_delay_ms
         } else {
-            self.animation.frames[index - 1].delay_ms
+            self.animation.delays[index - 1]
         }
     }
 
@@ -111,10 +111,10 @@ impl ImagePane {
             if self.animations.iter().any(|s| s.request == request) {
                 continue;
             }
-            if !animation.frames.is_empty() {
+            if !animation.delays.is_empty() {
                 let delay =
                     std::time::Duration::from_millis(animation.first_delay_ms.max(20) as u64);
-                let extra_count = animation.frames.len();
+                let extra_count = animation.delays.len();
                 self.animations.push(SlotAnimation {
                     request,
                     animation,
@@ -134,12 +134,7 @@ impl ImagePane {
                 if slot.index >= 1 {
                     let image_slot = &mut slot.images[slot.index - 1];
                     if image_slot.is_none() {
-                        let frame = &slot.animation.frames[slot.index - 1];
-                        *image_slot = super::super::ui::render_image(
-                            frame.size[0],
-                            frame.size[1],
-                            frame.rgba.clone(),
-                        );
+                        *image_slot = slot.animation.take_frame_image(slot.index - 1);
                     }
                 }
             }

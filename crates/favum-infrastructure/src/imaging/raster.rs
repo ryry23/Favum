@@ -35,9 +35,17 @@ pub(super) fn shrink(src: image::RgbaImage, edge: u32) -> DecodedImage {
         .pixel_type()
         .unwrap_or(fast_image_resize::PixelType::U8x4);
     let mut dest = Image::new(dst_w, dst_h, pixel);
-    let mut resizer = Resizer::new();
     let options = ResizeOptions::new().resize_alg(ResizeAlg::Convolution(FilterType::Bilinear));
-    if resizer.resize(&src, &mut dest, &options).is_ok() {
+    thread_local! {
+        static RESIZER: std::cell::RefCell<Resizer> = std::cell::RefCell::new(Resizer::new());
+    }
+    let ok = RESIZER.with(|resizer| {
+        resizer
+            .borrow_mut()
+            .resize(&src, &mut dest, &options)
+            .is_ok()
+    });
+    if ok {
         return DecodedImage::rgba([dst_w as usize, dst_h as usize], dest.into_vec());
     }
     nearest(&src, dst_w, dst_h)

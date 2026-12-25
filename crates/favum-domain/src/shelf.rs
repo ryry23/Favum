@@ -89,13 +89,8 @@ impl Shelf {
                     };
                 }
             }
-            let mut unique = Vec::with_capacity(list.len());
-            for entry in list.drain(..) {
-                if !unique.iter().any(|p| p == &entry) {
-                    unique.push(entry);
-                }
-            }
-            *list = unique;
+            let mut seen = std::collections::HashSet::with_capacity(list.len());
+            list.retain(|entry| seen.insert(entry.clone()));
         }
     }
 

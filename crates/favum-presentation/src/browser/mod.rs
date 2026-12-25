@@ -71,9 +71,9 @@ impl Viewer {
                 {
                     if steps != 0 {
                         v.step_thumbnails(steps, cx);
+                        cx.notify();
                     }
                     cx.stop_propagation();
-                    cx.notify();
                     return;
                 }
                 let delta = f32::from(e.delta.pixel_delta(px(44.)).y);
@@ -168,7 +168,7 @@ impl Viewer {
         let generation = self.browser.read(cx).generation();
         let mut grid = self.browser_grid_frame(split, top, generation, cx);
         let scrolling = self.browser.read(cx).scroll_active();
-        let mut image_wanted = Vec::new();
+        let mut image_wanted = Vec::with_capacity(range.len());
         let mut overscan = Vec::new();
         if let Some(c) = contents {
             overscan = collect_overscan(&self.service, &c, &range, count, &grid_layout);
@@ -299,8 +299,10 @@ impl Viewer {
                 )
             });
         }
-        if scrolling {
-            missing.retain(|r| image_wanted.contains(r));
+        if scrolling && !missing.is_empty() {
+            let wanted: std::collections::HashSet<&favum_application::loading::ImageRequest> =
+                image_wanted.iter().collect();
+            missing.retain(|r| wanted.contains(r));
         }
         self.service.request_images(&keep, image_wanted, missing);
     }

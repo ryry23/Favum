@@ -11,7 +11,7 @@ pub(super) fn outline(
     let (stamp, frames) = cached_frames(path, |path| read_zip_images(path, cancelled))?;
     with_zip(path, stamp, open_plain_zip, |archive| {
         let mut sizes = Vec::with_capacity(frames.len());
-        for name in &frames {
+        for name in frames.iter() {
             if cancelled() {
                 return Err(DocumentError::Cancelled);
             }
@@ -51,7 +51,7 @@ fn read_zip_images(
     cancelled: &dyn Fn() -> bool,
 ) -> Result<Vec<String>, DocumentError> {
     let mut archive = open_plain_zip(path)?;
-    let mut frames = Vec::new();
+    let mut frames = Vec::with_capacity(archive.len());
     for i in 0..archive.len() {
         if cancelled() {
             return Err(DocumentError::Cancelled);
@@ -62,14 +62,14 @@ fn read_zip_images(
         if !entry.is_file() {
             continue;
         }
-        let name = entry.name().to_string();
-        if !is_image_name(&name) {
+        let name = entry.name();
+        if !is_image_name(name) {
             continue;
         }
         if entry.encrypted() {
             return Err(DocumentError::Protected);
         }
-        frames.push(name);
+        frames.push(name.to_string());
     }
     if cancelled() {
         return Err(DocumentError::Cancelled);
@@ -94,7 +94,7 @@ fn read_plain_zip(
     if file.size() > imaging::MAX_ALLOC {
         return Err(DocumentError::SizeLimitExceeded);
     }
-    let mut bytes = Vec::new();
+    let mut bytes = Vec::with_capacity((file.size() as usize).min(16 * 1024 * 1024));
     file.take(imaging::MAX_ALLOC + 1)
         .read_to_end(&mut bytes)
         .map_err(|_| DocumentError::Protected)?;

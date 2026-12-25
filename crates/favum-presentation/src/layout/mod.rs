@@ -1,6 +1,15 @@
 pub(super) const ROOT_INDENT: f32 = 8.;
 pub(super) const ROOT_LINE_LEFT: f32 = 19.;
 
+/// Fixed single source-ratio rectangle centered in the frame without heap allocation.
+pub(super) fn fit_rect(width: f32, height: f32, ratio: f32) -> Option<[f32; 4]> {
+    if width <= 0. || height <= 0. || ratio <= 0. {
+        return None;
+    }
+    let h = height.min(width / ratio);
+    let w = ratio * h;
+    Some([(width - w) / 2., (height - h) / 2., w, h])
+}
 /// Fixed source-ratio rectangles. The first ratio is the right image.
 pub(super) fn rects(width: f32, height: f32, ratios: &[f32]) -> Vec<[f32; 4]> {
     let sum: f32 = ratios.iter().sum();

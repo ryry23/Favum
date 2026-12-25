@@ -98,9 +98,12 @@ impl TitleBar {
             false
         }
     }
-    pub(super) fn end_tab_hover(&mut self, index: usize) {
+    pub(super) fn end_tab_hover(&mut self, index: usize) -> bool {
         if self.hover_tab == Some(index) {
             self.clear_tab_hover();
+            true
+        } else {
+            false
         }
     }
     pub(super) fn ready_hover_tab(&mut self, blocked: bool) -> Option<usize> {
@@ -259,14 +262,21 @@ fn nav_button(
             .cursor_pointer()
             .hover(|b| b.bg(rgb(theme::bg_title_button_hover())))
             .on_hover(cx.listener(move |v, over: &bool, _, cx| {
-                v.title_bar.update(cx, |t, _| {
+                let changed = v.title_bar.update(cx, |t, _| {
                     if *over {
+                        let changed = t.hover_nav != Some(i);
                         t.hover_nav = Some(i);
+                        changed
                     } else if t.hover_nav == Some(i) {
                         t.hover_nav = None;
+                        true
+                    } else {
+                        false
                     }
                 });
-                cx.notify();
+                if changed {
+                    cx.notify();
+                }
             }))
             .on_click(cx.listener(move |v, _, _, cx| {
                 v.title_bar.update(cx, |t, _| t.hover_nav = None);
@@ -434,8 +444,14 @@ fn new_home_tab_button(disabled: bool, pressed: bool, cx: &mut Context<Viewer>) 
             )
             .on_hover(cx.listener(|v, over: &bool, _, cx| {
                 if !*over {
-                    v.title_bar.update(cx, |t, _| t.plus_pressed = false);
-                    cx.notify();
+                    let changed = v.title_bar.update(cx, |t, _| {
+                        let was = t.plus_pressed;
+                        t.plus_pressed = false;
+                        was
+                    });
+                    if changed {
+                        cx.notify();
+                    }
                 }
             }))
             .on_click(cx.listener(|v, _, _, cx| {

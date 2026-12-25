@@ -44,7 +44,7 @@ impl ViewerService {
         self.model.tree.is_pending(path)
     }
     pub fn tree_known(&self, path: &Path) -> bool {
-        self.contents(path).is_some() || self.model.tree.contains(path)
+        self.model.tab.browser.contents.contains_key(path) || self.model.tree.contains(path)
     }
     pub fn display_mode(&self) -> DisplayMode {
         self.model.display_mode
@@ -102,7 +102,10 @@ impl ViewerService {
         match &self.model.tab.content {
             super::tab_content::TabContent::Media { .. } => 0,
             super::tab_content::TabContent::Document { frames, .. } => *frames,
-            _ => self.current_contents().map(|c| c.images.len()).unwrap_or(0),
+            _ => self
+                .folder()
+                .and_then(|p| self.model.tab.browser.contents.get(p))
+                .map_or(0, |c| c.images.len()),
         }
     }
     pub fn document_path(&self) -> Option<&PathBuf> {

@@ -18,15 +18,19 @@ impl Viewer {
         Some((root.clone(), folder.clone()))
     }
 
-    fn entry_label(&self, peers: &[PathBuf], path: &Path) -> String {
+    fn entry_label(&self, path: &Path) -> String {
         let name = path
             .file_name()
             .unwrap_or(path.as_os_str())
             .to_string_lossy()
             .into_owned();
-        let duplicate = peers
-            .iter()
-            .filter(|peer| peer.file_name() == path.file_name())
+        let target_name = path.file_name();
+        let duplicate = self
+            .service
+            .view_model()
+            .roots()
+            .filter(|peer| peer.file_name() == target_name)
+            .take(2)
             .count()
             > 1;
         if duplicate {
@@ -61,8 +65,7 @@ impl Viewer {
         sticky: bool,
         cx: &mut Context<Self>,
     ) -> AnyElement {
-        let peers: Vec<_> = self.service.view_model().roots().cloned().collect();
-        let label = self.entry_label(&peers, &path);
+        let label = self.entry_label(&path);
         let active = self.active_nav_target();
         let selected = nav_item::is_nav_selected(active.as_ref(), &path, &path);
         let open = self.service.view_model().is_expanded(&path, &path);
@@ -70,7 +73,7 @@ impl Viewer {
             && self.service.view_model().tree_folders(&path).is_empty();
         let pending = self.service.view_model().tree_pending(&path);
         let toggle = path.clone();
-        let full_path = dunce::simplified(&path).to_string_lossy().into_owned();
+        let tooltip_path = path.clone();
         let mut row = ui::nav_pill(
             (if sticky { "sticky-library" } else { "library" }, i),
             selected,
@@ -78,7 +81,9 @@ impl Viewer {
         .px(px(4.))
         .gap_1()
         .tooltip(move |_, cx| {
-            let text = full_path.clone();
+            let text = dunce::simplified(&tooltip_path)
+                .to_string_lossy()
+                .into_owned();
             cx.new(|_| FullPathTip(text)).into()
         })
         .on_mouse_down(

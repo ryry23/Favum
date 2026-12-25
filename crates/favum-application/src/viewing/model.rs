@@ -132,16 +132,19 @@ impl Model {
         self.shelf.align_root(requested, canonical);
     }
     pub(super) fn reveal_current(&mut self) -> bool {
-        let Some(folder) = self.folder().cloned() else {
+        if self.tab.content.is_home() {
             return false;
-        };
-        let Some(root) = self.tab.root.clone() else {
-            return false;
-        };
-        if self.shelf.roots().iter().any(|r| r == &root) {
-            return self.nav.reveal(&root, &folder);
         }
-        false
+        let Some(root) = self.tab.root.as_deref() else {
+            return false;
+        };
+        if !self.shelf.roots().iter().any(|r| r.as_path() == root) {
+            return false;
+        }
+        let Some(folder) = self.tab.folder() else {
+            return false;
+        };
+        self.nav.reveal(root, folder)
     }
     pub(super) fn can_navigate(&self, step: Step) -> bool {
         if self.picking {

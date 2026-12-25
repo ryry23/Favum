@@ -18,4 +18,11 @@ impl TreeCache {
     pub(super) fn contains(&self, path: &Path) -> bool {
         self.branches.contains_key(path)
     }
+
+    pub(super) fn forget_origin(&mut self, origin: &Path) {
+        self.branches
+            .retain(|path, _| !favum_domain::navigation::contains(origin, path));
+        self.pending
+            .retain(|path| !favum_domain::navigation::contains(origin, path));
+    }
 }

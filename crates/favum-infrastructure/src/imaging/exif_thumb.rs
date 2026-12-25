@@ -56,7 +56,7 @@ fn find_exif_tiff(jpeg: &[u8]) -> Option<&[u8]> {
 
 /// Finds the first APP1 `Exif\0\0` payload inside a JPEG file without reading the whole file.
 fn read_exif_tiff_file(path: &Path) -> Option<Vec<u8>> {
-    let mut file = File::open(path).ok()?;
+    let mut file = std::io::BufReader::with_capacity(8192, File::open(path).ok()?);
     let mut soi = [0u8; 2];
     file.read_exact(&mut soi).ok()?;
     if soi != [0xFF, 0xD8] {
