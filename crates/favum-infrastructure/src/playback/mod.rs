@@ -11,6 +11,8 @@ mod mf;
 #[cfg(windows)]
 mod reader;
 mod state;
+#[cfg(windows)]
+mod sync;
 
 use favum_application::{error::ViewerError, ports::MediaSnapshot};
 use state::Playback;
