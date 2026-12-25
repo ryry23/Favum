@@ -143,14 +143,16 @@ impl Viewer {
         cx: &mut Context<Self>,
     ) {
         self.window_move_from = None;
-        if self.volume.read(cx).is_dragging() {
+        let handled_volume = if self.volume.read(cx).is_dragging() {
             let m = self.controls(footer);
             let y = f32::from(e.position.y);
             let hover = m.in_popup(f32::from(e.position.x), y);
             self.volume.update(cx, |v, _| v.finish_drag(hover));
             self.command(ViewerCommand::SetVolume(m.volume_at(y)), cx);
-            return;
-        }
+            true
+        } else {
+            false
+        };
         self.sidebar.update(cx, |s, _| s.stop_resizing());
         if let Some((is_bookmark, from, to)) = self.home.update(cx, |h, _| h.handle_mouse_up()) {
             let cmd = if is_bookmark {
@@ -166,7 +168,7 @@ impl Viewer {
         });
         self.finish_seek(footer, cx);
         let was_media_click = self.image_pane.update(cx, |p, _| p.take_media_click());
-        if was_media_click {
+        if was_media_click && !handled_volume {
             self.command(ViewerCommand::TogglePlayback, cx);
         }
     }
