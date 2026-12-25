@@ -4,13 +4,9 @@
 
 ## 参照先（SSOT）
 
-- 仕様の正本は `docs/`：
-  - 画面・操作の入口: `docs/SPEC.md`
-  - 用語・コード名: `docs/GLOSSARY.md`
-  - 依存・レイヤー構成: `docs/ARCHITECTURE.md`
-  - 検証方針: `docs/TESTING.md`
-  - 計画一覧: `docs/plans/README.md`
-- 編集ルール・レイヤー制約は `.agents/rules/`、画面制約は `favum-product`、検証は `favum-verify`（`.agents/skills/`）。
+- 仕様の正本は `docs/`：入口 [SPEC.md](docs/SPEC.md)、用語 [GLOSSARY.md](docs/GLOSSARY.md)、構成 [ARCHITECTURE.md](docs/ARCHITECTURE.md)、検証 [TESTING.md](docs/TESTING.md)、計画 [plans/README.md](docs/plans/README.md)。
+- 編集ルール・レイヤー制約は `.agents/rules/`、画面制約は `favum-product`、検証手順・コマンドは `favum-verify`（`.agents/skills/`）。
+- 大きい `docs/` は丸ごと読まず、検索や各文書の先頭目次で必要な節だけ読む。着手時の読み取り確認やファイル読み込みは並列・1 コマンドにまとめる。
 
 ## 着手・ブランチ判断
 
@@ -34,11 +30,8 @@
 
 ## 検証・コミット・PR
 
-- 検証コマンドと範囲の正本は `docs/TESTING.md`（運用入口は `favum-verify` スキル）。コミット条件のゲートはコード変更＝`./verify.ps1 -Fast`、ドキュメントのみ＝`./verify.ps1 -Scope Docs`、リリース前＝`./verify.ps1 -Scope All`。
-- UI目視、実機確認、クリーンPC起動、署名、OS/GPUドライバ依存確認はコミット条件に含めない。未実施項目は隠さず報告する。
-- 1コミット＝機能・関心単位とする。コミット条件は次の両方：
-  - 対象の差分確認済み（ユーザーの未コミット変更を巻き込まない、`.agents/rules/` 違反なし、必要な `docs/GLOSSARY.md` / `docs/SPEC.md` 更新済み）
-  - 上記の検証が成功していること
+- 検証コマンド・範囲・未検証項目の扱いは `favum-verify` と [docs/TESTING.md](docs/TESTING.md) に従う（ゲートはコード＝`./verify.ps1 -Fast`、文書のみ＝`-Scope Docs`、リリース前＝`-Scope All`）。
+- 1コミット＝機能・関心単位とする。差分確認済み（未コミット変更の巻き込みなし、`.agents/rules/` 違反なし、必要な `docs/GLOSSARY.md` / `docs/SPEC.md` 更新済み）かつ上記検証成功のときだけコミットする。
 - コミット対象を1目的に分けられない場合や、検証失敗時はコミットせず理由と差分を報告する。
 - ユーザーがローカル作業のみと指定した場合を除き、作業ブランチでコミットに成功したら `push` する。open な PR が無ければ `gh pr create` で PR を作り、あれば `push` のみ行う。`push` または PR 作成に失敗（未認証等を含む）したら止めて報告する。
 - 完了報告には次の項目を含める：
