@@ -147,7 +147,7 @@
   - 対象: `crates/favum-application/src/viewing/visit/mod.rs:495`
 - [ ] **C-16 [低] `local_step()` + `restore_image()` の二重線形探索解消**
   - 対象: `crates/favum-application/src/viewing/tabs/mod.rs:150-175, 202-207`
-- [ ] **C-17 [低] 存在確認・長さ取得だけの `Arc<FolderContents>` clone 解消**
+- [x] **C-17 [低] 存在確認・長さ取得だけの `Arc<FolderContents>` clone 解消**
   - 対象: `crates/favum-application/src/viewing/queries.rs:47-49, 106-112`, `update.rs:151-158`
 - [x] **C-18 [低] `recompute_units()` の背面タブ遅延再計算**
   - 対象: `crates/favum-application/src/viewing/update.rs:230-237`
@@ -224,7 +224,7 @@
   - 対象: `crates/favum-infrastructure/src/background/mod.rs:125, 155`
 - [ ] **D-20 [塵積] `WorkerBackend` の `scope` を `Arc<Path>` 化**
   - 対象: `crates/favum-infrastructure/src/background/mod.rs:51-57`
-- [ ] **D-21 [塵積] `epub::manifest` の `&str` 化・`percent_decode` の `%` 不在時 `Cow::Borrowed`・`pdf::outline` の `with_capacity` と `file.metadata()`・`archive` の `BufReader`**
+- [x] **D-21 [塵積] `epub::manifest` の `&str` 化・`percent_decode` の `%` 不在時 `Cow::Borrowed`・`pdf::outline` の `with_capacity` と `file.metadata()`・`archive` の `BufReader`**
   - 対象: `crates/favum-infrastructure/src/document/epub.rs:64, 73-91, 141-163`, `archive.rs:18, 76-82`, `pdf.rs:27, 69-70, 165-204`
 - [ ] **D-22 [塵積] `playback` の `cover::extract_cover` 二重 `metadata` 解消・`native_subtype` 遅延評価・`configure_audio` 逐次生成・`Volume` の不要 `snapshot.clone()`**
   - 対象: `crates/favum-infrastructure/src/playback/cover.rs:23-26`, `reader.rs:39-48, 116-117, 160-161, 205-221`, `worker.rs:106-110`

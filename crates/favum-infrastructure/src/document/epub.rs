@@ -146,7 +146,7 @@ fn join_zip(base: &str, href: &str) -> Option<String> {
     } else {
         (
             base.rsplit_once('/').map_or("", |(dir, _)| dir),
-            href.as_str(),
+            href.as_ref(),
         )
     };
     let mut parts: Vec<&str> = base_dir.split('/').filter(|p| !p.is_empty()).collect();
@@ -163,7 +163,10 @@ fn join_zip(base: &str, href: &str) -> Option<String> {
     Some(parts.join("/"))
 }
 
-fn percent_decode(input: &str) -> String {
+fn percent_decode(input: &str) -> std::borrow::Cow<'_, str> {
+    if !input.contains('%') {
+        return std::borrow::Cow::Borrowed(input);
+    }
     let bytes = input.as_bytes();
     let mut out = Vec::with_capacity(bytes.len());
     let mut index = 0;
@@ -182,7 +185,7 @@ fn percent_decode(input: &str) -> String {
         out.push(bytes[index]);
         index += 1;
     }
-    String::from_utf8_lossy(&out).into_owned()
+    std::borrow::Cow::Owned(String::from_utf8_lossy(&out).into_owned())
 }
 
 fn find_zip_entry<'a>(
@@ -203,7 +206,7 @@ fn read_zip(archive: &mut zip::ZipArchive<File>, name: &str) -> Result<Vec<u8>, 
     if file.size() > imaging::MAX_ALLOC {
         return Err(DocumentError::SizeLimitExceeded);
     }
-    let mut bytes = Vec::new();
+    let mut bytes = Vec::with_capacity((file.size() as usize).min(16 * 1024 * 1024));
     file.take(imaging::MAX_ALLOC + 1)
         .read_to_end(&mut bytes)
         .map_err(|e| DocumentError::Io(e.to_string()))?;
