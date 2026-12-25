@@ -15,6 +15,7 @@ impl ViewerService {
         if !matches!(destination, Destination::Restore(..)) {
             self.model.restoring = None;
         }
+        self.model.background_tabs.reset_last_opened();
         self.model.visit_id = self.model.visit_id.next();
         self.model.tab.nav.pending = Some(destination.clone());
         self.model.tab.nav.step = step;

@@ -261,6 +261,7 @@ impl Viewer {
             before_active,
             self.service.view_model().tab_count(),
             self.service.view_model().active_index(),
+            self.service.view_model().last_opened_tab(),
         ) {
             let seq = self.title_bar.update(cx, |t, _| t.start_highlight(index));
             cx.spawn(async move |view, cx| {

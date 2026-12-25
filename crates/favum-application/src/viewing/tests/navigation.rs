@@ -215,12 +215,12 @@ fn left_click_picks_the_nearest_folder_tab() {
     s.poll();
     s.execute(ViewerCommand::BackgroundBookmark("other".into()));
     s.poll();
-    s.execute(ViewerCommand::SelectTab(1));
+    s.execute(ViewerCommand::SelectTab(2));
     assert_eq!(s.tab_count(), 3);
-    assert_eq!(s.active_index(), 1);
+    assert_eq!(s.active_index(), 2);
     s.execute(ViewerCommand::OpenBookmark("shared".into()));
     assert_eq!(s.tab_count(), 3);
-    assert_eq!(s.active_index(), 1);
+    assert_eq!(s.active_index(), 2);
     assert_eq!(s.folder().cloned(), Some("other".into()));
     for index in (0..3).rev() {
         s.execute(ViewerCommand::CloseTab(index));

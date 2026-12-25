@@ -247,13 +247,13 @@ mod tests {
         again.poll();
         assert_eq!(again.tab_count(), 3);
         assert_eq!(again.active_index(), 1);
-        assert_eq!(again.tab_folder(2), Some(&PathBuf::from("r/b")));
-        assert_eq!(again.tab_progress(0), Some((2, 5)));
+        assert_eq!(again.tab_folder(0), Some(&PathBuf::from("r/b")));
+        assert_eq!(again.tab_progress(2), Some((2, 5)));
         assert_eq!(again.tab_progress(1), Some((4, 5)));
         assert!(again.can_navigate(Step::Back));
         again.execute(SelectTab(1));
         assert_eq!(again.restore_position().0, 120.);
-        again.execute(SelectTab(0));
+        again.execute(SelectTab(2));
         assert!(!again.can_navigate(Step::Back));
         for i in (0..4).rev() {
             again.execute(CloseTab(i));

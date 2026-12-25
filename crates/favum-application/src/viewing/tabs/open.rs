@@ -145,6 +145,9 @@ impl ViewerService {
             self.swap_tab(tab);
             return;
         }
+        if foreground {
+            self.model.background_tabs.reset_last_opened();
+        }
         let index = self.model.background_tabs.insert_beside(tab);
         if foreground {
             self.select_tab_with(index, false);

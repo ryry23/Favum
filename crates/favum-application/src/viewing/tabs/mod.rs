@@ -33,6 +33,9 @@ impl ViewerService {
     pub fn tab_pending(&self, i: usize) -> bool {
         self.tab_at(i).is_some_and(TabState::is_placeholder)
     }
+    pub fn last_opened_tab(&self) -> Option<usize> {
+        self.model.background_tabs.last_opened()
+    }
     pub(super) fn tab_preview_target(&self, i: usize) -> Option<crate::ports::TabPreviewTarget> {
         self.tab_at(i)?.preview_target()
     }
