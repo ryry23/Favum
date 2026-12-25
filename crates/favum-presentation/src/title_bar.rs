@@ -3,6 +3,16 @@ use crate::tab_strip::{
     TAB_NEW, TabDrag, TabPreview, tab_highlight_active, tab_margin, tab_tip_ready, tab_width,
 };
 
+pub(super) struct TabDragUpdate {
+    pub x: f32,
+    pub y: f32,
+    pub width: f32,
+    pub split: f32,
+    pub count: usize,
+    pub home_pinned: bool,
+    pub release: bool,
+}
+
 #[derive(Default)]
 pub(super) struct TitleBar {
     pub(super) drag: Option<TabDrag>,
@@ -47,6 +57,74 @@ impl TitleBar {
     pub(super) fn clear_highlight(&mut self) {
         self.highlight_tab = None;
         self.highlight_at = None;
+    }
+    pub(super) fn clear_highlight_if_seq(&mut self, seq: u64) {
+        if self.highlight_seq == seq {
+            self.clear_highlight();
+        }
+    }
+    pub(super) fn begin_tab_drag(&mut self, from: usize, start: f32) {
+        self.drag = Some(TabDrag {
+            from,
+            start,
+            moving: false,
+            slot: None,
+        });
+        self.clear_tab_hover();
+    }
+    pub(super) fn update_tab_drag(&mut self, next: TabDragUpdate) -> Option<Option<ViewerCommand>> {
+        let drag = self.drag.as_mut()?;
+        drag.update(next.x, next.y, next.width, next.split, next.count);
+        drag.clamp_home_pinned(next.home_pinned);
+        if next.release {
+            let drag = self.drag.take().unwrap();
+            Some(if let Some(to) = drag.destination() {
+                Some(ViewerCommand::MoveTab(drag.from, to))
+            } else if !drag.moving {
+                Some(ViewerCommand::SelectTab(drag.from))
+            } else {
+                None
+            })
+        } else {
+            Some(None)
+        }
+    }
+    pub(super) fn begin_tab_hover(&mut self, index: usize) -> bool {
+        if self.hover_tab != Some(index) {
+            self.hover_tab = Some(index);
+            self.tip_at = Some(Instant::now());
+            true
+        } else {
+            false
+        }
+    }
+    pub(super) fn end_tab_hover(&mut self, index: usize) {
+        if self.hover_tab == Some(index) {
+            self.clear_tab_hover();
+        }
+    }
+    pub(super) fn ready_hover_tab(&mut self, blocked: bool) -> Option<usize> {
+        if blocked || self.drag.is_some() {
+            self.clear_tab_hover();
+        }
+        self.hover_tab
+            .filter(|_| tab_tip_ready(self.tip_at, Instant::now()))
+    }
+    pub(super) fn sync_preview_id(
+        &mut self,
+        id: Option<favum_application::ids::PreviewId>,
+        window: &mut Window,
+    ) {
+        if self.preview.id != id {
+            self.preview.clear(window);
+            self.preview.id = id;
+        }
+    }
+    pub(super) fn replace_preview_image(&mut self, image: Arc<RenderImage>, window: &mut Window) {
+        if let Some(old) = self.preview.image.take() {
+            let _ = window.drop_image(old);
+        }
+        self.preview.image = Some(image);
     }
     pub(super) fn on_tab_moved(&mut self, from: usize, to: usize) {
         if let Some(index) = self.highlight_tab {

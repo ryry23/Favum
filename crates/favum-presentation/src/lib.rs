@@ -282,11 +282,7 @@ impl Viewer {
                     .timer(tab_strip::TAB_HIGHLIGHT)
                     .await;
                 view.update(cx, |v, cx| {
-                    v.title_bar.update(cx, |t, _| {
-                        if t.highlight_seq == seq {
-                            t.clear_highlight();
-                        }
-                    });
+                    v.title_bar.update(cx, |t, _| t.clear_highlight_if_seq(seq));
                     cx.notify();
                 })
                 .ok();

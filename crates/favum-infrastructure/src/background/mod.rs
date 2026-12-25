@@ -1,3 +1,5 @@
+mod image_pool;
+use image_pool::ImagePool;
 mod timings;
 mod workers;
 
@@ -12,7 +14,6 @@ use favum_application::{
 };
 use favum_domain::image::ImageList;
 use std::{
-    collections::{HashSet, VecDeque},
     path::PathBuf,
     sync::{
         Arc, Condvar, Mutex,
@@ -28,57 +29,6 @@ use workers::{
 };
 
 type Wake = Arc<dyn Fn() + Send + Sync>;
-
-struct ImagePool {
-    queue: Arc<(Mutex<Queue>, Condvar)>,
-    timings: ImageTimings,
-    display_rx: Option<mpsc::Receiver<BackgroundEvent>>,
-    prefetch_rx: Option<mpsc::Receiver<BackgroundEvent>>,
-}
-
-impl ImagePool {
-    fn replace(&self, display: Vec<ImageRequest>, prefetch: Vec<ImageRequest>) {
-        let (lock, wake) = &*self.queue;
-        let mut queue = lock.lock().unwrap();
-        let mut seen = HashSet::new();
-        let mut fresh = |requests: Vec<ImageRequest>| -> VecDeque<_> {
-            requests
-                .into_iter()
-                .filter(|r| !queue.in_flight.contains(r) && seen.insert(r.clone()))
-                .collect()
-        };
-        let (display, prefetch) = (fresh(display), fresh(prefetch));
-        if super::perf::enabled() {
-            let now = Instant::now();
-            queue.enqueued_at.clear();
-            for req in display.iter().chain(prefetch.iter()) {
-                queue.enqueued_at.insert(req.clone(), now);
-            }
-        }
-        queue.display = display;
-        queue.prefetch = prefetch;
-        drop(queue);
-        wake.notify_all();
-    }
-
-    fn clear_in_flight(&self, events: &[BackgroundEvent]) {
-        let mut queue = self.queue.0.lock().unwrap();
-        for event in events {
-            if let BackgroundEvent::Image(result) = event {
-                queue.in_flight.remove(&result.request);
-            }
-        }
-    }
-
-    fn close(&mut self) {
-        let (lock, wake) = &*self.queue;
-        lock.lock().unwrap().closed = true;
-        wake.notify_all();
-        // Drop receivers so workers blocked in sync_channel::send exit instead of deadlocking on join.
-        self.display_rx.take();
-        self.prefetch_rx.take();
-    }
-}
 
 pub struct WorkerBackend {
     preview: async_channel::Sender<Option<TabPreviewRequest>>,

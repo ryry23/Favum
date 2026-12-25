@@ -1,9 +1,9 @@
-use super::ViewerService;
+use super::{model::Model, update::save_settings, visit};
 use crate::{
     effect::{Effect, MediaEffect},
     error::ViewerError,
     ids::Generation,
-    ports::MediaSnapshot,
+    ports::{MediaSnapshot, SettingsStore},
     settings::{trim_media_positions, volume},
 };
 use favum_domain::viewing::Direction;
@@ -186,96 +186,104 @@ impl MediaState {
     }
 }
 
-impl ViewerService {
-    pub(super) fn media_neighbor(&self, direction: Direction) -> Option<&PathBuf> {
-        let media = &self.model.tab.current()?.media;
-        let path = self.model.tab.content.media_path()?;
-        let index = media.iter().position(|p| p == path)?;
-        media.get(match direction {
-            Direction::Previous => index.checked_sub(1)?,
-            Direction::Next => index + 1,
-        })
+pub(super) fn media_neighbor(model: &Model, direction: Direction) -> Option<&PathBuf> {
+    let media = &model.tab.current()?.media;
+    let path = model.tab.content.media_path()?;
+    let index = media.iter().position(|p| p == path)?;
+    media.get(match direction {
+        Direction::Previous => index.checked_sub(1)?,
+        Direction::Next => index + 1,
+    })
+}
+
+pub(super) fn step_media(
+    model: &mut Model,
+    store: &mut dyn SettingsStore,
+    direction: Direction,
+    autoplay: bool,
+) -> bool {
+    step_media_inner(model, store, direction, autoplay, true)
+}
+
+fn step_media_inner(
+    model: &mut Model,
+    store: &mut dyn SettingsStore,
+    direction: Direction,
+    autoplay: bool,
+    record_current: bool,
+) -> bool {
+    let Some(path) = media_neighbor(model, direction).cloned() else {
+        return false;
+    };
+    if record_current && let Some(current) = model.tab.content.media_path().cloned() {
+        let pos = model.media_state.snapshot().position;
+        model.media_state.record_position(current, pos);
     }
-    pub fn can_step_media(&self, direction: Direction) -> bool {
-        self.viewing_media() && self.media_neighbor(direction).is_some()
+    if record_current {
+        visit::suspend(model);
+    } else {
+        visit::suspend_without_recording(model);
     }
-    pub(super) fn step_media(&mut self, direction: Direction, autoplay: bool) -> bool {
-        self.step_media_inner(direction, autoplay, true)
+    model.tab.browser.selection = model.tab.current().and_then(|c| c.index_of(&path));
+    model.tab.show_media(path, false);
+    visit::activate(model);
+    model.error = None;
+    model.media_state.start_from_beginning();
+    model.media_state.set_autoplay(autoplay);
+    save_settings(model, store);
+    true
+}
+
+pub(super) fn record_current_media_position(model: &mut Model) {
+    if let Some(path) = model.tab.content.media_path().cloned() {
+        let pos = model.media_state.snapshot().position;
+        model.media_state.record_position(path, pos);
     }
-    fn step_media_inner(
-        &mut self,
-        direction: Direction,
-        autoplay: bool,
-        record_current: bool,
-    ) -> bool {
-        let Some(path) = self.media_neighbor(direction).cloned() else {
-            return false;
-        };
-        if record_current && let Some(current) = self.model.tab.content.media_path().cloned() {
-            let pos = self.model.media_state.snapshot().position;
-            self.model.media_state.record_position(current, pos);
+}
+
+pub(super) fn change_volume(model: &mut Model, store: &mut dyn SettingsStore, next: f32) {
+    let Some(next) = model.media_state.set_volume(next) else {
+        return;
+    };
+    model
+        .effects
+        .push(Effect::Media(MediaEffect::SetVolume(next)));
+    save_settings(model, store);
+}
+
+pub(super) fn apply_media_snapshot(
+    model: &mut Model,
+    store: &mut dyn SettingsStore,
+    snapshot: MediaSnapshot,
+) {
+    if !model.viewing_media() {
+        return;
+    }
+    if snapshot.generation != model.loading.generation()
+        || model.tab.content.media_path() != Some(&snapshot.path)
+    {
+        return;
+    }
+    let ended_path = snapshot.path.clone();
+    match model.media_state.accept(snapshot) {
+        Accepted::Error(error) => {
+            model.error = Some(error);
         }
-        if record_current {
-            self.suspend();
-        } else {
-            self.suspend_without_recording();
-        }
-        self.model.tab.browser.selection = self.model.tab.current().and_then(|c| c.index_of(&path));
-        self.model.tab.show_media(path, false);
-        self.activate();
-        self.model.error = None;
-        self.model.media_state.start_from_beginning();
-        self.model.media_state.set_autoplay(autoplay);
-        self.save();
-        true
-    }
-    pub(super) fn record_current_media_position(&mut self) {
-        if let Some(path) = self.model.tab.content.media_path().cloned() {
-            let pos = self.model.media_state.snapshot().position;
-            self.model.media_state.record_position(path, pos);
-        }
-    }
-    pub(super) fn change_volume(&mut self, next: f32) {
-        let Some(next) = self.model.media_state.set_volume(next) else {
-            return;
-        };
-        self.model
-            .effects
-            .push(Effect::Media(MediaEffect::SetVolume(next)));
-        self.save();
-    }
-    pub(super) fn apply_media_snapshot(&mut self, snapshot: MediaSnapshot) {
-        if !self.viewing_media() {
-            return;
-        }
-        if snapshot.generation != self.model.loading.generation()
-            || self.model.tab.content.media_path() != Some(&snapshot.path)
-        {
-            return;
-        }
-        let ended_path = snapshot.path.clone();
-        match self.model.media_state.accept(snapshot) {
-            Accepted::Error(error) => {
-                self.model.error = Some(error);
+        Accepted::Ended => {
+            model.media_state.remove_position(&ended_path);
+            if !step_media_inner(model, store, Direction::Next, true, false) {
+                save_settings(model, store);
             }
-            Accepted::Ended => {
-                self.model.media_state.remove_position(&ended_path);
-                if !self.step_media_inner(Direction::Next, true, false) {
-                    self.save();
-                }
-            }
-            Accepted::Ready { seek, play } => {
-                if let Some(pos) = seek {
-                    self.model
-                        .effects
-                        .push(Effect::Media(MediaEffect::Seek(pos)));
-                }
-                if play {
-                    self.model.effects.push(Effect::Media(MediaEffect::Play));
-                }
-            }
-            Accepted::None => {}
         }
+        Accepted::Ready { seek, play } => {
+            if let Some(pos) = seek {
+                model.effects.push(Effect::Media(MediaEffect::Seek(pos)));
+            }
+            if play {
+                model.effects.push(Effect::Media(MediaEffect::Play));
+            }
+        }
+        Accepted::None => {}
     }
 }
 

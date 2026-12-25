@@ -160,12 +160,44 @@ fn prepare(mode: ActiveMode) -> (ViewerService, Rc<RefCell<FakeIo>>, Rc<RefCell<
     (s, io, saved)
 }
 
+fn check_picking_cases(cases: &[(&str, ActiveMode, ViewerCommand)]) {
+    for (case, mode, cmd) in cases {
+        let expected_allowed = allowed_while_picking(cmd);
+        let (mut s, io, saved) = prepare(*mode);
+        let before_state = snapshot(&s);
+        let before_writes = saved.borrow().writes;
+
+        let cmd_copy = cmd.clone();
+
+        s.execute(cmd_copy);
+        let calls = io.borrow_mut().take_calls();
+        let after_state = snapshot(&s);
+        let after_writes = saved.borrow().writes;
+
+        if !expected_allowed {
+            assert_eq!(
+                after_state, before_state,
+                "{case}: state changed while picking"
+            );
+            assert_eq!(
+                calls,
+                Vec::<Call>::new(),
+                "{case}: port called while picking"
+            );
+            assert_eq!(
+                after_writes, before_writes,
+                "{case}: settings saved while picking"
+            );
+        } else {
+            let changed =
+                after_state != before_state || !calls.is_empty() || after_writes != before_writes;
+            assert!(changed, "{case}: allowed command had no observable effect");
+        }
+    }
+}
+
 #[test]
-#[expect(
-    clippy::too_many_lines,
-    reason = "全 ViewerCommand バリアントの許可表を1つの表駆動テストで網羅している"
-)]
-fn picking_permission_table_covers_every_command_variant() {
+fn picking_permission_table_navigation_and_shelf() {
     let cases: &[(&str, ActiveMode, ViewerCommand)] = &[
         (
             "OpenRoot",
@@ -263,6 +295,13 @@ fn picking_permission_table_covers_every_command_variant() {
             ActiveMode::List,
             ViewerCommand::OpenInExplorer("root/sub".into()),
         ),
+    ];
+    check_picking_cases(cases);
+}
+
+#[test]
+fn picking_permission_table_tabs_viewing_and_media() {
+    let cases: &[(&str, ActiveMode, ViewerCommand)] = &[
         ("PickFolder", ActiveMode::List, ViewerCommand::PickFolder),
         ("SelectTab", ActiveMode::List, ViewerCommand::SelectTab(1)),
         ("MoveTab", ActiveMode::List, ViewerCommand::MoveTab(0, 1)),
@@ -325,40 +364,7 @@ fn picking_permission_table_covers_every_command_variant() {
             ViewerCommand::SetVolume(0.4),
         ),
     ];
-
-    for (case, mode, cmd) in cases {
-        let expected_allowed = allowed_while_picking(cmd);
-        let (mut s, io, saved) = prepare(*mode);
-        let before_state = snapshot(&s);
-        let before_writes = saved.borrow().writes;
-
-        let cmd_copy = cmd.clone();
-
-        s.execute(cmd_copy);
-        let calls = io.borrow_mut().take_calls();
-        let after_state = snapshot(&s);
-        let after_writes = saved.borrow().writes;
-
-        if !expected_allowed {
-            assert_eq!(
-                after_state, before_state,
-                "{case}: state changed while picking"
-            );
-            assert_eq!(
-                calls,
-                Vec::<Call>::new(),
-                "{case}: port called while picking"
-            );
-            assert_eq!(
-                after_writes, before_writes,
-                "{case}: settings saved while picking"
-            );
-        } else {
-            let changed =
-                after_state != before_state || !calls.is_empty() || after_writes != before_writes;
-            assert!(changed, "{case}: allowed command had no observable effect");
-        }
-    }
+    check_picking_cases(cases);
 }
 
 #[test]
