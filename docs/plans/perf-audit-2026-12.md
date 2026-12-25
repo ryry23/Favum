@@ -201,7 +201,7 @@
   - 対象: `crates/favum-infrastructure/src/document/mod.rs:64-112`, `archive.rs:63-100`, `epub.rs:202-209`
 - [x] **D-9 [中] `document::cache::insert_cached_index` の 64 件超過時全 `clear()` を改善**
   - 対象: `crates/favum-infrastructure/src/document/cache.rs:107-112`
-- [ ] **D-10 [中] `playback::worker` の 8ms 毎 `snapshot()` クローンと `publish_if_changed` 先行差分判定**
+- [x] **D-10 [中] `playback::worker` の 8ms 毎 `snapshot()` クローンと `publish_if_changed` 先行差分判定**
   - 対象: `crates/favum-infrastructure/src/playback/worker.rs:23-24, 128`, `state.rs:44-61`
 - [x] **D-11 [中] `playback` 音声サンプルのスクラッチ再利用・`VecDeque::extend` 改善・`resize` 化**
   - 対象: `crates/favum-infrastructure/src/playback/reader.rs:451-501`, `mf.rs:100-120`, `audio_stream.rs:84-99`, `sync.rs:146`

@@ -41,6 +41,17 @@ impl Playback {
         self.error = Some(error);
     }
 
+    pub(super) fn snapshot_differs(&self, current: &MediaSnapshot) -> bool {
+        let position = self.position.min(self.duration.max(0.));
+        current.playing != self.playing
+            || current.ended != self.ended()
+            || current.frame_id != self.frame_id
+            || (current.position - position).abs() >= 0.016
+            || current.error.is_some() != self.error.is_some()
+            || (self.error.is_some()
+                && current.error != self.error.as_ref().map(PlaybackError::to_viewer_error))
+    }
+
     pub(super) fn snapshot(&self, volume: f32) -> MediaSnapshot {
         MediaSnapshot {
             generation: Generation::new(self.generation),
