@@ -42,10 +42,10 @@ impl NavExpand {
         }
     }
     pub fn expand_root(&mut self, origin: PathBuf) {
-        let prev = self.expanded_root.replace(origin.clone());
-        if let Some(prev) = prev
-            && prev != origin
-        {
+        if self.expanded_root.as_deref() == Some(origin.as_path()) {
+            return;
+        }
+        if let Some(prev) = self.expanded_root.replace(origin) {
             self.branches.remove(&prev);
         }
     }
@@ -64,11 +64,17 @@ impl NavExpand {
             return false;
         }
         let mut changed = self.expanded_root.as_deref() != Some(origin);
-        self.expand_root(origin.to_path_buf());
+        if changed {
+            self.expand_root(origin.to_path_buf());
+        }
         if path == origin {
             return changed;
         }
-        let open = self.branches.entry(origin.to_path_buf()).or_default();
+        let open = if let Some(existing) = self.branches.get_mut(origin) {
+            existing
+        } else {
+            self.branches.entry(origin.to_path_buf()).or_default()
+        };
         for ancestor in path.ancestors().skip(1) {
             if ancestor == origin {
                 break;

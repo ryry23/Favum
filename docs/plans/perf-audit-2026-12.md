@@ -155,7 +155,7 @@
   - 対象: `crates/favum-application/src/viewing/update.rs:365-395`
 - [ ] **C-20 [低] `cover_image()` / `tab_label()` / `error()` の毎度所有型確保解消**
   - 対象: `crates/favum-application/src/viewing/queries.rs:64-66, 131-138, 164-169`
-- [ ] **C-21 [塵積] `align_root()` の O(N²) 重複排除を `HashSet` 化**
+- [x] **C-21 [塵積] `align_root()` の O(N²) 重複排除を `HashSet` 化**
   - 対象: `crates/favum-domain/src/shelf.rs:94-101`
 - [ ] **C-22 [塵積] `TabState` の `remember` + `record_image` 二重 clone と `nav.arrived` 借用化**
   - 対象: `crates/favum-application/src/viewing/tab.rs:56-60, 76-82, 104-145`
@@ -165,15 +165,15 @@
   - 対象: `crates/favum-application/src/viewing/media.rs:181-189`
 - [x] **C-25 [塵積] `MediaState::accept()` の不要な `error.clone()`**
   - 対象: `crates/favum-application/src/viewing/media.rs:132-136`
-- [ ] **C-26 [塵積] `reveal_current()` の事前 clone 解消**
+- [x] **C-26 [塵積] `reveal_current()` の事前 clone 解消**
   - 対象: `crates/favum-application/src/viewing/model.rs:133-143`
-- [ ] **C-27 [塵積] `NavExpand::expand_root()` / `reveal()` の不要 clone**
+- [x] **C-27 [塵積] `NavExpand::expand_root()` / `reveal()` の不要 clone**
   - 対象: `crates/favum-application/src/settings/nav.rs:43-50, 64-72`
 - [ ] **C-28 [塵積] `request_cover()` の `pending_covers.contains` + `insert` 二重検索**
   - 対象: `crates/favum-application/src/viewing/update.rs:171-180`
 - [ ] **C-29 [塵積] `push_closed()` の `Vec::remove(0)` を `VecDeque` 化**
   - 対象: `crates/favum-application/src/viewing/background_tabs/mod.rs:256-267`
-- [ ] **C-30 [塵積] `close_tab` の `Closed::LastOne` での `visit::suspend` 二重呼び出し削除**
+- [x] **C-30 [塵積] `close_tab` の `Closed::LastOne` での `visit::suspend` 二重呼び出し削除**
   - 対象: `crates/favum-application/src/viewing/tabs/mod.rs:78-82`
 - [ ] **C-31 [塵積] `snapshot_active()` の重複ルックアップ整理**
   - 対象: `crates/favum-application/src/viewing/restore/mod.rs:94-95`
