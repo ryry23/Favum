@@ -1,6 +1,6 @@
 # 検証方針
 
-画面を操作しなくても判断できる動作はRustテストに置き、実画面では描画とOSとの接続を確認する。日常の合格線とコミット条件は `./verify.ps1 -Fast`（整形・Clippy・対象テスト。release の EXE ビルドは省略）。ドキュメントのみは Docs 範囲。コミット前に release ビルドや実画面確認は必須にしない。実画面確認はリリース前または明示依頼時に行い、未実施は未検証の項目として報告する。新しいテスト用依存は追加しない。Rust、リンカー、`fxc.exe` は `./scripts/setup-toolchain.ps1` がリポジトリ内の gitignore 済み `toolchain/` へ置き、PATH は変えない。`verify.ps1` と `build.ps1` はそのフォルダを実行中だけ使う。Clippy は自パッケージだけを検査し、依存の release ビルドはテストと共有する。GitHub Actions のランナーだけは、ワークフロー内の `rustup` を許す。
+画面を操作しなくても判断できる動作はRustテストに置き、実画面では描画とOSとの接続を確認する。日常の合格線とコミット条件は `./verify.ps1 -Fast`（整形・Clippy・対象テスト。release の EXE ビルドは省略）。ドキュメントのみは Docs 範囲。コミット前に release ビルドや実画面確認は必須にしない。実画面確認はリリース前または明示依頼時に行い、未実施は未検証の項目として報告する。新しいテスト用依存は追加しない。Rust、リンカー、`fxc.exe` は `./scripts/setup-toolchain.ps1` がリポジトリ内の gitignore 済み `toolchain/` へ置き、PATH は変えない。`verify.ps1` と `build.ps1` はそのフォルダを実行中だけ使う。継承した `CARGO_TARGET_DIR` は外し、成果物はワークスペースの `target` フォルダへ置く。Clippy は自パッケージだけを検査し、依存の release ビルドはテストと共有する。GitHub Actions のランナーだけは、ワークフロー内の `rustup` を許す。
 
 ## 通常の手順
 

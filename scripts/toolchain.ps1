@@ -6,6 +6,8 @@ function Get-FavumToolchain {
 }
 
 function Use-FavumToolchain {
+    # Cargo's default output is <workspace>/target. Drop inherited redirects.
+    Remove-Item Env:CARGO_TARGET_DIR -ErrorAction SilentlyContinue
     $portable = Get-FavumToolchain
     if (-not (Test-Path (Join-Path $portable 'cargo\bin\cargo.exe'))) { return $false }
     $env:RUSTUP_HOME = Join-Path $portable 'rustup'
