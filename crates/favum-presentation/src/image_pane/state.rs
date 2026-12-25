@@ -1,14 +1,45 @@
+use super::super::image_cache::CachedAnimation;
 use super::super::*;
-use favum_application::loading::AnimationFrame;
 
 const WHEEL_COOLDOWN_MS: u128 = 100;
 
 pub(super) struct SlotAnimation {
     pub(super) request: favum_application::loading::ImageRequest,
-    pub(super) frames: Arc<Vec<AnimationFrame>>,
+    pub(super) animation: Arc<CachedAnimation>,
     pub(super) index: usize,
     pub(super) next_at: Instant,
-    pub(super) current_image: Option<Arc<RenderImage>>,
+    /// Cached `RenderImage`s for frames 1..N (frame 0 reuses `ImageCache`).
+    pub(super) images: Vec<Option<Arc<RenderImage>>>,
+}
+
+impl SlotAnimation {
+    pub(super) fn frame_count(&self) -> usize {
+        1 + self.animation.frames.len()
+    }
+
+    pub(super) fn delay_ms(&self, index: usize) -> u32 {
+        if index == 0 {
+            self.animation.first_delay_ms
+        } else {
+            self.animation.frames[index - 1].delay_ms
+        }
+    }
+
+    pub(super) fn current_image(&self) -> Option<Arc<RenderImage>> {
+        if self.index == 0 {
+            None
+        } else {
+            self.images[self.index - 1].clone()
+        }
+    }
+
+    pub(super) fn release_images(&mut self, window: &mut Window) {
+        for slot in &mut self.images {
+            if let Some(image) = slot.take() {
+                let _ = window.drop_image(image);
+            }
+        }
+    }
 }
 
 pub(crate) struct ImagePane {
@@ -45,10 +76,8 @@ impl ImagePane {
     pub fn clear_animations(&mut self, window: &mut Window) {
         self.anim_task = None;
         self.anim_wake_at = None;
-        for slot in self.animations.drain(..) {
-            if let Some(image) = slot.current_image {
-                let _ = window.drop_image(image);
-            }
+        for mut slot in self.animations.drain(..) {
+            slot.release_images(window);
         }
     }
 

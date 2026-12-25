@@ -13,10 +13,14 @@ type ResolveKey = (
     std::path::PathBuf,
     Option<u32>,
 );
+pub(super) struct CachedAnimation {
+    pub(super) first_delay_ms: u32,
+    pub(super) frames: Vec<AnimationFrame>,
+}
 #[derive(Default)]
 pub(super) struct ImageCache {
     ready: HashMap<ImageRequest, Arc<RenderImage>>,
-    animations: HashMap<ImageRequest, Arc<Vec<AnimationFrame>>>,
+    animations: HashMap<ImageRequest, Arc<CachedAnimation>>,
     ready_by_asset: HashMap<ResolveKey, Vec<ImageRequest>>,
     errors: HashSet<ImageRequest>,
     previous_frame: Vec<ImageRequest>,
@@ -73,7 +77,13 @@ impl ImageCache {
                         );
                         let req = result.request.clone();
                         if !image.frames.is_empty() {
-                            self.animations.insert(req.clone(), Arc::new(image.frames));
+                            self.animations.insert(
+                                req.clone(),
+                                Arc::new(CachedAnimation {
+                                    first_delay_ms: image.first_frame_delay_ms,
+                                    frames: image.frames,
+                                }),
+                            );
                         } else {
                             self.animations.remove(&req);
                         }
@@ -114,7 +124,7 @@ impl ImageCache {
     pub fn get(&self, r: &ImageRequest) -> Option<Arc<RenderImage>> {
         self.ready.get(r).cloned()
     }
-    pub fn animation(&self, r: &ImageRequest) -> Option<Arc<Vec<AnimationFrame>>> {
+    pub fn animation(&self, r: &ImageRequest) -> Option<Arc<CachedAnimation>> {
         self.animations.get(r).cloned()
     }
     pub fn failed(&self, r: &ImageRequest) -> bool {
@@ -174,10 +184,9 @@ impl ImageCache {
             || max_rgba_bytes(r.width, r.height),
             |image| {
                 let base = image.as_bytes(0).map_or(0, <[u8]>::len) as u64;
-                let extra = self
-                    .animations
-                    .get(r)
-                    .map_or(0, |frames| frames.iter().map(|f| f.rgba.len() as u64).sum());
+                let extra = self.animations.get(r).map_or(0, |anim| {
+                    anim.frames.iter().map(|f| f.rgba.len() as u64).sum()
+                });
                 base.saturating_add(extra)
             },
         )

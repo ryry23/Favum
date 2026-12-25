@@ -55,8 +55,10 @@ pub struct DecodedImage {
     pub rgba: Vec<u8>,
     pub order: PixelOrder,
     /// Multi-frame animation data (populated only for animated GIF display requests).
-    /// When non-empty, contains all frames including frame 0 with their normalized delays.
+    /// Frame 0 is stored in `rgba`; `frames` holds frames 1..N when non-empty.
     pub frames: Vec<AnimationFrame>,
+    /// Delay in milliseconds for frame 0 when `frames` is non-empty.
+    pub first_frame_delay_ms: u32,
 }
 impl DecodedImage {
     pub fn rgba(size: [usize; 2], rgba: Vec<u8>) -> Self {
@@ -65,6 +67,7 @@ impl DecodedImage {
             rgba,
             order: PixelOrder::Rgba,
             frames: Vec::new(),
+            first_frame_delay_ms: 0,
         }
     }
     /// Swap channels on the calling thread. The composition root asks for BGRA.
