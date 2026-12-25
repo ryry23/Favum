@@ -1,3 +1,4 @@
+use super::{media, tabs, visit};
 use crate::{
     effect::{Effect, MediaEffect},
     ids::VisitId,
@@ -112,7 +113,7 @@ impl ViewerService {
             .push(Effect::Media(MediaEffect::SetVolume(initial_volume)));
         service.flush_effects();
         if let Some(root) = restored {
-            service.start(Destination::Restore(root, folder), None);
+            visit::start(&mut service.model, Destination::Restore(root, folder), None);
         } else {
             service.model.tab.content = super::tab_content::TabContent::Home;
             if let Some((root, tab_folder)) = service
@@ -121,11 +122,16 @@ impl ViewerService {
                 .as_ref()
                 .and_then(super::restore::Restore::first_root_target)
             {
-                service.start(Destination::Restore(root, Some(tab_folder)), None);
+                visit::start(
+                    &mut service.model,
+                    Destination::Restore(root, Some(tab_folder)),
+                    None,
+                );
             } else {
                 service.model.restoring = None;
             }
         }
+        service.flush_effects();
         service
     }
 
@@ -176,12 +182,14 @@ impl ViewerService {
                         self.execute(ViewerCommand::OpenRoot(path));
                     }
                 }
-                BackgroundEvent::Media(snapshot) => self.apply_media_snapshot(snapshot),
+                BackgroundEvent::Media(snapshot) => {
+                    media::apply_media_snapshot(&mut self.model, &mut *self.store, snapshot);
+                }
                 BackgroundEvent::SaveFailed(error) => self.model.error = Some(error),
-                other => self.adopt(other),
+                other => visit::adopt(&mut self.model, &mut *self.runner, &mut *self.store, other),
             }
         }
-        self.settle();
+        visit::settle(&mut self.model);
         self.flush_effects();
         images
     }
@@ -190,14 +198,6 @@ impl ViewerService {
         self.model
             .shelf
             .can_explore(self.root().map(PathBuf::as_path), path)
-    }
-    pub(super) fn root_for(&self, path: &Path) -> Option<PathBuf> {
-        self.model
-            .shelf
-            .root_for(self.root().map(PathBuf::as_path), path)
-    }
-    pub(super) fn remember_recent(&mut self, path: PathBuf) {
-        self.model.shelf.remember_recent(path);
     }
     pub(super) fn add_bookmark(&mut self, path: PathBuf) {
         if self.model.shelf.add_bookmark(path) {
@@ -227,8 +227,8 @@ impl ViewerService {
         let mut tab = self.tab_count();
         while tab > 0 {
             tab -= 1;
-            if self.tab_at(tab).and_then(|state| state.root.as_ref()) == Some(&path) {
-                self.close_tab(tab);
+            if self.model.tab_at(tab).and_then(|state| state.root.as_ref()) == Some(&path) {
+                tabs::close_tab(&mut self.model, &mut *self.store, tab);
             }
         }
         if self
@@ -242,110 +242,40 @@ impl ViewerService {
     }
     pub(super) fn open_nav(&mut self, path: PathBuf) {
         self.model.tab.pending_from_home = Some(self.model.tab.content.is_home());
-        self.start(Destination::Root(path), None);
+        visit::start(&mut self.model, Destination::Root(path), None);
     }
     pub(super) fn open_bookmark(&mut self, path: PathBuf) {
         self.model.tab.pending_from_home = Some(self.model.tab.content.is_home());
         if let Some(origin) = self.model.shelf.root_origin(&path).map(Path::to_path_buf) {
             if origin == path {
-                self.start(Destination::Root(path), None);
+                visit::start(&mut self.model, Destination::Root(path), None);
             } else {
-                self.start(Destination::Folder(origin, path), None);
+                visit::start(&mut self.model, Destination::Folder(origin, path), None);
             }
         } else {
             // Outside library roots: open as temporary root without adding to library roots.
-            self.start(Destination::Root(path), None);
+            visit::start(&mut self.model, Destination::Root(path), None);
         }
     }
     pub(super) fn toggle_nav(&mut self, path: PathBuf) {
-        let Some(origin) = self.origin_in(&path) else {
+        let Some(origin) = self.model.origin_in(&path) else {
             return;
         };
         self.model.nav.toggle(&origin, &path);
         self.save();
     }
-    pub(super) fn origin_in(&self, path: &Path) -> Option<PathBuf> {
-        self.model.shelf.root_origin(path).map(Path::to_path_buf)
-    }
-    pub(super) fn reveal_current(&mut self) -> bool {
-        let Some(folder) = self.folder().cloned() else {
-            return false;
-        };
-        let Some(root) = self.model.tab.root.clone() else {
-            return false;
-        };
-        if self.model.shelf.roots().iter().any(|r| r == &root) {
-            return self.model.nav.reveal(&root, &folder);
-        }
-        false
-    }
-    pub(super) fn reset_to_home(&mut self) {
-        self.suspend();
-        self.model.tab.root = None;
-        self.model.tab.nav = Default::default();
-        self.model.tab.from_home = false;
-        self.model.tab.pending_from_home = None;
-        self.model.tab.home_trail = super::tab::HomeTrail::None;
-        self.model.tab.content = super::tab_content::TabContent::Home;
-        self.model.tab.browser.selection = None;
-        self.activate();
-    }
-    pub(super) fn show_home(&mut self) {
-        self.suspend();
-        self.model.tab.nav.history.discard_forward();
-        let resume = std::mem::replace(
-            &mut self.model.tab.content,
-            super::tab_content::TabContent::Home,
-        );
-        self.model.tab.home_trail = super::tab::HomeTrail::Resume(resume);
-        self.activate();
-    }
-    pub(super) fn leave_home(&mut self) {
-        let super::tab::HomeTrail::Resume(resume) =
-            std::mem::replace(&mut self.model.tab.home_trail, super::tab::HomeTrail::Ahead)
-        else {
-            self.model.tab.home_trail = super::tab::HomeTrail::None;
-            return;
-        };
-        self.suspend();
-        self.model.tab.content = resume;
-        self.activate();
-        self.save();
-    }
-    pub(super) fn open_home(&mut self) {
-        if self.model.picking {
-            return;
-        }
-        if self.tab_count() == 0 {
-            self.model.tab = super::tab::TabState {
-                content: super::tab_content::TabContent::Home,
-                ..Default::default()
-            };
-            self.activate();
-            self.save();
-            return;
-        }
-        if self.model.tab.content.is_home() {
-            return;
-        }
-        self.show_home();
-        self.save();
-    }
-    pub(super) fn align_root(&mut self, requested: &Path, canonical: &Path) {
-        self.model.shelf.align_root(requested, canonical);
-    }
     pub(super) fn open_registered(&mut self, path: PathBuf) {
         self.model.shelf.register_root(path.clone());
         if self.root() == Some(&path) {
             if self.folder() != Some(&path) || self.model.tab.content.is_viewing() {
-                self.go_to(path, None);
+                visit::go_to(&mut self.model, &mut *self.store, path, None);
             } else {
-                self.remember_recent(path);
+                self.model.remember_recent(path);
                 self.save();
             }
         } else {
             self.model.tab.pending_from_home = Some(false);
-            self.start(Destination::Root(path), None);
+            visit::start(&mut self.model, Destination::Root(path), None);
         }
     }
 }
@@ -353,7 +283,7 @@ impl ViewerService {
 impl Drop for ViewerService {
     fn drop(&mut self) {
         // Panic-time persistence suppression is enforced by SettingsStore in Infrastructure.
-        self.record_current_media_position();
+        media::record_current_media_position(&mut self.model);
         if self.root().is_some()
             || !self.model.shelf.roots().is_empty()
             || !self.model.shelf.bookmarks().is_empty()

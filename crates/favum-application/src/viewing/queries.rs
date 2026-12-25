@@ -1,56 +1,23 @@
-use super::{ViewerService, ViewerState, tab_content::TabContent};
+use super::{TabKind, ViewerService, ViewerState, media, tab::TabState};
 use crate::{browsing::FolderContents, loading::ImageRequest, ports::MediaSnapshot};
-use favum_domain::{navigation::Step, viewing::DisplayMode};
+use favum_domain::{
+    navigation::Step,
+    viewing::{Direction, DisplayMode},
+};
 use std::{
     path::{Path, PathBuf},
     sync::Arc,
 };
 
-static EMPTY_VIEWER: ViewerState = ViewerState {
-    selected: None,
-    viewing: false,
-    units: None,
-    metadata_pending: false,
-    frames_settled: false,
-    metadata: Vec::new(),
-};
-static MEDIA_VIEWER: ViewerState = ViewerState {
-    selected: Some(0),
-    viewing: true,
-    units: None,
-    metadata_pending: false,
-    frames_settled: false,
-    metadata: Vec::new(),
-};
-
 impl ViewerService {
     pub fn state(&self) -> &ViewerState {
-        match &self.model.tab.content {
-            TabContent::Image(v) | TabContent::Document { viewer: v, .. } => v,
-            TabContent::Media { .. } => &MEDIA_VIEWER,
-            TabContent::Folder | TabContent::Home => &EMPTY_VIEWER,
-        }
-    }
-    pub(super) fn state_mut(&mut self) -> &mut ViewerState {
-        self.model
-            .tab
-            .content
-            .viewer_mut()
-            .expect("viewer state mut requires Image or Document tab content")
+        self.model.state()
     }
     pub fn folder(&self) -> Option<&PathBuf> {
-        if self.model.tab.content.is_home() {
-            None
-        } else {
-            self.model.tab.folder()
-        }
+        self.model.folder()
     }
     pub fn root(&self) -> Option<&PathBuf> {
-        if self.model.tab.content.is_home() {
-            None
-        } else {
-            self.model.tab.root.as_ref()
-        }
+        self.model.root()
     }
     pub fn bookmarks(&self) -> impl Iterator<Item = &PathBuf> {
         self.model.shelf.bookmarks().iter()
@@ -133,8 +100,8 @@ impl ViewerService {
     }
     pub fn view_count(&self) -> usize {
         match &self.model.tab.content {
-            TabContent::Media { .. } => 0,
-            TabContent::Document { frames, .. } => *frames,
+            super::tab_content::TabContent::Media { .. } => 0,
+            super::tab_content::TabContent::Document { frames, .. } => *frames,
             _ => self.current_contents().map(|c| c.images.len()).unwrap_or(0),
         }
     }
@@ -181,41 +148,43 @@ impl ViewerService {
         (self.model.tab.nav.offset, self.model.tab.nav.reveal)
     }
     pub fn can_navigate(&self, step: Step) -> bool {
-        if self.model.picking {
-            return false;
-        }
-        if step == Step::Up && self.model.tab.content.is_viewing() && self.folder().is_some() {
-            return true;
-        }
-        if self.viewing_media() && matches!(step, Step::Back | Step::Forward) {
-            let direction = if step == Step::Back {
-                favum_domain::viewing::Direction::Previous
-            } else {
-                favum_domain::viewing::Direction::Next
-            };
-            return self.can_step_media(direction);
-        }
-        if self.model.tab.content.is_home() {
-            return step == Step::Back
-                && matches!(self.model.tab.home_trail, super::tab::HomeTrail::Resume(_));
-        }
-        if step == Step::Back && self.model.tab.from_home {
-            return true;
-        }
-        if self
-            .model
-            .tab
-            .root
-            .as_ref()
-            .and_then(|r| self.model.tab.nav.target(r, step))
-            .is_some()
-        {
-            return true;
-        }
-        step == Step::Forward && matches!(self.model.tab.home_trail, super::tab::HomeTrail::Ahead)
+        self.model.can_navigate(step)
+    }
+    pub fn can_step_media(&self, direction: Direction) -> bool {
+        self.model.viewing_media() && media::media_neighbor(&self.model, direction).is_some()
     }
     pub fn active_index(&self) -> usize {
-        self.model.background_tabs.active()
+        self.model.active_index()
+    }
+    pub fn tab_count(&self) -> usize {
+        self.model.tab_count()
+    }
+    pub fn tab_kind(&self, i: usize) -> TabKind {
+        self.model.tab_at(i).map_or(TabKind::Folder, TabState::kind)
+    }
+    pub fn tab_tip_path(&self, i: usize) -> Option<&PathBuf> {
+        self.model.tab_at(i)?.tip_path()
+    }
+    pub fn tab_label(&self, i: usize) -> String {
+        self.model
+            .tab_at(i)
+            .map_or_else(|| "一覧".into(), TabState::label)
+    }
+    pub fn tab_pending(&self, i: usize) -> bool {
+        self.model.tab_at(i).is_some_and(TabState::is_placeholder)
+    }
+    pub fn last_opened_tab(&self) -> Option<usize> {
+        self.model.background_tabs.last_opened()
+    }
+    #[cfg(test)]
+    pub(super) fn tab_preview_target(&self, i: usize) -> Option<crate::ports::TabPreviewTarget> {
+        self.model.tab_at(i)?.preview_target()
+    }
+    pub fn tab_folder(&self, i: usize) -> Option<&PathBuf> {
+        self.model.tab_at(i)?.folder()
+    }
+    pub fn tab_progress(&self, i: usize) -> Option<(usize, usize)> {
+        self.model.tab_at(i)?.progress()
     }
     pub fn list_selection(&self) -> Option<usize> {
         self.model.tab.browser.selection

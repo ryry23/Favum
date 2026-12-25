@@ -1,7 +1,8 @@
-use super::ViewerService;
+use super::{model::Model, visit};
 use crate::{
     browsing::FolderContents,
     navigation::{Destination, Visit},
+    ports::SettingsStore,
     settings::SavedTab,
     viewing::{ViewerState, tab::TabState},
 };
@@ -40,104 +41,107 @@ impl Restore {
         })
     }
 }
-impl ViewerService {
-    pub(super) fn snapshot(&self) -> Vec<SavedTab> {
-        (0..self.tab_count())
-            .filter_map(|i| {
-                let tab = self.tab_at(i)?;
-                if tab.is_placeholder() {
-                    return None;
-                }
-                if tab.content.is_home() {
-                    return Some(SavedTab {
-                        home: true,
-                        ..Default::default()
-                    });
-                }
-                let folder = tab.folder()?.clone();
-                let selection = tab
-                    .browser
-                    .selection
-                    .and_then(|j| tab.current()?.path_at(j).map(std::path::Path::to_path_buf));
-                Some(SavedTab {
-                    from_list: tab.content.viewer().is_some_and(|v| v.viewing)
-                        && tab.nav.history.target(Step::Back) == Some(folder.as_path()),
-                    folder,
-                    image: tab
-                        .content
-                        .media_path()
-                        .is_none()
-                        .then(|| tab.image().cloned())
-                        .flatten(),
-                    selection,
-                    offset: tab.nav.offset.round() as u32,
-                    root: tab.root.clone(),
-                    home: false,
-                })
-            })
-            .collect()
-    }
-    pub(super) fn snapshot_active(&self) -> usize {
-        let persistable = |i: usize| self.tab_at(i).is_some_and(|tab| !tab.is_placeholder());
-        let chosen = if persistable(self.active_index()) {
-            self.active_index()
-        } else {
-            self.model
-                .background_tabs
-                .mru()
-                .iter()
-                .rev()
-                .copied()
-                .find(|&i| persistable(i))
-                .or_else(|| (0..self.tab_count()).rev().find(|&i| persistable(i)))
-                .unwrap_or(0)
-        };
-        (0..chosen).filter(|&i| persistable(i)).count()
-    }
-    // Reuse the validated folder visitor. Scan each distinct directory once,
-    // with just one outstanding request even for many saved tabs.
-    pub(super) fn restore_next(&mut self, result: Result<Visit, crate::error::ViewerError>) {
-        let Some(mut state) = self.model.restoring.take() else {
-            return;
-        };
-        if state.root.is_none() {
-            let first = match result {
-                Ok(v) => v,
-                Err(e) => {
-                    self.finish_visit(Err(e));
-                    return;
-                }
-            };
-            plan_restore(&mut state, first);
-        } else if let Ok(v) = result
-            && contains(&v.root, &v.folder)
-        {
-            state.contents.insert(v.folder, Arc::new(v.contents));
-        }
-        if let Some((scan_root, path)) = state.pending.pop() {
-            self.model.restoring = Some(state);
-            let id = self.model.visit_id;
-            self.model.effects.push(crate::effect::Effect::Visit {
-                id,
-                destination: Destination::Folder(scan_root, path),
-            });
-            self.flush_effects();
-            return;
-        }
-        let (tabs, active) = build_restored_tabs(state);
-        let mut tabs = tabs;
-        self.model.tab = if tabs.is_empty() {
-            TabState {
-                content: super::tab_content::TabContent::Home,
-                ..Default::default()
+pub(super) fn snapshot(model: &Model) -> Vec<SavedTab> {
+    (0..model.tab_count())
+        .filter_map(|i| {
+            let tab = model.tab_at(i)?;
+            if tab.is_placeholder() {
+                return None;
             }
-        } else {
-            tabs.remove(active)
+            if tab.content.is_home() {
+                return Some(SavedTab {
+                    home: true,
+                    ..Default::default()
+                });
+            }
+            let folder = tab.folder()?.clone();
+            let selection = tab
+                .browser
+                .selection
+                .and_then(|j| tab.current()?.path_at(j).map(std::path::Path::to_path_buf));
+            Some(SavedTab {
+                from_list: tab.content.viewer().is_some_and(|v| v.viewing)
+                    && tab.nav.history.target(Step::Back) == Some(folder.as_path()),
+                folder,
+                image: tab
+                    .content
+                    .media_path()
+                    .is_none()
+                    .then(|| tab.image().cloned())
+                    .flatten(),
+                selection,
+                offset: tab.nav.offset.round() as u32,
+                root: tab.root.clone(),
+                home: false,
+            })
+        })
+        .collect()
+}
+
+pub(super) fn snapshot_active(model: &Model) -> usize {
+    let persistable = |i: usize| model.tab_at(i).is_some_and(|tab| !tab.is_placeholder());
+    let chosen = if persistable(model.active_index()) {
+        model.active_index()
+    } else {
+        model
+            .background_tabs
+            .mru()
+            .iter()
+            .rev()
+            .copied()
+            .find(|&i| persistable(i))
+            .or_else(|| (0..model.tab_count()).rev().find(|&i| persistable(i)))
+            .unwrap_or(0)
+    };
+    (0..chosen).filter(|&i| persistable(i)).count()
+}
+
+// Reuse the validated folder visitor. Scan each distinct directory once,
+// with just one outstanding request even for many saved tabs.
+pub(super) fn restore_next(
+    model: &mut Model,
+    runner: &mut dyn crate::ports::EffectRunner,
+    store: &mut dyn SettingsStore,
+    result: Result<Visit, crate::error::ViewerError>,
+) {
+    let Some(mut state) = model.restoring.take() else {
+        return;
+    };
+    if state.root.is_none() {
+        let first = match result {
+            Ok(v) => v,
+            Err(e) => {
+                visit::finish_visit(model, runner, store, Err(e));
+                return;
+            }
         };
-        self.model.nav.retain_known(self.model.shelf.roots());
-        self.model.background_tabs.replace_restored(tabs, active);
-        self.activate();
+        plan_restore(&mut state, first);
+    } else if let Ok(v) = result
+        && contains(&v.root, &v.folder)
+    {
+        state.contents.insert(v.folder, Arc::new(v.contents));
     }
+    if let Some((scan_root, path)) = state.pending.pop() {
+        model.restoring = Some(state);
+        let id = model.visit_id;
+        model.effects.push(crate::effect::Effect::Visit {
+            id,
+            destination: Destination::Folder(scan_root, path),
+        });
+        return;
+    }
+    let (mut tabs, active) = build_restored_tabs(state);
+    model.tab = if tabs.is_empty() {
+        TabState {
+            content: super::tab_content::TabContent::Home,
+            ..Default::default()
+        }
+    } else {
+        tabs.remove(active)
+    };
+    model.nav.retain_known(model.shelf.roots());
+    model.background_tabs.replace_restored(tabs, active);
+    visit::activate(model);
 }
 
 fn plan_restore(state: &mut Restore, first: Visit) {

@@ -1,7 +1,8 @@
-use super::{ViewerCommand, ViewerService};
+use super::{ViewerCommand, ViewerService, media, model::Model, restore, tabs, visit};
 use crate::{
     effect::{Effect, MediaEffect},
-    loading::ImageRequest,
+    loading::{DecodedImage, ImageRequest},
+    ports::SettingsStore,
     settings::{AppSettings, thumbnail_edge, thumbnail_pitch},
 };
 use favum_domain::{
@@ -12,7 +13,123 @@ use std::path::PathBuf;
 
 const MAX_PENDING_COVERS: usize = 8;
 
+pub(super) fn save_settings(model: &mut Model, store: &mut dyn SettingsStore) {
+    if model.restoring.is_some() {
+        return;
+    }
+    model.error = store
+        .save(&AppSettings {
+            tabs: Some(restore::snapshot(model)),
+            active: restore::snapshot_active(model),
+            bookmarks: model.shelf.bookmarks().to_vec(),
+            roots: model.shelf.roots().to_vec(),
+            recent: model.shelf.recent().to_vec(),
+            root: model.root().cloned(),
+            folder: model.folder().cloned(),
+            display_mode: model.display_mode,
+            spread_cover: model.spread_cover,
+            thumbnail_edge: model.thumbnail_edge,
+            nav: model.nav.clone(),
+            volume: model.media_state.volume(),
+            media_positions: model.media_state.positions().to_vec(),
+        })
+        .err();
+}
+
+pub(super) fn execute_navigate(model: &mut Model, store: &mut dyn SettingsStore, step: Step) {
+    if model.tab.content.is_home() {
+        if step == Step::Back {
+            let super::tab::HomeTrail::Resume(resume) =
+                std::mem::replace(&mut model.tab.home_trail, super::tab::HomeTrail::Ahead)
+            else {
+                model.tab.home_trail = super::tab::HomeTrail::None;
+                return;
+            };
+            visit::suspend(model);
+            model.tab.content = resume;
+            visit::activate(model);
+            save_settings(model, store);
+        }
+    } else if step == Step::Up && model.tab.content.is_viewing() {
+        tabs::show_image_folder(model, store);
+    } else if model.viewing_media() && matches!(step, Step::Back | Step::Forward) {
+        let direction = if step == Step::Back {
+            Direction::Previous
+        } else {
+            Direction::Next
+        };
+        let playing = model.media_state.snapshot().playing || model.media_state.autoplay();
+        media::step_media(model, store, direction, playing);
+    } else if let Some(path) = model
+        .tab
+        .root
+        .as_ref()
+        .and_then(|r| model.tab.nav.target(r, step))
+    {
+        visit::go_to(model, store, path.to_owned(), Some(step));
+    } else if step == Step::Forward && matches!(model.tab.home_trail, super::tab::HomeTrail::Ahead)
+    {
+        visit::suspend(model);
+        model.tab.nav.history.discard_forward();
+        let resume =
+            std::mem::replace(&mut model.tab.content, super::tab_content::TabContent::Home);
+        model.tab.home_trail = super::tab::HomeTrail::Resume(resume);
+        visit::activate(model);
+        save_settings(model, store);
+    } else if step == Step::Back && model.tab.from_home {
+        if model.picking {
+            return;
+        }
+        if model.tab_count() == 0 {
+            model.tab = super::tab::TabState {
+                content: super::tab_content::TabContent::Home,
+                ..Default::default()
+            };
+            visit::activate(model);
+            save_settings(model, store);
+            return;
+        }
+        if model.tab.content.is_home() {
+            return;
+        }
+        visit::suspend(model);
+        model.tab.nav.history.discard_forward();
+        let resume =
+            std::mem::replace(&mut model.tab.content, super::tab_content::TabContent::Home);
+        model.tab.home_trail = super::tab::HomeTrail::Resume(resume);
+        visit::activate(model);
+        save_settings(model, store);
+    }
+}
+
 impl ViewerService {
+    pub fn ensure_folder(&mut self, folder: PathBuf) {
+        if visit::ensure_folder(&mut self.model, folder) {
+            self.flush_effects();
+        }
+    }
+    /// Child names for an expanded tree node. A folder that already has contents is reused.
+    pub fn ensure_tree(&mut self, folder: PathBuf) {
+        if visit::ensure_tree(&mut self.model, folder) {
+            self.flush_effects();
+        }
+    }
+    pub fn update_tab_preview(
+        &mut self,
+        index: Option<usize>,
+        edge: u32,
+    ) -> Option<crate::ids::PreviewId> {
+        let target = index.and_then(|i| self.model.tab_at(i)?.preview_target());
+        let update = self.model.preview.update(target, edge);
+        if let Some(request) = update.effect {
+            self.model.effects.push(Effect::TabPreview(request));
+            self.flush_effects();
+        }
+        update.id
+    }
+    pub fn take_tab_preview(&mut self) -> Option<DecodedImage> {
+        self.model.preview.take_result()
+    }
     pub fn request_cover(&mut self, folder: PathBuf) {
         if self
             .contents(&folder)
@@ -86,27 +203,7 @@ impl ViewerService {
         self.flush_effects();
     }
     pub fn save(&mut self) {
-        if self.model.restoring.is_some() {
-            return;
-        }
-        self.model.error = self
-            .store
-            .save(&AppSettings {
-                tabs: Some(self.snapshot()),
-                active: self.snapshot_active(),
-                bookmarks: self.model.shelf.bookmarks().to_vec(),
-                roots: self.model.shelf.roots().to_vec(),
-                recent: self.model.shelf.recent().to_vec(),
-                root: self.root().cloned(),
-                folder: self.folder().cloned(),
-                display_mode: self.model.display_mode,
-                spread_cover: self.model.spread_cover,
-                thumbnail_edge: self.model.thumbnail_edge,
-                nav: self.model.nav.clone(),
-                volume: self.model.media_state.volume(),
-                media_positions: self.model.media_state.positions().to_vec(),
-            })
-            .err();
+        save_settings(&mut self.model, &mut *self.store);
     }
     pub fn remember_offset(&mut self, offset: f32) {
         self.model.tab.nav.offset = offset;
@@ -138,7 +235,7 @@ impl ViewerService {
             .effects
             .push(Effect::Media(MediaEffect::Seek(seconds)));
         self.model.media_state.set_position(seconds);
-        self.record_current_media_position();
+        media::record_current_media_position(&mut self.model);
         self.save();
     }
     fn recompute_units(&mut self, cover: bool) {
@@ -158,7 +255,7 @@ impl ViewerService {
             ViewerCommand::StepMedia(direction) if self.viewing_media() => {
                 let playing =
                     self.model.media_state.snapshot().playing || self.model.media_state.autoplay();
-                self.step_media(direction, playing);
+                media::step_media(&mut self.model, &mut *self.store, direction, playing);
             }
             ViewerCommand::ToggleMute if self.viewing_media() => {
                 if let Some(next) = self.model.media_state.toggle_mute() {
@@ -176,7 +273,7 @@ impl ViewerService {
                 if self.model.media_state.snapshot().playing {
                     self.model.effects.push(Effect::Media(MediaEffect::Pause));
                     self.model.media_state.set_playing(false);
-                    self.record_current_media_position();
+                    media::record_current_media_position(&mut self.model);
                     self.save();
                 } else {
                     self.model.effects.push(Effect::Media(MediaEffect::Play));
@@ -195,46 +292,17 @@ impl ViewerService {
                 self.seek_media_to(seconds);
             }
             ViewerCommand::SetVolume(next) if self.viewing_media() && next.is_finite() => {
-                self.change_volume(next);
+                media::change_volume(&mut self.model, &mut *self.store, next);
             }
             ViewerCommand::StepVolume(delta) if self.viewing_media() && delta.is_finite() => {
-                self.change_volume(self.model.media_state.volume() + delta);
+                let next = self.model.media_state.volume() + delta;
+                media::change_volume(&mut self.model, &mut *self.store, next);
             }
             _ => {}
         }
     }
     fn execute_navigate(&mut self, step: Step) {
-        if self.model.tab.content.is_home() {
-            if step == Step::Back {
-                self.leave_home();
-            }
-        } else if step == Step::Up && self.model.tab.content.is_viewing() {
-            self.show_image_folder();
-        } else if self.viewing_media() && matches!(step, Step::Back | Step::Forward) {
-            let direction = if step == Step::Back {
-                Direction::Previous
-            } else {
-                Direction::Next
-            };
-            let playing =
-                self.model.media_state.snapshot().playing || self.model.media_state.autoplay();
-            self.step_media(direction, playing);
-        } else if let Some(path) = self
-            .model
-            .tab
-            .root
-            .as_ref()
-            .and_then(|r| self.model.tab.nav.target(r, step))
-        {
-            self.go_to(path.to_owned(), Some(step));
-        } else if step == Step::Forward
-            && matches!(self.model.tab.home_trail, super::tab::HomeTrail::Ahead)
-        {
-            self.show_home();
-            self.save();
-        } else if step == Step::Back && self.model.tab.from_home {
-            self.open_home();
-        }
+        execute_navigate(&mut self.model, &mut *self.store, step);
     }
     fn set_thumbnail_edge(&mut self, edge: u32) {
         let edge = thumbnail_edge(edge);
@@ -258,20 +326,20 @@ impl ViewerService {
         match command {
             ViewerCommand::OpenFolder(path) => {
                 if self.root().is_some_and(|root| contains(root, &path)) {
-                    self.go_to(path, None);
+                    visit::go_to(&mut self.model, &mut *self.store, path, None);
                 } else {
                     self.open_nav(path);
                 }
             }
             ViewerCommand::Navigate(step) if self.can_navigate(step) => self.execute_navigate(step),
             ViewerCommand::OpenInExplorer(path) if self.can_explore(&path) => {
-                let scope = self.root_for(&path).unwrap_or_default();
+                let scope = self.model.root_for(&path).unwrap_or_default();
                 self.model
                     .effects
                     .push(Effect::OpenInExplorer { scope, path });
             }
             ViewerCommand::LaunchExecutable(path) if self.can_explore(&path) => {
-                let scope = self.root_for(&path).unwrap_or_default();
+                let scope = self.model.root_for(&path).unwrap_or_default();
                 self.model
                     .effects
                     .push(Effect::LaunchExecutable { scope, path });
@@ -285,13 +353,17 @@ impl ViewerService {
                     self.model.tab.browser.selection = Some(i);
                 }
             }
-            ViewerCommand::OpenItem(i) if !self.state().viewing => self.open_item(i, false),
-            ViewerCommand::ShowList if self.state().viewing => self.local_step(Step::Back),
+            ViewerCommand::OpenItem(i) if !self.state().viewing => {
+                tabs::open_item(&mut self.model, &mut *self.store, i, false);
+            }
+            ViewerCommand::ShowList if self.state().viewing => {
+                tabs::local_step(&mut self.model, &mut *self.store, Step::Back);
+            }
             ViewerCommand::Next | ViewerCommand::Previous => self.execute_step_command(command),
             ViewerCommand::Seek(index) if self.state().viewing && !self.viewing_media() => {
                 let count = self.view_count();
                 let mode = self.model.display_mode;
-                if self.state_mut().seek(mode, count, index) {
+                if self.model.state_mut().seek(mode, count, index) {
                     self.model.tab.record_image();
                 }
             }
@@ -315,13 +387,23 @@ impl ViewerService {
     fn execute_shelf_or_tab_command(&mut self, command: &ViewerCommand) -> bool {
         match command {
             ViewerCommand::OpenRoot(path) => self.open_registered(path.clone()),
-            ViewerCommand::OpenRecent(path) => self.queue_own_root(path.clone(), true),
+            ViewerCommand::OpenRecent(path) => {
+                tabs::queue_own_root(&mut self.model, &mut *self.store, path.clone(), true);
+            }
             ViewerCommand::OpenBookmark(path) => self.open_bookmark(path.clone()),
             ViewerCommand::OpenLibrary(path) => self.open_nav(path.clone()),
-            ViewerCommand::BackgroundBookmark(path) => self.queue_bookmark(path.clone()),
-            ViewerCommand::BackgroundLibrary(path) => self.queue_own_root(path.clone(), false),
-            ViewerCommand::BackgroundFolder(path) => self.queue_folder(path.clone()),
-            ViewerCommand::BackgroundItem(i) if !self.state().viewing => self.open_item(*i, true),
+            ViewerCommand::BackgroundBookmark(path) => {
+                tabs::queue_bookmark(&mut self.model, &mut *self.store, path.clone());
+            }
+            ViewerCommand::BackgroundLibrary(path) => {
+                tabs::queue_own_root(&mut self.model, &mut *self.store, path.clone(), false);
+            }
+            ViewerCommand::BackgroundFolder(path) => {
+                tabs::queue_folder(&mut self.model, &mut *self.store, path.clone());
+            }
+            ViewerCommand::BackgroundItem(i) if !self.state().viewing => {
+                tabs::open_item(&mut self.model, &mut *self.store, *i, true);
+            }
             ViewerCommand::AddBookmark(path) if self.can_bookmark(path) => {
                 self.add_bookmark(path.clone());
             }
@@ -348,15 +430,17 @@ impl ViewerService {
                 self.save();
             }
             ViewerCommand::RevealCurrentFolder => {
-                if self.reveal_current() {
+                if self.model.reveal_current() {
                     self.save();
                 }
             }
-            ViewerCommand::NewHomeTab => self.new_home_tab(),
-            ViewerCommand::MoveTab(from, to) => self.move_tab(*from, *to),
-            ViewerCommand::SelectTab(i) => self.select_tab(*i),
-            ViewerCommand::CloseTab(i) => self.close_tab(*i),
-            ViewerCommand::RestoreTab => self.restore_tab(),
+            ViewerCommand::NewHomeTab => tabs::new_home_tab(&mut self.model, &mut *self.store),
+            ViewerCommand::MoveTab(from, to) => {
+                tabs::move_tab(&mut self.model, &mut *self.store, *from, *to);
+            }
+            ViewerCommand::SelectTab(i) => tabs::select_tab(&mut self.model, &mut *self.store, *i),
+            ViewerCommand::CloseTab(i) => tabs::close_tab(&mut self.model, &mut *self.store, *i),
+            ViewerCommand::RestoreTab => tabs::restore_tab(&mut self.model, &mut *self.store),
             _ => return false,
         }
         true

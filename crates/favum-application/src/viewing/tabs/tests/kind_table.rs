@@ -1,109 +1,128 @@
-use super::super::super::harness::{folder, setup};
-use crate::viewing::ViewerCommand;
-use favum_domain::navigation::Step;
+use super::super::super::harness::{FakeIo, folder, setup};
+use crate::{ports::BackgroundEvent, viewing::TabKind, viewing::ViewerCommand};
+use favum_domain::{image::ImageMetadata, navigation::Step, viewing::DisplayMode};
+use std::{cell::RefCell, rc::Rc};
+
+#[derive(Clone, Copy)]
+enum Op {
+    Next,
+    Previous,
+    Up,
+    Back,
+    Seek(usize),
+    ShowList,
+    OpenItem(usize),
+    SelectTab(usize),
+    CloseTab(usize),
+    SetDisplayMode(DisplayMode),
+}
+
+#[derive(Clone, Copy, Debug, PartialEq)]
+struct Expected {
+    kind: TabKind,
+    viewing: bool,
+    selected: Option<usize>,
+    list_selection: Option<usize>,
+    tab_count: usize,
+    can_back: bool,
+    can_up: bool,
+}
+
+// Builds a service whose active tab is in the requested `TabKind`,
+// plus one background tab at index 0 ("root") so `SelectTab(0)` / `CloseTab` work uniformly.
+// Active tab is always at index 1 (`tab_count == 2`) before `op` runs.
+fn build_kind_service(kind: TabKind) -> (super::super::super::ViewerService, Rc<RefCell<FakeIo>>) {
+    use ViewerCommand::*;
+    let (mut s, io, _) = setup();
+    s.execute(OpenRoot("root".into()));
+    s.poll();
+    s.execute(AddBookmark("root/fav_a".into()));
+    s.execute(AddBookmark("root/fav_b".into()));
+    s.execute(BackgroundFolder("root".into()));
+    s.poll();
+    // Tab 0 is "root" (active), Tab 1 is "root" (background). Select Tab 1 and enter "root/sub".
+    s.execute(SelectTab(1));
+    s.execute(OpenFolder("root/sub".into()));
+    s.poll();
+    folder(&io, s.generation(), "root/sub", 3);
+    if let BackgroundEvent::Folder { contents, .. } = &mut io.borrow_mut().events[0] {
+        contents.folders.push("root/sub/child".into());
+        contents.documents.push("root/sub/book.epub".into());
+        contents.media.push("root/sub/clip.mp4".into());
+    }
+    s.poll();
+    // Item indices in `root/sub`: 0 = child folder, 1 = book.epub, 2 = clip.mp4, 3 = 0.png, 4 = 1.png, 5 = 2.png.
+    match kind {
+        TabKind::Home => {
+            s.execute(NewHomeTab);
+            s.execute(CloseTab(1));
+        }
+        TabKind::Folder => {
+            s.execute(Next); // None (default 0) + 1 => selection = Some(1)
+        }
+        TabKind::Image => {
+            s.execute(OpenItem(4)); // opens image in the current tab (index 1)
+        }
+        TabKind::Document => {
+            s.execute(OpenItem(1));
+            s.poll();
+            io.borrow_mut().events.push(BackgroundEvent::Frames {
+                generation: crate::ids::Generation::new(s.generation()),
+                path: "root/sub/book.epub".into(),
+                result: Ok(vec![
+                    ImageMetadata {
+                        width: 400,
+                        height: 600,
+                    };
+                    3
+                ]),
+            });
+            s.poll();
+            s.execute(Next); // selected = Some(1) of 3 frames
+        }
+        TabKind::Media => {
+            s.execute(OpenItem(2));
+            s.poll();
+        }
+    }
+    assert_eq!(s.tab_count(), 2);
+    assert_eq!(s.active_index(), 1);
+    assert_eq!(s.tab_kind(s.active_index()), kind);
+    (s, io)
+}
+
+fn check_kind_cases(cases: &[(&str, TabKind, Op, Expected)]) {
+    use ViewerCommand::*;
+    for (case, initial_kind, op, expected) in cases {
+        let (mut s, _) = build_kind_service(*initial_kind);
+        match *op {
+            Op::Next => s.execute(Next),
+            Op::Previous => s.execute(Previous),
+            Op::Up => s.execute(Navigate(Step::Up)),
+            Op::Back => s.execute(Navigate(Step::Back)),
+            Op::Seek(i) => s.execute(Seek(i)),
+            Op::ShowList => s.execute(ShowList),
+            Op::OpenItem(i) => s.execute(OpenItem(i)),
+            Op::SelectTab(i) => s.execute(SelectTab(i)),
+            Op::CloseTab(i) => s.execute(CloseTab(i)),
+            Op::SetDisplayMode(m) => s.execute(SetDisplayMode(m)),
+        }
+        s.poll();
+        let actual = Expected {
+            kind: s.tab_kind(s.active_index()),
+            viewing: s.state().viewing,
+            selected: s.state().selected,
+            list_selection: s.list_selection(),
+            tab_count: s.tab_count(),
+            can_back: s.can_navigate(Step::Back),
+            can_up: s.can_navigate(Step::Up),
+        };
+        assert_eq!(actual, *expected, "{case}");
+    }
+}
 
 #[test]
-#[expect(
-    clippy::too_many_lines,
-    reason = "5種類のタブ種別×全操作の表駆動テストを1つの表で見通しよく保っている"
-)]
-fn tab_kind_operation_table_covers_all_five_kinds() {
-    use crate::{ports::BackgroundEvent, viewing::TabKind};
-    use ViewerCommand::*;
-    use favum_domain::{image::ImageMetadata, viewing::DisplayMode};
-
-    #[derive(Clone, Copy)]
-    enum Op {
-        Next,
-        Previous,
-        Up,
-        Back,
-        Seek(usize),
-        ShowList,
-        OpenItem(usize),
-        SelectTab(usize),
-        CloseTab(usize),
-        SetDisplayMode(DisplayMode),
-    }
-
-    #[derive(Clone, Copy, Debug, PartialEq)]
-    struct Expected {
-        kind: TabKind,
-        viewing: bool,
-        selected: Option<usize>,
-        list_selection: Option<usize>,
-        tab_count: usize,
-        can_back: bool,
-        can_up: bool,
-    }
-
-    // Builds a service whose active tab is in the requested `TabKind`,
-    // plus one background tab at index 0 ("root") so `SelectTab(0)` / `CloseTab` work uniformly.
-    // Active tab is always at index 1 (`tab_count == 2`) before `op` runs:
-    // - Folder: active tab at `root/sub` (entered from `root`), with 1 folder, 1 epub, 1 mp4, 3 images (6 items total), selection = Some(1)
-    // - Home: active tab is Home (2 bookmarks: `root/fav_a`, `root/fav_b`)
-    // - Image: active tab opened from `root/sub` via `OpenItem(4)` (image index 1 of 3); note `tab_count == 3`, so we close tab 1 to keep `tab_count == 2` and active == 1!
-    // - Document: active tab opened `root/sub/book.epub` in-place via `OpenItem(1)` with 3 frames loaded, at frame 1
-    // - Media: active tab opened `root/sub/clip.mp4` in-place via `OpenItem(2)`
-    let build = |kind: TabKind| {
-        let (mut s, io, _) = setup();
-        s.execute(OpenRoot("root".into()));
-        s.poll();
-        s.execute(AddBookmark("root/fav_a".into()));
-        s.execute(AddBookmark("root/fav_b".into()));
-        s.execute(BackgroundFolder("root".into()));
-        s.poll();
-        // Tab 0 is "root" (active), Tab 1 is "root" (background). Select Tab 1 and enter "root/sub".
-        s.execute(SelectTab(1));
-        s.execute(OpenFolder("root/sub".into()));
-        s.poll();
-        folder(&io, s.generation(), "root/sub", 3);
-        if let BackgroundEvent::Folder { contents, .. } = &mut io.borrow_mut().events[0] {
-            contents.folders.push("root/sub/child".into());
-            contents.documents.push("root/sub/book.epub".into());
-            contents.media.push("root/sub/clip.mp4".into());
-        }
-        s.poll();
-        // Item indices in `root/sub`: 0 = child folder, 1 = book.epub, 2 = clip.mp4, 3 = 0.png, 4 = 1.png, 5 = 2.png.
-        match kind {
-            TabKind::Home => {
-                s.execute(NewHomeTab);
-                s.execute(CloseTab(1));
-            }
-            TabKind::Folder => {
-                s.execute(Next); // None (default 0) + 1 => selection = Some(1)
-            }
-            TabKind::Image => {
-                s.execute(OpenItem(4)); // opens image in the current tab (index 1)
-            }
-            TabKind::Document => {
-                s.execute(OpenItem(1));
-                s.poll();
-                io.borrow_mut().events.push(BackgroundEvent::Frames {
-                    generation: crate::ids::Generation::new(s.generation()),
-                    path: "root/sub/book.epub".into(),
-                    result: Ok(vec![
-                        ImageMetadata {
-                            width: 400,
-                            height: 600,
-                        };
-                        3
-                    ]),
-                });
-                s.poll();
-                s.execute(Next); // selected = Some(1) of 3 frames
-            }
-            TabKind::Media => {
-                s.execute(OpenItem(2));
-                s.poll();
-            }
-        }
-        assert_eq!(s.tab_count(), 2);
-        assert_eq!(s.active_index(), 1);
-        assert_eq!(s.tab_kind(s.active_index()), kind);
-        (s, io)
-    };
-
+fn tab_kind_folder_nav_operations() {
     let cases: &[(&str, TabKind, Op, Expected)] = &[
         // --- TabKind::Folder ---
         (
@@ -190,6 +209,13 @@ fn tab_kind_operation_table_covers_all_five_kinds() {
                 can_up: true,
             },
         ),
+    ];
+    check_kind_cases(cases);
+}
+
+#[test]
+fn tab_kind_folder_open_and_tab_operations() {
+    let cases: &[(&str, TabKind, Op, Expected)] = &[
         (
             "Folder: OpenItem(image) opens a new foreground Image tab without Back history",
             TabKind::Folder,
@@ -274,6 +300,13 @@ fn tab_kind_operation_table_covers_all_five_kinds() {
                 can_up: true,
             },
         ),
+    ];
+    check_kind_cases(cases);
+}
+
+#[test]
+fn tab_kind_image_nav_operations() {
+    let cases: &[(&str, TabKind, Op, Expected)] = &[
         // --- TabKind::Image (images only: documents & media excluded from image sequence!) ---
         (
             "Image: Next advances within images only (1 -> 2 of 3)",
@@ -359,6 +392,13 @@ fn tab_kind_operation_table_covers_all_five_kinds() {
                 can_up: true,
             },
         ),
+    ];
+    check_kind_cases(cases);
+}
+
+#[test]
+fn tab_kind_image_tab_and_mode_operations() {
+    let cases: &[(&str, TabKind, Op, Expected)] = &[
         (
             "Image: OpenItem is ignored while viewing",
             TabKind::Image,
@@ -415,6 +455,13 @@ fn tab_kind_operation_table_covers_all_five_kinds() {
                 can_up: false,
             },
         ),
+    ];
+    check_kind_cases(cases);
+}
+
+#[test]
+fn tab_kind_document_operations() {
+    let cases: &[(&str, TabKind, Op, Expected)] = &[
         // --- TabKind::Document ---
         (
             "Document: Next advances document frame",
@@ -528,6 +575,13 @@ fn tab_kind_operation_table_covers_all_five_kinds() {
                 can_up: true,
             },
         ),
+    ];
+    check_kind_cases(cases);
+}
+
+#[test]
+fn tab_kind_media_operations() {
+    let cases: &[(&str, TabKind, Op, Expected)] = &[
         // --- TabKind::Media ---
         (
             "Media: Next is ignored for media viewing",
@@ -642,31 +696,5 @@ fn tab_kind_operation_table_covers_all_five_kinds() {
             },
         ),
     ];
-
-    for (case, initial_kind, op, expected) in cases {
-        let (mut s, _) = build(*initial_kind);
-        match *op {
-            Op::Next => s.execute(Next),
-            Op::Previous => s.execute(Previous),
-            Op::Up => s.execute(Navigate(Step::Up)),
-            Op::Back => s.execute(Navigate(Step::Back)),
-            Op::Seek(i) => s.execute(Seek(i)),
-            Op::ShowList => s.execute(ShowList),
-            Op::OpenItem(i) => s.execute(OpenItem(i)),
-            Op::SelectTab(i) => s.execute(SelectTab(i)),
-            Op::CloseTab(i) => s.execute(CloseTab(i)),
-            Op::SetDisplayMode(m) => s.execute(SetDisplayMode(m)),
-        }
-        s.poll();
-        let actual = Expected {
-            kind: s.tab_kind(s.active_index()),
-            viewing: s.state().viewing,
-            selected: s.state().selected,
-            list_selection: s.list_selection(),
-            tab_count: s.tab_count(),
-            can_back: s.can_navigate(Step::Back),
-            can_up: s.can_navigate(Step::Up),
-        };
-        assert_eq!(actual, *expected, "{case}");
-    }
+    check_kind_cases(cases);
 }
