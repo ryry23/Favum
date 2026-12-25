@@ -41,13 +41,46 @@ pub(super) const MAX_ALLOC: u64 = 256 * 1024 * 1024;
 pub(super) const MAX_SIDE: u32 = 32768;
 
 pub(super) fn supported(path: &Path) -> bool {
-    extension_is(
-        path,
-        &[
-            "jpg", "jpeg", "jpe", "jfif", "png", "webp", "bmp", "tif", "tiff", "gif", "ico", "cr2",
-            "nef", "arw", "dng", "orf", "pef", "srw",
-        ],
-    )
+    let Some(ext) = path.extension().and_then(|e| e.to_str()) else {
+        return false;
+    };
+    let bytes = ext.as_bytes();
+    match bytes.len() {
+        3 => {
+            let b = [
+                bytes[0].to_ascii_lowercase(),
+                bytes[1].to_ascii_lowercase(),
+                bytes[2].to_ascii_lowercase(),
+            ];
+            matches!(
+                &b,
+                b"jpg"
+                    | b"jpe"
+                    | b"png"
+                    | b"bmp"
+                    | b"tif"
+                    | b"gif"
+                    | b"ico"
+                    | b"cr2"
+                    | b"nef"
+                    | b"arw"
+                    | b"dng"
+                    | b"orf"
+                    | b"pef"
+                    | b"srw"
+            )
+        }
+        4 => {
+            let b = [
+                bytes[0].to_ascii_lowercase(),
+                bytes[1].to_ascii_lowercase(),
+                bytes[2].to_ascii_lowercase(),
+                bytes[3].to_ascii_lowercase(),
+            ];
+            matches!(&b, b"jpeg" | b"jfif" | b"webp" | b"tiff")
+        }
+        _ => false,
+    }
 }
 pub(super) fn cover_supported(path: &Path) -> bool {
     supported(path) && !raw_preview::is_raw(path)
@@ -108,7 +141,7 @@ pub(super) fn metadata(path: &Path) -> ImageMetadata {
         return raw_preview::read_file(path)
             .ok()
             .and_then(|(bytes, orientation)| {
-                let (mut meta, jpeg_orientation) = bytes_header(&bytes)?;
+                let (mut meta, jpeg_orientation, _) = bytes_header(&bytes)?;
                 if swaps_axes(raw_fallback_orientation(jpeg_orientation, orientation)) {
                     std::mem::swap(&mut meta.width, &mut meta.height);
                 }
@@ -141,7 +174,7 @@ fn decode_with_options(
     if raw_preview::is_raw(path) {
         let (bytes, raw_orient) = raw_preview::read_file(path).map_err(ImagingError::from)?;
         let jpeg_orientation = bytes_header(&bytes)
-            .map(|(_, orientation)| orientation)
+            .map(|(_, orientation, _)| orientation)
             .unwrap_or(Orientation::NoTransforms);
         let decoded = decode_bytes(&bytes, frame_w, frame_h)?;
         let fallback = raw_fallback_orientation(jpeg_orientation, raw_orient);
@@ -175,19 +208,25 @@ fn decode_with_options(
         if format == Some(ImageFormat::Jpeg) {
             return decode_jpeg_file(path, frame_w, frame_h).map_err(|e| e.to_string().into());
         }
-        full(ImageReader::open(path)?.with_guessed_format()?, edge)
+        let reader = match format {
+            Some(fmt) => {
+                ImageReader::with_format(std::io::BufReader::new(std::fs::File::open(path)?), fmt)
+            }
+            None => ImageReader::open(path)?.with_guessed_format()?,
+        };
+        full(reader, edge)
     })();
     result.map_err(|e| ImagingError::Message(e.to_string()))
 }
 pub(super) fn bytes_metadata(bytes: &[u8]) -> Option<ImageMetadata> {
-    bytes_header(bytes).map(|(meta, _)| meta)
+    bytes_header(bytes).map(|(meta, _, _)| meta)
 }
-fn bytes_header(bytes: &[u8]) -> Option<(ImageMetadata, Orientation)> {
-    let mut decoder = ImageReader::new(Cursor::new(bytes))
+fn bytes_header(bytes: &[u8]) -> Option<(ImageMetadata, Orientation, Option<ImageFormat>)> {
+    let reader = ImageReader::new(Cursor::new(bytes))
         .with_guessed_format()
-        .ok()?
-        .into_decoder()
         .ok()?;
+    let format = reader.format();
+    let mut decoder = reader.into_decoder().ok()?;
     let (mut width, mut height) = decoder.dimensions();
     let orientation = decoder.orientation().unwrap_or(Orientation::NoTransforms);
     if matches!(
@@ -199,19 +238,18 @@ fn bytes_header(bytes: &[u8]) -> Option<(ImageMetadata, Orientation)> {
     ) {
         std::mem::swap(&mut width, &mut height);
     }
-    Some((ImageMetadata { width, height }, orientation))
+    Some((ImageMetadata { width, height }, orientation, format))
 }
 pub(super) fn decode_bytes(
     bytes: &[u8],
     frame_w: u32,
     frame_h: u32,
 ) -> Result<DecodedImage, ImagingError> {
-    let (size, orientation) = bytes_header(bytes)
-        .map(|(m, o)| ((m.width, m.height), o))
-        .unwrap_or(((0, 0), Orientation::NoTransforms));
+    let (size, orientation, format) = bytes_header(bytes)
+        .map(|(m, o, f)| ((m.width, m.height), o, f))
+        .unwrap_or(((0, 0), Orientation::NoTransforms, None));
     let edge = fit_long_side(size.0, size.1, frame_w, frame_h);
     let result = (|| -> Result<DecodedImage, Box<dyn std::error::Error>> {
-        let format = image::guess_format(bytes).ok();
         if matches!(format, Some(ImageFormat::Png))
             && let Some(scaled) = raster::downscale_png_read(Cursor::new(bytes), edge)?
         {
@@ -238,10 +276,11 @@ pub(super) fn decode_bytes(
                 .into()),
             };
         }
-        full(
-            ImageReader::new(Cursor::new(bytes)).with_guessed_format()?,
-            edge,
-        )
+        let reader = match format {
+            Some(fmt) => ImageReader::with_format(Cursor::new(bytes), fmt),
+            None => ImageReader::new(Cursor::new(bytes)).with_guessed_format()?,
+        };
+        full(reader, edge)
     })();
     result.map_err(|e| ImagingError::Message(e.to_string()))
 }
@@ -256,9 +295,8 @@ fn full<R: BufRead + Seek>(
     reader.limits(limits);
     let mut decoder = reader.into_decoder()?;
     let orientation = decoder.orientation()?;
-    let mut img = DynamicImage::from_decoder(decoder)?;
-    img.apply_orientation(orientation);
-    Ok(fit(img, edge))
+    let img = DynamicImage::from_decoder(decoder)?;
+    Ok(raster::orient(fit(img, edge), orientation))
 }
 fn fit(img: DynamicImage, edge: u32) -> DecodedImage {
     // The view scales up at draw time, so a smaller file stays at its own size.

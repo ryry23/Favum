@@ -183,11 +183,11 @@
 ## バッチ D: 残りの低・塵積（Infrastructure / Presentation）
 
 ### Infrastructure
-- [ ] **D-1 [中] 非 JPEG の二重オープンと `guess_format` 重複解消**
+- [x] **D-1 [中] 非 JPEG の二重オープンと `guess_format` 重複解消**
   - 対象: `crates/favum-infrastructure/src/imaging/mod.rs:161-179, 208-246`
 - [ ] **D-2 [中] BMP 下から上スキャンの `BufReader::seek` スラッシング・二重行バッファ解消**
   - 対象: `crates/favum-infrastructure/src/imaging/raster.rs:69-77, 208-227`, `row_binner.rs:176`
-- [ ] **D-3 [中] 縮小**前**の `apply_orientation` を縮小**後**へ移動**
+- [x] **D-3 [中] 縮小**前**の `apply_orientation` を縮小**後**へ移動**
   - 対象: `crates/favum-infrastructure/src/imaging/jpeg.rs:155-157`, `mod.rs:255`
 - [x] **D-4 [中] `fast_image_resize::Resizer::new()` のスレッドローカル再利用**
   - 対象: `crates/favum-infrastructure/src/imaging/raster.rs:36`, `document/pdf.rs:134`
@@ -214,7 +214,7 @@
   - 対象: `crates/favum-infrastructure/src/imaging/gif.rs:42-52`
 - [x] **D-15 [塵積] `raw_preview::parse_ifd` の小 `Vec` スタック化**
   - 対象: `crates/favum-infrastructure/src/imaging/raw_preview.rs:52-53, 87-109, 148`
-- [ ] **D-16 [塵積] `imaging` 拡張子判定の線形走査（18 要素）高速化**
+- [x] **D-16 [塵積] `imaging` 拡張子判定の線形走査（18 要素）高速化**
   - 対象: `crates/favum-infrastructure/src/imaging/mod.rs:42-60`
 - [x] **D-17 [塵積] `WorkerBackend::poll` の空イベント時 `queue` ロック回避**
   - 対象: `crates/favum-infrastructure/src/background/mod.rs:403-419`
