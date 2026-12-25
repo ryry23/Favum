@@ -307,13 +307,11 @@ impl Opened {
         }
     }
 
-    pub(super) fn audio_clock_seconds(&self) -> Option<f64> {
-        self.audio.as_ref().and_then(|a| {
-            a.out
-                .as_ref()
-                .and_then(AudioOut::clock_seconds)
-                .map(|seconds| seconds + a.clock_offset)
-        })
+    pub(super) fn audio_clock_seconds(&mut self) -> Option<f64> {
+        let audio = self.audio.as_mut()?;
+        let seconds = audio.out.as_ref().and_then(AudioOut::clock_seconds)?;
+        audio.record_clock(seconds);
+        Some(seconds + audio.clock_offset)
     }
 
     pub(super) fn seek(
@@ -423,9 +421,7 @@ impl Opened {
         if audio.update_format(sample_rate, channels, input_format)
             && let Some(old_out) = audio.out.take()
         {
-            if let Some(clock) = old_out.clock_seconds() {
-                audio.clock_offset += clock;
-            }
+            audio.advance_clock_offset(old_out.clock_seconds());
             old_out.stop();
             drop(old_out);
             let mut out = AudioOut::open(audio.sample_rate, audio.channels)?;
