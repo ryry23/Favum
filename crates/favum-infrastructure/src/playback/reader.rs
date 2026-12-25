@@ -354,6 +354,9 @@ impl Opened {
             if let Some(video) = &mut self.video {
                 video.first_frame = None;
             }
+            if frame.take().is_some() {
+                *frame_id = frame_id.saturating_add(1);
+            }
             self.pull_due_video(seconds, 240, frame, frame_id, width, height)?;
             if frame.is_none() {
                 let video = self.video.as_ref().expect("video stream");
