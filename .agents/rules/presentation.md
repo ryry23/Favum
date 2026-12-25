@@ -8,7 +8,7 @@ globs: "**/crates/favum-presentation/src/**/*.rs"
 
 入力を `ViewerCommand` に変換し、描画する。操作の意味を変えるときは `favum-product` スキルと `docs/SPEC.md` の該当文書に合わせる。
 
-- `favum_infrastructure`、`std::fs`、`rfd`、`image::ImageReader` を直接呼ばない。フォルダ選択はコマンド経由。
+- 機械検査済み（`tests/architecture.rs`）：`favum_infrastructure`、`std::fs`、`rfd`、`image::ImageReader` を直接呼ばない。フォルダ選択はコマンド経由。
 - `ImageCache` のマップは分けない。受領、確定、予算、再利用は同じ保持先を使う。
 - 完了の回収は `render` の `poll` のままにする。アイドル時の定周期ポーリングを足さない。
 - 左右端の判定と配置計算は、GPUI を引かない関数とテストに置く。
