@@ -5,7 +5,7 @@ use crate::title_bar::{HEIGHT, split_width};
 use favum_application::viewing::TabKind;
 use metrics::{
     PREVIEW_HEIGHT, PREVIEW_WIDTH, TAB_GAP, TAB_ICON, TAB_PAD, TAB_TIP_DELAY, should_show_tab_tip,
-    tip_bounds,
+    tab_close_right, tab_close_slot, tab_close_width, tip_bounds,
 };
 pub(crate) use metrics::{TabDrag, TabPreview, tab_margin, tab_tip_ready, tab_width};
 
@@ -258,7 +258,7 @@ fn render_tab_content(props: TabContentProps) -> Div {
 
 fn tab_fade(fade_bg: u32, show_close: bool, compact: bool) -> Div {
     let fade_right = if show_close {
-        if compact { 17. } else { 25. }
+        tab_close_slot(compact)
     } else {
         0.
     };
@@ -274,6 +274,16 @@ fn tab_fade(fade_bg: u32, show_close: bool, compact: bool) -> Div {
             linear_color_stop(rgba(fade_bg << 8), 0.),
             linear_color_stop(rgb(fade_bg), 1.),
         ))
+}
+
+fn tab_close_cover(fade_bg: u32, compact: bool) -> Div {
+    div()
+        .absolute()
+        .top_0()
+        .bottom_0()
+        .right_0()
+        .w(px(tab_close_slot(compact)))
+        .bg(rgb(fade_bg))
 }
 
 impl Viewer {
@@ -320,6 +330,7 @@ impl Viewer {
         &self,
         index: usize,
         compact: bool,
+        show_close: bool,
         content: Div,
         cx: &mut Context<Self>,
     ) -> Stateful<Div> {
@@ -330,7 +341,13 @@ impl Viewer {
             .min_w_0()
             .flex()
             .items_center()
+            .overflow_hidden()
             .pl(px(if compact { 2. } else { TAB_PAD }))
+            .pr(px(if show_close {
+                tab_close_slot(compact)
+            } else {
+                0.
+            }))
             .cursor_pointer()
             .child(content)
             .on_mouse_down(
@@ -450,7 +467,7 @@ impl Viewer {
             compact,
             icon_size,
         });
-        tab = tab.child(self.tab_select_area(index, compact, content, cx));
+        tab = tab.child(self.tab_select_area(index, compact, show_close, content, cx));
         let fade_bg = if active {
             theme::bg_list()
         } else if hovered {
@@ -460,6 +477,7 @@ impl Viewer {
         };
         tab = tab.child(tab_fade(fade_bg, show_close, compact));
         if show_close {
+            tab = tab.child(tab_close_cover(fade_bg, compact));
             let close_view = cx.entity().downgrade();
             tab = tab.child(tab_close_button(index, active, compact, move |_, cx| {
                 let _ = close_view.update(cx, |v, cx| {
@@ -481,9 +499,9 @@ fn tab_close_button(
     div()
         .id(("tab-close", index))
         .absolute()
-        .right(px(if compact { 1. } else { 3. }))
+        .right(px(tab_close_right(compact)))
         .top(px(4.))
-        .w(px(if compact { 16. } else { 22. }))
+        .w(px(tab_close_width(compact)))
         .h(px(22.))
         .flex()
         .items_center()
