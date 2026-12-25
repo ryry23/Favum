@@ -64,6 +64,7 @@ impl ScrollbarMetrics {
 
 pub(crate) struct Browser {
     columns: usize,
+    page_rows: usize,
     reveal: bool,
     tree_offset: f32,
     reveal_tree: bool,
@@ -80,6 +81,9 @@ pub(crate) struct Browser {
 impl Browser {
     pub(crate) fn columns(&self) -> usize {
         self.columns
+    }
+    pub(crate) fn page_rows(&self) -> usize {
+        self.page_rows
     }
     pub(crate) fn offset(&self) -> f32 {
         self.offset
@@ -192,6 +196,7 @@ impl Browser {
     ) -> std::ops::Range<usize> {
         self.list_width = width;
         self.columns = columns;
+        self.page_rows = (height / pitch.max(1.)).floor().max(1.) as usize;
         if self.reveal {
             self.reveal = false;
             let y = (selected.unwrap_or(0) / columns) as f32 * pitch;
@@ -238,6 +243,7 @@ impl Default for Browser {
     fn default() -> Self {
         Self {
             columns: 1,
+            page_rows: 1,
             reveal: false,
             tree_offset: 0.,
             reveal_tree: false,

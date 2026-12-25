@@ -1,8 +1,8 @@
 mod state;
 
 use super::*;
-pub(crate) use state::HomeState;
 use state::{CARD_GAP, MAX_CONTENT_W, SIDE_PAD, section_heading};
+pub(crate) use state::{HomeMove, HomeState};
 use std::path::PathBuf;
 
 #[derive(Clone, Copy)]
@@ -43,6 +43,7 @@ struct HomeCardProps {
     edge: f32,
     dragging_self: bool,
     drop_target: bool,
+    selected: bool,
 }
 
 fn home_card_shell(props: HomeCardProps) -> Stateful<Div> {
@@ -54,7 +55,7 @@ fn home_card_shell(props: HomeCardProps) -> Stateful<Div> {
         .rounded(px(theme::RADIUS_THUMB))
         .bg(rgb(theme::bg_home_card()))
         .border_1()
-        .border_color(rgb(if props.drop_target {
+        .border_color(rgb(if props.drop_target || props.selected {
             theme::sand()
         } else {
             theme::border_home_card()
@@ -188,6 +189,7 @@ impl Viewer {
         let drop_target = home_state.drag.as_ref().is_some_and(|d| {
             d.moving && d.is_bookmark == is_bookmark && d.target == Some(index) && d.from != index
         });
+        let selected = home_state.is_selected(is_bookmark, index);
         let id = (
             if is_bookmark {
                 "home-bookmark"
@@ -202,6 +204,7 @@ impl Viewer {
                 edge,
                 dragging_self,
                 drop_target,
+                selected,
             }),
             is_bookmark,
             index,
@@ -393,6 +396,7 @@ impl Viewer {
         let offset = self.home.update(cx, |h, _| {
             h.update_layout(state::HomeLayout {
                 max_scroll,
+                view_height: height,
                 bookmark_cols: cols_est,
                 bookmark_count,
                 library_cols: cols_est,

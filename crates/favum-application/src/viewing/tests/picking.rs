@@ -80,6 +80,7 @@ fn allowed_while_picking(cmd: &ViewerCommand) -> bool {
         | ViewerCommand::StepVolume(_)
         | ViewerCommand::SetDisplayMode(_)
         | ViewerCommand::SetSpreadCover(_)
+        | ViewerCommand::ToggleSidebar
         | ViewerCommand::OpenBookmark(_)
         | ViewerCommand::OpenLibrary(_)
         | ViewerCommand::OpenRecent(_)
@@ -103,7 +104,10 @@ fn allowed_while_picking(cmd: &ViewerCommand) -> bool {
         | ViewerCommand::SelectTab(_)
         | ViewerCommand::MoveTab(..)
         | ViewerCommand::CloseTab(_)
+        | ViewerCommand::CloseOtherTabs(_)
+        | ViewerCommand::CloseTabsToRight(_)
         | ViewerCommand::RestoreTab
+        | ViewerCommand::DismissError
         | ViewerCommand::SelectItem(_)
         | ViewerCommand::OpenItem(_)
         | ViewerCommand::SetThumbnailEdge(_)

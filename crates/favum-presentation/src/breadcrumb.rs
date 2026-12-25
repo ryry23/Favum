@@ -69,11 +69,14 @@ pub(super) fn build_segments(root: &Path, current: &Path) -> Vec<Segment> {
     segments
 }
 
-/// Drop leading ancestor segments with an ellipsis when the estimated width exceeds `available_width`.
+/// Split segments into (hidden_prefix, visible_suffix) when the estimated width exceeds `available_width`.
 /// Always keeps the current folder (last segment).
-pub(super) fn visible_segments(segments: &[Segment], available_width: f32) -> (bool, &[Segment]) {
+pub(super) fn split_segments(
+    segments: &[Segment],
+    available_width: f32,
+) -> (&[Segment], &[Segment]) {
     if segments.is_empty() {
-        return (false, segments);
+        return (&[], segments);
     }
     const ASCII_CHAR_WIDTH: f32 = 7.5;
     const WIDE_CHAR_WIDTH: f32 = 13.0;
@@ -100,7 +103,7 @@ pub(super) fn visible_segments(segments: &[Segment], available_width: f32) -> (b
     let total: f32 = segments.iter().map(seg_width).sum::<f32>()
         + (segments.len().saturating_sub(1) as f32) * SEP_WIDTH;
     if total <= budget {
-        return (false, segments);
+        return (&[], segments);
     }
 
     let mut used = seg_width(&segments[segments.len() - 1]);
@@ -119,7 +122,13 @@ pub(super) fn visible_segments(segments: &[Segment], available_width: f32) -> (b
         used += cost;
         start = next;
     }
-    (start > 0, &segments[start..])
+    (&segments[..start], &segments[start..])
+}
+
+#[cfg(test)]
+pub(super) fn visible_segments(segments: &[Segment], available_width: f32) -> (bool, &[Segment]) {
+    let (hidden, shown) = split_segments(segments, available_width);
+    (!hidden.is_empty(), shown)
 }
 
 pub(super) fn breadcrumb_segments(service: &ViewerService) -> Option<Vec<Segment>> {
@@ -178,6 +187,8 @@ fn bookmark_toggle(
 pub(super) fn render_breadcrumb_view(
     props: BreadcrumbProps<'_>,
     on_toggle: impl Fn(PathBuf, &mut Window, &mut App) + 'static,
+    on_ellipsis: impl Fn(gpui::Point<gpui::Pixels>, Vec<(String, PathBuf)>, &mut Window, &mut App)
+    + 'static,
     on_open: impl Fn(PathBuf, &mut Window, &mut App) + Clone + 'static,
     on_background: impl Fn(PathBuf, &mut Window, &mut App) + Clone + 'static,
 ) -> Div {
@@ -188,7 +199,7 @@ pub(super) fn render_breadcrumb_view(
         disabled,
     } = props;
     const TOGGLE_WIDTH: f32 = 24.;
-    let (truncated, shown) = visible_segments(segments, (width - TOGGLE_WIDTH).max(0.));
+    let (hidden, shown) = split_segments(segments, (width - TOGGLE_WIDTH).max(0.));
     let current_path = segments.last().map(|s| s.path.clone());
     let mut row = div()
         .h(px(HEIGHT))
@@ -212,15 +223,46 @@ pub(super) fn render_breadcrumb_view(
         ));
     }
 
-    if truncated {
-        row = row
-            .child(div().text_color(rgb(theme::text_muted())).child("…"))
-            .child(
-                div()
-                    .px(px(3.))
-                    .text_color(rgb(theme::text_muted()))
-                    .child("›"),
-            );
+    if !hidden.is_empty() {
+        let tip = hidden
+            .iter()
+            .map(|s| s.label.as_str())
+            .collect::<Vec<_>>()
+            .join(" \u{203a} ");
+        let items: Vec<(String, PathBuf)> = hidden
+            .iter()
+            .map(|s| (s.label.clone(), s.path.clone()))
+            .collect();
+        let mut ellipsis = div()
+            .id("breadcrumb-ellipsis")
+            .px(px(4.))
+            .py(px(2.))
+            .rounded(px(theme::RADIUS_SM))
+            .text_color(rgb(theme::text_muted()))
+            .child("…");
+        if !disabled {
+            ellipsis = ellipsis
+                .cursor_pointer()
+                .tooltip(move |_, cx| ui::tip_view(tip.clone(), cx))
+                .hover(|s| {
+                    s.bg(rgb(theme::bg_active()))
+                        .text_color(rgb(theme::text_primary()))
+                })
+                .on_mouse_down(MouseButton::Left, move |event, window, cx| {
+                    on_ellipsis(
+                        gpui::point(event.position.x, px(crate::title_bar::HEIGHT + HEIGHT)),
+                        items.clone(),
+                        window,
+                        cx,
+                    );
+                });
+        }
+        row = row.child(ellipsis).child(
+            div()
+                .px(px(3.))
+                .text_color(rgb(theme::text_muted()))
+                .child("›"),
+        );
     }
 
     for (idx, seg) in shown.iter().enumerate() {
@@ -276,6 +318,7 @@ pub(super) fn render_breadcrumb_view(
 pub(super) fn render_breadcrumb(props: BreadcrumbProps<'_>, cx: &mut Context<Viewer>) -> Div {
     let view = cx.entity().downgrade();
     let toggle_view = view.clone();
+    let ellipsis_view = view.clone();
     let open_view = view.clone();
     let bg_view = view;
     let can_act = |v: &Viewer, window: &Window| {
@@ -290,6 +333,17 @@ pub(super) fn render_breadcrumb(props: BreadcrumbProps<'_>, cx: &mut Context<Vie
                 }
                 cx.stop_propagation();
                 v.command(ViewerCommand::ToggleBookmark(target), cx);
+            });
+        },
+        move |pos, items, window, cx| {
+            let _ = ellipsis_view.update(cx, |v, cx| {
+                if !can_act(v, window) {
+                    return;
+                }
+                cx.stop_propagation();
+                v.menu = Some(crate::menus::Popup::breadcrumb_hidden(pos, items));
+                v.submenu_open = false;
+                cx.notify();
             });
         },
         move |target, window, cx| {
@@ -363,5 +417,10 @@ mod tests {
         assert!(trunc_narrow);
         assert_eq!(shown_narrow.last().map(|s| s.label.as_str()), Some("京都"));
         assert!(shown_narrow.len() < segs.len());
+
+        let (hidden, shown) = split_segments(&segs, 120.);
+        assert!(!hidden.is_empty());
+        assert_eq!(hidden.len() + shown.len(), segs.len());
+        assert_eq!(hidden[0].label, "写真");
     }
 }

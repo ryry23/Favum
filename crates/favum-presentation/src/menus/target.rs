@@ -22,6 +22,7 @@ pub(crate) enum MenuTarget {
         path: Option<PathBuf>,
         file: bool,
     },
+    BreadcrumbHidden(Vec<(String, PathBuf)>),
 }
 
 const MENU_PAD_Y: f32 = 12.;
@@ -43,11 +44,12 @@ impl MenuTarget {
             Self::ListExecutable { .. } => menu_height(2, 1),
             Self::Tab { path, .. } => {
                 if path.is_some() {
-                    menu_height(2, 1)
+                    menu_height(4, 1)
                 } else {
-                    menu_height(1, 0) + 4.
+                    menu_height(3, 0) + 4.
                 }
             }
+            Self::BreadcrumbHidden(items) => menu_height(items.len(), 0).min(360.),
         }
     }
 }
@@ -77,6 +79,13 @@ impl Popup {
             main_menu: false,
             position,
             target: Some(MenuTarget::Tab { index, path, file }),
+        }
+    }
+    pub fn breadcrumb_hidden(position: Point<Pixels>, items: Vec<(String, PathBuf)>) -> Self {
+        Self {
+            main_menu: false,
+            position,
+            target: Some(MenuTarget::BreadcrumbHidden(items)),
         }
     }
     pub fn list_executable(position: Point<Pixels>, path: PathBuf) -> Self {

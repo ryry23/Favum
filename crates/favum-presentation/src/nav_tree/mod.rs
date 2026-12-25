@@ -237,15 +237,27 @@ impl Viewer {
         (range, self.browser.read(cx).tree_offset())
     }
 
+    pub(super) fn sidebar_shown(&self) -> bool {
+        let vm = self.service.view_model();
+        vm.sidebar_visible() && (vm.roots().next().is_some() || vm.bookmarks().next().is_some())
+    }
+
+    pub(super) fn sidebar_split(&self, width: f32, cx: &Context<Self>) -> f32 {
+        let desired = if self.sidebar_shown() {
+            self.sidebar.read(cx).width()
+        } else {
+            0.
+        };
+        title_bar::split_width(width, desired)
+    }
+
     pub(super) fn nav_tree_panel(
         &mut self,
         w: f32,
         h: f32,
         cx: &mut Context<Self>,
     ) -> Option<(AnyElement, AnyElement, f32)> {
-        let has_roots = self.service.view_model().roots().next().is_some();
-        let has_bookmarks = self.service.view_model().bookmarks().next().is_some();
-        if !has_roots && !has_bookmarks {
+        if !self.sidebar_shown() {
             return None;
         }
         let nav = nav_rows(&mut self.service);

@@ -26,14 +26,19 @@ fn base_list() -> KeyContext<'static> {
         viewing_media: false,
         fullscreen: false,
         menu_open: false,
+        has_error: false,
         picking: false,
         is_home: false,
         current_folder: Some(std::path::Path::new("root/sub")),
         display_mode: DisplayMode::Single,
+        spread_cover: true,
         tab_count: 3,
         active_index: 1,
         list_selection: Some(4),
         list_columns: 5,
+        list_page_rows: 3,
+        item_count: 50,
+        view_count: 100,
     }
 }
 

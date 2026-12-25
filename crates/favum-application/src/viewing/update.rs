@@ -28,6 +28,7 @@ pub(super) fn save_settings(model: &mut Model, store: &mut dyn SettingsStore) {
             folder: model.folder().cloned(),
             display_mode: model.display_mode,
             spread_cover: model.spread_cover,
+            sidebar_visible: model.sidebar_visible,
             thumbnail_edge: model.thumbnail_edge,
             nav: model.nav.clone(),
             volume: model.media_state.volume(),
@@ -392,6 +393,10 @@ impl ViewerService {
             ViewerCommand::SetSpreadCover(cover) if !self.viewing_media() => {
                 self.recompute_units(cover);
             }
+            ViewerCommand::ToggleSidebar => {
+                self.model.sidebar_visible = !self.model.sidebar_visible;
+                self.save();
+            }
             ViewerCommand::SetThumbnailEdge(edge) => self.set_thumbnail_edge(edge),
             other => self.execute_media_command(other),
         }
@@ -453,7 +458,16 @@ impl ViewerService {
             }
             ViewerCommand::SelectTab(i) => tabs::select_tab(&mut self.model, &mut *self.store, i),
             ViewerCommand::CloseTab(i) => tabs::close_tab(&mut self.model, &mut *self.store, i),
+            ViewerCommand::CloseOtherTabs(i) => {
+                tabs::close_other_tabs(&mut self.model, &mut *self.store, i);
+            }
+            ViewerCommand::CloseTabsToRight(i) => {
+                tabs::close_tabs_to_right(&mut self.model, &mut *self.store, i);
+            }
             ViewerCommand::RestoreTab => tabs::restore_tab(&mut self.model, &mut *self.store),
+            ViewerCommand::DismissError => {
+                self.model.error = None;
+            }
             other => return Some(other),
         }
         None

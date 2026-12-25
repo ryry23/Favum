@@ -169,6 +169,10 @@ impl<'a> ViewModel<'a> {
         self.service.spread_cover()
     }
 
+    pub fn sidebar_visible(&self) -> bool {
+        self.service.sidebar_visible()
+    }
+
     pub fn thumbnail_edge(&self) -> u32 {
         self.service.thumbnail_edge()
     }

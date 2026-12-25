@@ -99,6 +99,53 @@ pub(super) fn close_tab(model: &mut Model, store: &mut dyn SettingsStore, index:
     save_settings(model, store);
 }
 
+pub(super) fn close_other_tabs(model: &mut Model, store: &mut dyn SettingsStore, keep: usize) {
+    let count = model.tab_count();
+    if keep >= count || count <= 1 {
+        return;
+    }
+    let active = model.active_index();
+    if active != keep
+        && let Some(next) = model.background_tabs.take_for_select(keep)
+    {
+        let old = swap_tab(model, next);
+        model.background_tabs.put_back(old, keep);
+        model.reveal_current();
+    }
+    let to_close: Vec<usize> = (0..count).filter(|&i| i != keep).rev().collect();
+    close_background_indices(model, to_close);
+    save_settings(model, store);
+}
+
+pub(super) fn close_tabs_to_right(model: &mut Model, store: &mut dyn SettingsStore, index: usize) {
+    let count = model.tab_count();
+    if index + 1 >= count {
+        return;
+    }
+    let active = model.active_index();
+    if active > index
+        && let Some(next) = model.background_tabs.take_for_select(index)
+    {
+        let old = swap_tab(model, next);
+        model.background_tabs.put_back(old, index);
+        model.reveal_current();
+    }
+    let to_close: Vec<usize> = ((index + 1)..count).rev().collect();
+    close_background_indices(model, to_close);
+    save_settings(model, store);
+}
+
+fn close_background_indices(model: &mut Model, indices_desc: Vec<usize>) {
+    for i in indices_desc {
+        if let Some(id) = model.tab_at(i).and_then(|tab| tab.pending_open) {
+            model.background_tabs.cancel_pending(id);
+        }
+        if let super::background_tabs::Closed::Background(closed) = model.background_tabs.close(i) {
+            model.background_tabs.push_closed(*closed, i, false);
+        }
+    }
+}
+
 pub(super) fn restore_tab(model: &mut Model, store: &mut dyn SettingsStore) {
     let Some(closed) = model.background_tabs.pop_closed() else {
         return;

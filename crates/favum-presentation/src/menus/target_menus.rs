@@ -12,7 +12,14 @@ pub(super) fn target_menu(
 ) -> Div {
     let menu = panel(x, y);
     match target {
-        MenuTarget::Tab { index, path, file } => tab_menu(menu, index, path, file, cx),
+        MenuTarget::Tab { index, path, file } => tab_menu(
+            menu,
+            index,
+            service.view_model().tab_count(),
+            path,
+            file,
+            cx,
+        ),
         MenuTarget::Library(folder) => {
             let is_open = service.view_model().tree_open() == Some(&folder);
             let bookmarked = service.view_model().is_bookmarked(&folder);
@@ -29,6 +36,7 @@ pub(super) fn target_menu(
         }
         MenuTarget::ListFile { index, path } => list_file_menu(menu, index, path, cx),
         MenuTarget::ListExecutable { path } => list_executable_menu(menu, path, cx),
+        MenuTarget::BreadcrumbHidden(items) => breadcrumb_hidden_menu(menu, items, cx),
     }
 }
 
@@ -73,6 +81,7 @@ fn bookmark_toggle_item(
 fn tab_menu(
     mut menu: Div,
     index: usize,
+    tab_count: usize,
     path: Option<PathBuf>,
     file: bool,
     cx: &mut Context<Viewer>,
@@ -83,13 +92,31 @@ fn tab_menu(
         move || ViewerCommand::CloseTab(index),
         cx,
     ));
+    if tab_count > 1 {
+        menu = menu.child(cmd_item(
+            "tab-close-others",
+            text::CLOSE_OTHER_TABS,
+            move || ViewerCommand::CloseOtherTabs(index),
+            cx,
+        ));
+    }
+    if index + 1 < tab_count {
+        menu = menu.child(cmd_item(
+            "tab-close-right",
+            text::CLOSE_TABS_TO_RIGHT,
+            move || ViewerCommand::CloseTabsToRight(index),
+            cx,
+        ));
+    }
     if let Some(path) = path {
         let label = if file {
             text::REVEAL_IN_EXPLORER
         } else {
             text::OPEN_IN_EXPLORER
         };
-        menu = menu.child(explorer_item("tab-explorer", label, path, cx));
+        menu = menu
+            .child(separator())
+            .child(explorer_item("tab-explorer", label, path, cx));
     }
     menu
 }
@@ -259,4 +286,34 @@ fn bookmark_toggle_label(bookmarked: bool) -> &'static str {
     } else {
         text::BOOKMARK_ADD
     }
+}
+
+fn breadcrumb_hidden_menu(
+    menu: Div,
+    items: Vec<(String, PathBuf)>,
+    cx: &mut Context<Viewer>,
+) -> Div {
+    let mut sub = menu
+        .id("breadcrumb-hidden-menu")
+        .max_h(px(360.))
+        .overflow_y_scroll();
+    for (idx, (label, path)) in items.into_iter().enumerate() {
+        let open_path = path.clone();
+        let bg_path = path;
+        sub = sub.child(
+            item(("breadcrumb-hidden-item", idx), label)
+                .on_mouse_down(
+                    MouseButton::Middle,
+                    cx.listener(move |v, _, _, cx| {
+                        cx.stop_propagation();
+                        v.command(ViewerCommand::BackgroundFolder(bg_path.clone()), cx);
+                    }),
+                )
+                .on_click(cx.listener(move |v, _, _, cx| {
+                    v.browser.update(cx, |b, _| b.set_reveal_tree(true));
+                    v.command(ViewerCommand::OpenFolder(open_path.clone()), cx);
+                })),
+        );
+    }
+    div().child(sub)
 }

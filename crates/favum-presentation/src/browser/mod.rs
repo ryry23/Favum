@@ -194,7 +194,7 @@ impl Viewer {
         if let Some(e) = self.service.view_model().error()
             && self.service.view_model().tab_count() > 0
         {
-            grid = grid.child(list_error_banner(e));
+            grid = grid.child(list_error_banner(e, cx));
         }
         pane = pane.child(grid);
         if let Some(sb) = scrollbar {

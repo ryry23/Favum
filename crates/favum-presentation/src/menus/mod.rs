@@ -27,7 +27,7 @@ pub(super) fn popup(
         !popup.main_menu && popup.target.is_none() && service.view_model().state().viewing;
     let reserve = match &popup.target {
         Some(target) => target.reserve_height(),
-        None if popup.main_menu => 148.,
+        None if popup.main_menu => 180.,
         None if viewing => 156.,
         None => 80.,
     };
@@ -163,6 +163,16 @@ fn main_menu(
         if has_recent {
             menu = menu.child(submenu(text::RECENT_FOLDERS, cx));
         }
+        let sidebar_label = if service.view_model().sidebar_visible() {
+            text::SIDEBAR_HIDE
+        } else {
+            text::SIDEBAR_SHOW
+        };
+        menu = menu.child(
+            sibling_item("toggle-sidebar", sidebar_label, cx)
+                .child(shortcut_hint("Ctrl+B"))
+                .on_click(cx.listener(|v, _, _, cx| v.command(ViewerCommand::ToggleSidebar, cx))),
+        );
     }
     let mut menu = menu.child(separator());
     if show_licenses_item(is_main) {

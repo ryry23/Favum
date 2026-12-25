@@ -42,6 +42,8 @@ pub(super) struct SettingsDto {
     mode: Option<ModeDto>,
     #[serde(default = "default_true")]
     spread_cover: bool,
+    #[serde(default = "default_true")]
+    sidebar_visible: bool,
     #[serde(default)]
     thumbnail_edge: u32,
     #[serde(default)]
@@ -197,6 +199,7 @@ impl From<SettingsDto> for AppSettings {
                 }
             }),
             spread_cover: dto.spread_cover,
+            sidebar_visible: dto.sidebar_visible,
             thumbnail_edge: favum_application::settings::thumbnail_edge(dto.thumbnail_edge),
             folder: dto.folder,
             nav,
@@ -239,6 +242,7 @@ impl From<AppSettings> for SettingsDto {
             spread: Some(s.display_mode.is_spread()),
             mode: Some(s.display_mode.into()),
             spread_cover: s.spread_cover,
+            sidebar_visible: s.sidebar_visible,
             thumbnail_edge: s.thumbnail_edge,
             nav: Some(NavDto::from(&s.nav)),
             volume: Some(s.volume),
@@ -277,6 +281,7 @@ impl From<&AppSettings> for SettingsDto {
             spread: Some(s.display_mode.is_spread()),
             mode: Some(s.display_mode.into()),
             spread_cover: s.spread_cover,
+            sidebar_visible: s.sidebar_visible,
             thumbnail_edge: s.thumbnail_edge,
             nav: Some(NavDto::from(&s.nav)),
             volume: Some(s.volume),

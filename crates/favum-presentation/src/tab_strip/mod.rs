@@ -3,7 +3,7 @@ mod preview;
 use preview::{TabContentProps, render_tab_content, tab_close_cover, tab_fade};
 
 use super::*;
-use crate::title_bar::{HEIGHT, split_width};
+use crate::title_bar::HEIGHT;
 use favum_application::viewing::TabKind;
 use metrics::{
     PREVIEW_HEIGHT, PREVIEW_WIDTH, TAB_GAP, TAB_ICON, TAB_PAD, TAB_TIP_DELAY, should_show_tab_tip,
@@ -45,7 +45,7 @@ impl Viewer {
         cx: &mut Context<Self>,
     ) {
         let width = f32::from(window.viewport_size().width);
-        let split = split_width(width, self.sidebar.read(cx).width());
+        let split = self.sidebar_split(width, cx);
         let count = self.service.view_model().tab_count();
         let home_pinned = count > 0 && self.service.view_model().tab_kind(0) == TabKind::Home;
         let x = f32::from(p.x);
