@@ -278,3 +278,192 @@ fn image_viewing_arrow_and_mode_keys() {
     ];
     assert_cases(cases);
 }
+
+#[test]
+fn spread_cover_zero_keys() {
+    let cases: &[KeyCase<'_>] = &[
+        (
+            "Spread cover 0 toggles false in ToLeft",
+            "0",
+            NONE,
+            false,
+            KeyContext {
+                spread_cover: true,
+                ..base_image(DisplayMode::ToLeft)
+            },
+            Some(KeyAction::Command {
+                command: ViewerCommand::SetSpreadCover(false),
+                reveal_list: false,
+            }),
+        ),
+        (
+            "Spread cover 0 toggles true in ToRight",
+            "0",
+            NONE,
+            false,
+            KeyContext {
+                spread_cover: false,
+                ..base_image(DisplayMode::ToRight)
+            },
+            Some(KeyAction::Command {
+                command: ViewerCommand::SetSpreadCover(true),
+                reveal_list: false,
+            }),
+        ),
+        (
+            "Spread cover 0 ignored in Single",
+            "0",
+            NONE,
+            false,
+            base_image(DisplayMode::Single),
+            None,
+        ),
+        (
+            "Spread cover 0 ignored while held",
+            "0",
+            NONE,
+            true,
+            base_image(DisplayMode::ToLeft),
+            None,
+        ),
+        (
+            "Spread cover 0 ignored on media",
+            "0",
+            NONE,
+            false,
+            base_media(),
+            None,
+        ),
+        (
+            "Spread cover 0 ignored on list",
+            "0",
+            NONE,
+            false,
+            base_list(),
+            None,
+        ),
+    ];
+    assert_cases(cases);
+}
+
+#[test]
+fn home_end_page_keys() {
+    let cases: &[KeyCase<'_>] = &[
+        (
+            "List Home moves to first item",
+            "home",
+            NONE,
+            false,
+            base_list(),
+            Some(KeyAction::Command {
+                command: ViewerCommand::MoveSelection(-4),
+                reveal_list: true,
+            }),
+        ),
+        (
+            "List End moves to last item",
+            "end",
+            NONE,
+            false,
+            base_list(),
+            Some(KeyAction::Command {
+                command: ViewerCommand::MoveSelection(45),
+                reveal_list: true,
+            }),
+        ),
+        (
+            "List PageUp moves by page_rows * columns",
+            "pageup",
+            NONE,
+            false,
+            base_list(),
+            Some(KeyAction::Command {
+                command: ViewerCommand::MoveSelection(-15),
+                reveal_list: true,
+            }),
+        ),
+        (
+            "List PageDown moves by page_rows * columns",
+            "pagedown",
+            NONE,
+            false,
+            base_list(),
+            Some(KeyAction::Command {
+                command: ViewerCommand::MoveSelection(15),
+                reveal_list: true,
+            }),
+        ),
+        (
+            "List Home ignored on empty folder",
+            "home",
+            NONE,
+            false,
+            KeyContext {
+                item_count: 0,
+                ..base_list()
+            },
+            None,
+        ),
+        (
+            "Image Home seeks 0",
+            "home",
+            NONE,
+            false,
+            base_image(DisplayMode::Single),
+            Some(KeyAction::Command {
+                command: ViewerCommand::Seek(0),
+                reveal_list: false,
+            }),
+        ),
+        (
+            "Image End seeks view_count - 1",
+            "end",
+            NONE,
+            false,
+            base_image(DisplayMode::Single),
+            Some(KeyAction::Command {
+                command: ViewerCommand::Seek(99),
+                reveal_list: false,
+            }),
+        ),
+        (
+            "Image PageUp moves Previous",
+            "pageup",
+            NONE,
+            false,
+            base_image(DisplayMode::ToLeft),
+            Some(KeyAction::Command {
+                command: ViewerCommand::Previous,
+                reveal_list: false,
+            }),
+        ),
+        (
+            "Image PageDown moves Next",
+            "pagedown",
+            NONE,
+            false,
+            base_image(DisplayMode::ToLeft),
+            Some(KeyAction::Command {
+                command: ViewerCommand::Next,
+                reveal_list: false,
+            }),
+        ),
+        (
+            "Media ignores PageDown",
+            "pagedown",
+            NONE,
+            false,
+            base_media(),
+            None,
+        ),
+        (
+            "Media ignores Home",
+            "home",
+            NONE,
+            false,
+            base_media(),
+            None,
+        ),
+    ];
+    assert_cases(cases);
+}

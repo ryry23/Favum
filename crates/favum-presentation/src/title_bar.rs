@@ -335,7 +335,7 @@ pub(super) fn title_bar(viewer: &Viewer, window: &Window, cx: &mut Context<Viewe
     let count = viewer.service.view_model().tab_count();
     let width = f32::from(window.viewport_size().width);
     let height = f32::from(window.viewport_size().height);
-    let split = split_width(width, viewer.sidebar.read(cx).width());
+    let split = viewer.sidebar_split(width, cx);
     bar = bar.child(drag(split - 4. * 38.));
     if count > 0 {
         let margin = tab_margin(width, split, count);

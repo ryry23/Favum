@@ -148,6 +148,8 @@ impl Viewer {
             cx.notify();
         } else if window.is_fullscreen() {
             self.toggle_fullscreen(window, cx);
+        } else if self.service.view_model().error().is_some() {
+            self.command(ViewerCommand::DismissError, cx);
         } else if self.service.view_model().state().viewing {
             self.command(ViewerCommand::ShowList, cx);
         }
@@ -383,7 +385,7 @@ impl Viewer {
         fullscreen: bool,
         cx: &Context<Self>,
     ) -> layout::Frame {
-        let sidebar_split = title_bar::split_width(width, self.sidebar.read(cx).width());
+        let sidebar_split = self.sidebar_split(width, cx);
         let footer_shown = self.footer_available()
             && (!fullscreen
                 || self.seek.read(cx).is_revealed()

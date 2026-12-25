@@ -49,6 +49,13 @@ fn legacy_schema_without_modes_and_roundtrip() {
     assert_eq!(AppSettings::from(missing).volume, 1.);
     let invalid = ron::from_str::<SettingsDto>("(volume:Some(2.5))").unwrap();
     assert_eq!(AppSettings::from(invalid).volume, 1.);
+    assert!(settings.sidebar_visible);
+    settings.sidebar_visible = false;
+    let text = ron::to_string(&SettingsDto::from(&settings)).unwrap();
+    let loaded = AppSettings::from(ron::from_str::<SettingsDto>(&text).unwrap());
+    assert!(!loaded.sidebar_visible);
+    let legacy_sidebar = ron::from_str::<SettingsDto>("(thumbnail_edge:224)").unwrap();
+    assert!(AppSettings::from(legacy_sidebar).sidebar_visible);
 }
 
 #[test]

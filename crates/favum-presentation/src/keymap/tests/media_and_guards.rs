@@ -148,10 +148,10 @@ fn media_and_unbound_keys() {
             }),
         ),
         ("Media ignores 1/2/3", "2", NONE, false, base_media(), None),
-        // Unbound keys (Home/End/PageUp/PageDown are currently unbound in Favum)
+        // Unbound keys return None
         (
             "Unbound keys return None",
-            "pagedown",
+            "insert",
             NONE,
             false,
             base_image(DisplayMode::Single),

@@ -3,6 +3,8 @@
 
 // 共通・メニュー
 pub(super) const CLOSE: &str = "閉じる";
+pub(super) const CLOSE_OTHER_TABS: &str = "他のタブを閉じる";
+pub(super) const CLOSE_TABS_TO_RIGHT: &str = "右側のタブを閉じる";
 pub(super) const OPEN: &str = "開く";
 pub(super) const LAUNCH: &str = "起動";
 pub(super) const OPEN_IN_NEW_TAB: &str = "新しいタブで開く";
@@ -16,6 +18,8 @@ pub(super) const BOOKMARK_ADD_SHORTCUT: &str = "ブックマークに追加 (Ctr
 pub(super) const BOOKMARK_REMOVE_SHORTCUT: &str = "ブックマークから外す (Ctrl+D)";
 pub(super) const OPEN_FOLDER: &str = "フォルダを開く…";
 pub(super) const RECENT_FOLDERS: &str = "最近のフォルダ";
+pub(super) const SIDEBAR_SHOW: &str = "サイドバーを表示";
+pub(super) const SIDEBAR_HIDE: &str = "サイドバーを隠す";
 pub(super) const DISPLAY_MODE: &str = "表示モード";
 pub(super) const DISPLAY_SINGLE: &str = "1枚表示";
 pub(super) const DISPLAY_TO_LEFT: &str = "見開き（右開き）";
@@ -32,7 +36,7 @@ pub(super) const NAV_MENU: &str = "メニュー";
 pub(super) const NAV_BACK: &str = "戻る（Alt + ←）";
 pub(super) const NAV_FORWARD: &str = "進む（Alt + →）";
 pub(super) const NAV_UP: &str = "親フォルダへ（Backspace）";
-pub(super) const NEW_TAB: &str = "新しいタブ";
+pub(super) const NEW_TAB: &str = "新しいタブ (Ctrl+T)";
 
 // サイドバー
 pub(super) const NAV_REVEAL_CURRENT: &str = "現在のフォルダへ移動";

@@ -88,18 +88,39 @@ pub(super) fn collect_overscan(
     overscan
 }
 
-pub(super) fn list_error_banner(error: String) -> Div {
+pub(super) fn list_error_banner(error: String, cx: &mut Context<Viewer>) -> Stateful<Div> {
     div()
+        .id("list-error-banner")
         .absolute()
         .bottom(px(8.))
         .left(px(8.))
         .px_3()
         .py_1()
+        .flex()
+        .items_center()
+        .gap_2()
         .rounded(px(theme::RADIUS_SM))
         .bg(rgb(theme::bg_error()))
         .text_color(rgb(theme::text_white()))
         .text_sm()
+        .cursor_pointer()
+        .hover(|s| s.opacity(0.9))
+        .on_mouse_down(
+            MouseButton::Left,
+            cx.listener(|v, _, _, cx| {
+                cx.stop_propagation();
+                v.command(ViewerCommand::DismissError, cx);
+            }),
+        )
         .child(error)
+        .child(
+            div()
+                .flex_none()
+                .font_family(theme::FONT_ICON)
+                .text_xs()
+                .opacity(0.8)
+                .child("\u{e711}"),
+        )
 }
 
 impl Viewer {

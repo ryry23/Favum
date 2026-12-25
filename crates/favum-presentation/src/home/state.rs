@@ -50,8 +50,21 @@ impl BookmarkDrag {
     }
 }
 
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum HomeMove {
+    Left,
+    Right,
+    Up,
+    Down,
+    Home,
+    End,
+    PageUp,
+    PageDown,
+}
+
 pub(crate) struct HomeLayout {
     pub max_scroll: f32,
+    pub view_height: f32,
     pub bookmark_cols: usize,
     pub bookmark_count: usize,
     pub library_cols: usize,
@@ -67,12 +80,16 @@ pub(crate) struct HomeLayout {
 pub(crate) struct HomeState {
     pub offset: f32,
     pub max_scroll: f32,
+    pub view_height: f32,
+    pub selection: Option<usize>,
     pub(super) drag: Option<BookmarkDrag>,
     pub suppressed_click: bool,
     pub bookmark_grid_origin: (f32, f32),
+    pub bookmark_grid_top: f32,
     pub bookmark_cols: usize,
     pub bookmark_count: usize,
     pub library_grid_origin: (f32, f32),
+    pub library_grid_top: f32,
     pub library_cols: usize,
     pub library_count: usize,
     pub card_edge: f32,
@@ -90,21 +107,183 @@ impl HomeState {
         self.offset = self.offset.clamp(0., self.max_scroll.max(0.));
     }
 
+    pub fn total_items(&self) -> usize {
+        self.bookmark_count + self.library_count
+    }
+
+    pub fn clamp_selection(&mut self) {
+        let total = self.total_items();
+        if total == 0 {
+            self.selection = None;
+        } else if let Some(sel) = self.selection {
+            self.selection = Some(sel.min(total - 1));
+        }
+    }
+
+    pub fn is_selected(&self, is_bookmark: bool, index: usize) -> bool {
+        self.selected_target() == Some((is_bookmark, index))
+    }
+
+    pub fn selected_target(&self) -> Option<(bool, usize)> {
+        let sel = self.selection?;
+        if sel < self.bookmark_count {
+            Some((true, sel))
+        } else if sel < self.total_items() {
+            Some((false, sel - self.bookmark_count))
+        } else {
+            None
+        }
+    }
+
+    pub fn default_or_selected_target(&self) -> Option<(bool, usize)> {
+        self.selected_target().or({
+            if self.bookmark_count > 0 {
+                Some((true, 0))
+            } else if self.library_count > 0 {
+                Some((false, 0))
+            } else {
+                None
+            }
+        })
+    }
+
+    fn grid_coords(&self, flat_index: usize) -> Option<(bool, usize, usize, usize)> {
+        if flat_index < self.bookmark_count {
+            let cols = self.bookmark_cols.max(1);
+            Some((true, flat_index, flat_index / cols, flat_index % cols))
+        } else if flat_index < self.total_items() {
+            let local = flat_index - self.bookmark_count;
+            let cols = self.library_cols.max(1);
+            Some((false, local, local / cols, local % cols))
+        } else {
+            None
+        }
+    }
+
+    fn step_row(&self, cur: usize, delta_rows: isize) -> usize {
+        let total = self.total_items();
+        if total == 0 {
+            return 0;
+        }
+        let bm_cols = self.bookmark_cols.max(1);
+        let lib_cols = self.library_cols.max(1);
+        let bm_rows = if self.bookmark_count == 0 {
+            0
+        } else {
+            self.bookmark_count.div_ceil(bm_cols)
+        };
+        let lib_rows = if self.library_count == 0 {
+            0
+        } else {
+            self.library_count.div_ceil(lib_cols)
+        };
+        let total_rows = bm_rows + lib_rows;
+        if total_rows == 0 {
+            return 0;
+        }
+        let Some((is_bm, _, local_row, col)) = self.grid_coords(cur) else {
+            return 0;
+        };
+        let global_row = if is_bm {
+            local_row
+        } else {
+            bm_rows + local_row
+        };
+        let next_global_row = global_row
+            .saturating_add_signed(delta_rows)
+            .min(total_rows - 1);
+        if next_global_row < bm_rows {
+            let row_start = next_global_row * bm_cols;
+            let row_len = (self.bookmark_count - row_start).min(bm_cols);
+            row_start + col.min(row_len - 1)
+        } else {
+            let lib_row = next_global_row - bm_rows;
+            let row_start = lib_row * lib_cols;
+            let row_len = (self.library_count - row_start).min(lib_cols);
+            self.bookmark_count + row_start + col.min(row_len - 1)
+        }
+    }
+
+    fn reveal_selection(&mut self) {
+        let Some(sel) = self.selection else {
+            return;
+        };
+        let Some((is_bm, _, row, _)) = self.grid_coords(sel) else {
+            return;
+        };
+        let edge = if self.card_edge > 0. {
+            self.card_edge
+        } else {
+            favum_application::settings::THUMBNAIL_EDGE as f32
+        };
+        let pitch = edge + CARD_GAP;
+        let top = if is_bm {
+            self.bookmark_grid_top
+        } else {
+            self.library_grid_top
+        } + row as f32 * pitch;
+        let bottom = top + edge;
+        if self.view_height > 0. {
+            if top < self.offset {
+                self.offset = top;
+            } else if bottom > self.offset + self.view_height {
+                self.offset = bottom - self.view_height;
+            }
+        }
+        self.clamp();
+    }
+
+    pub fn move_selection(&mut self, dir: HomeMove) -> bool {
+        let total = self.total_items();
+        if total == 0 {
+            let changed = self.selection.take().is_some();
+            return changed;
+        }
+        let pitch = (if self.card_edge > 0. {
+            self.card_edge
+        } else {
+            favum_application::settings::THUMBNAIL_EDGE as f32
+        } + CARD_GAP)
+            .max(1.);
+        let page_rows = (self.view_height / pitch).floor().max(1.) as isize;
+        let prev = self.selection;
+        let next = match (prev, dir) {
+            (None, HomeMove::End) => total - 1,
+            (None, _) => 0,
+            (Some(cur), HomeMove::Left) => cur.saturating_sub(1),
+            (Some(cur), HomeMove::Right) => (cur + 1).min(total - 1),
+            (Some(cur), HomeMove::Up) => self.step_row(cur, -1),
+            (Some(cur), HomeMove::Down) => self.step_row(cur, 1),
+            (Some(_), HomeMove::Home) => 0,
+            (Some(_), HomeMove::End) => total - 1,
+            (Some(cur), HomeMove::PageUp) => self.step_row(cur, -page_rows),
+            (Some(cur), HomeMove::PageDown) => self.step_row(cur, page_rows),
+        };
+        self.selection = Some(next);
+        let prev_offset = self.offset;
+        self.reveal_selection();
+        prev != self.selection || (prev_offset - self.offset).abs() > f32::EPSILON
+    }
+
     pub fn update_layout(&mut self, next: HomeLayout) -> f32 {
         self.max_scroll = next.max_scroll;
+        self.view_height = next.view_height;
         self.clamp();
         self.bookmark_cols = next.bookmark_cols;
         self.bookmark_count = next.bookmark_count;
         self.library_cols = next.library_cols;
         self.library_count = next.library_count;
         self.card_edge = next.card_edge;
+        self.bookmark_grid_top = next.top_pad + next.heading_h;
+        self.library_grid_top = next.library_top + next.heading_h;
+        self.clamp_selection();
         self.bookmark_grid_origin = (
             next.content_left,
-            title_bar::HEIGHT + next.top_pad + next.heading_h - self.offset,
+            title_bar::HEIGHT + self.bookmark_grid_top - self.offset,
         );
         self.library_grid_origin = (
             next.content_left,
-            title_bar::HEIGHT + next.library_top + next.heading_h - self.offset,
+            title_bar::HEIGHT + self.library_grid_top - self.offset,
         );
         self.offset
     }
@@ -166,6 +345,12 @@ impl HomeState {
             if let Some(to) = drag.target
                 && to != drag.from
             {
+                let base = if drag.is_bookmark {
+                    0
+                } else {
+                    self.bookmark_count
+                };
+                self.selection = Some(base + to);
                 return Some((drag.is_bookmark, drag.from, to));
             }
         }
@@ -222,5 +407,43 @@ mod tests {
         assert!(h.cancel_drag());
         assert!(!h.cancel_drag());
         assert_eq!(h.handle_mouse_up(), None);
+    }
+
+    #[::core::prelude::v1::test]
+    fn keyboard_navigation_crosses_sections_and_scrolls() {
+        use super::HomeMove;
+        let mut h = HomeState {
+            bookmark_cols: 3,
+            bookmark_count: 4, // rows: [0,1,2], [3]
+            library_cols: 3,
+            library_count: 5, // rows: [4,5,6], [7,8]
+            card_edge: 100.,
+            view_height: 150.,
+            bookmark_grid_top: 0.,
+            library_grid_top: 250.,
+            max_scroll: 400.,
+            ..Default::default()
+        };
+        assert_eq!(h.default_or_selected_target(), Some((true, 0)));
+        assert!(h.move_selection(HomeMove::Right));
+        assert_eq!(h.selection, Some(0));
+        h.move_selection(HomeMove::Right);
+        h.move_selection(HomeMove::Right);
+        assert_eq!(h.selection, Some(2));
+        // Down from row 0 col 2 into shorter row 1 (only col 0 exists -> index 3)
+        h.move_selection(HomeMove::Down);
+        assert_eq!(h.selection, Some(3));
+        // Down from bookmark row 1 col 0 into library row 0 col 0 (index 4)
+        h.move_selection(HomeMove::Down);
+        assert_eq!(h.selection, Some(4));
+        assert_eq!(h.selected_target(), Some((false, 0)));
+        assert!(h.offset > 0.);
+        // End jumps to last item (index 8)
+        h.move_selection(HomeMove::End);
+        assert_eq!(h.selection, Some(8));
+        // Home jumps back to 0 and scrolls to top
+        h.move_selection(HomeMove::Home);
+        assert_eq!(h.selection, Some(0));
+        assert_eq!(h.offset, 0.);
     }
 }

@@ -87,6 +87,39 @@ fn escape_keys() {
             },
             Some(KeyAction::Escape),
         ),
+        (
+            "Escape dismisses error on list before navigating up",
+            "escape",
+            NONE,
+            false,
+            KeyContext {
+                has_error: true,
+                ..base_list()
+            },
+            Some(KeyAction::Escape),
+        ),
+        (
+            "Home Enter opens selected card",
+            "enter",
+            NONE,
+            false,
+            KeyContext {
+                is_home: true,
+                ..base_list()
+            },
+            Some(KeyAction::HomeOpen),
+        ),
+        (
+            "Home Down moves selection",
+            "down",
+            NONE,
+            false,
+            KeyContext {
+                is_home: true,
+                ..base_list()
+            },
+            Some(KeyAction::HomeMove(HomeMove::Down)),
+        ),
     ];
     assert_cases(cases);
 }
@@ -243,11 +276,95 @@ fn tab_and_zoom_keys_part1() {
             }),
         ),
         (
-            "Ctrl+T without Shift is ignored",
+            "Ctrl+T opens new home tab",
             "t",
             CTRL,
             false,
             base_list(),
+            Some(KeyAction::Command {
+                command: ViewerCommand::NewHomeTab,
+                reveal_list: false,
+            }),
+        ),
+        (
+            "Ctrl+T ignored in fullscreen",
+            "t",
+            CTRL,
+            false,
+            KeyContext {
+                fullscreen: true,
+                ..base_image(DisplayMode::Single)
+            },
+            None,
+        ),
+        (
+            "Ctrl+T ignored while picking",
+            "t",
+            CTRL,
+            false,
+            KeyContext {
+                picking: true,
+                ..base_list()
+            },
+            None,
+        ),
+    ];
+    assert_cases(cases);
+}
+
+#[test]
+fn tab_number_and_switch_keys() {
+    let cases: &[KeyCase<'_>] = &[
+        (
+            "Ctrl+1 selects first tab",
+            "1",
+            CTRL,
+            false,
+            base_list(),
+            Some(KeyAction::Command {
+                command: ViewerCommand::SelectTab(0),
+                reveal_list: false,
+            }),
+        ),
+        (
+            "Ctrl+3 selects third tab",
+            "3",
+            CTRL,
+            false,
+            base_list(),
+            Some(KeyAction::Command {
+                command: ViewerCommand::SelectTab(2),
+                reveal_list: false,
+            }),
+        ),
+        (
+            "Ctrl+4 ignored when tab does not exist",
+            "4",
+            CTRL,
+            false,
+            base_list(),
+            None,
+        ),
+        (
+            "Ctrl+9 selects last tab",
+            "9",
+            CTRL,
+            false,
+            base_list(),
+            Some(KeyAction::Command {
+                command: ViewerCommand::SelectTab(2),
+                reveal_list: false,
+            }),
+        ),
+        (
+            "Ctrl+9 ignored in fullscreen",
+            "9",
+            CTRL,
+            false,
+            KeyContext {
+                fullscreen: true,
+                ..base_image(DisplayMode::Single)
+            },
             None,
         ),
         (
@@ -381,6 +498,39 @@ fn tab_and_zoom_keys_part2() {
                 command: ViewerCommand::PickFolder,
                 reveal_list: false,
             }),
+        ),
+        (
+            "Ctrl+B toggles sidebar on list",
+            "b",
+            CTRL,
+            false,
+            base_list(),
+            Some(KeyAction::Command {
+                command: ViewerCommand::ToggleSidebar,
+                reveal_list: false,
+            }),
+        ),
+        (
+            "Ctrl+B ignored in fullscreen",
+            "b",
+            CTRL,
+            false,
+            KeyContext {
+                fullscreen: true,
+                ..base_image(DisplayMode::Single)
+            },
+            None,
+        ),
+        (
+            "Ctrl+B ignored while picking",
+            "b",
+            CTRL,
+            false,
+            KeyContext {
+                picking: true,
+                ..base_list()
+            },
+            None,
         ),
     ];
     assert_cases(cases);

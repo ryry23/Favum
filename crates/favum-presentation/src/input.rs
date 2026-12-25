@@ -217,6 +217,7 @@ impl Viewer {
                 viewing_media: self.service.view_model().viewing_media(),
                 fullscreen: window.is_fullscreen(),
                 menu_open: self.menu.is_some(),
+                has_error: self.service.view_model().error().is_some(),
                 picking: self.service.view_model().is_picking(),
                 is_home: self.service.view_model().is_home(),
                 current_folder: self
@@ -225,10 +226,18 @@ impl Viewer {
                     .folder()
                     .map(std::path::PathBuf::as_path),
                 display_mode: self.service.view_model().display_mode(),
+                spread_cover: self.service.view_model().spread_cover(),
                 tab_count: self.service.view_model().tab_count(),
                 active_index: self.service.view_model().active_index(),
                 list_selection: self.service.view_model().list_selection(),
                 list_columns: self.browser.read(cx).columns(),
+                list_page_rows: self.browser.read(cx).page_rows(),
+                item_count: self
+                    .service
+                    .view_model()
+                    .current_contents()
+                    .map_or(0, |c| c.item_count()),
+                view_count: self.service.view_model().view_count(),
             },
         );
         match action {
@@ -249,6 +258,33 @@ impl Viewer {
             }
             Some(keymap::KeyAction::RevealListOnly) => {
                 self.browser.update(cx, |b, _| b.set_reveal(true));
+            }
+            Some(keymap::KeyAction::HomeMove(dir)) => {
+                if self.home.update(cx, |h, _| h.move_selection(dir)) {
+                    cx.notify();
+                }
+            }
+            Some(keymap::KeyAction::HomeOpen) => {
+                if let Some((is_bm, idx)) = self.home.read(cx).default_or_selected_target() {
+                    let cmd = if is_bm {
+                        self.service
+                            .view_model()
+                            .bookmarks()
+                            .nth(idx)
+                            .cloned()
+                            .map(ViewerCommand::OpenBookmark)
+                    } else {
+                        self.service
+                            .view_model()
+                            .roots()
+                            .nth(idx)
+                            .cloned()
+                            .map(ViewerCommand::OpenLibrary)
+                    };
+                    if let Some(cmd) = cmd {
+                        self.command(cmd, cx);
+                    }
+                }
             }
             None => {}
         }

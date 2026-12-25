@@ -100,9 +100,11 @@ pub(super) fn display_mode_submenu(props: DisplayModeMenuProps, cx: &mut Context
     }
     let check = if spread_cover { "✓" } else { "" };
     sub = sub.child(separator()).child(
-        check_row("spread-cover", check, text::SPREAD_COVER).on_click(cx.listener(
-            move |v, _, _, cx| v.command(ViewerCommand::SetSpreadCover(!spread_cover), cx),
-        )),
+        check_row("spread-cover", check, text::SPREAD_COVER)
+            .child(shortcut_hint("0"))
+            .on_click(cx.listener(move |v, _, _, cx| {
+                v.command(ViewerCommand::SetSpreadCover(!spread_cover), cx)
+            })),
     );
     sub
 }
