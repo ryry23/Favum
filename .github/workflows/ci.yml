@@ -47,4 +47,4 @@ jobs:
             git cat-file -e "$($env:BEFORE_SHA)^{commit}" 2>$null
             if ($LASTEXITCODE -eq 0) { $baseRef = $env:BEFORE_SHA }
           }
-          ./verify.ps1 -Scope All -Fast -BaseRef $baseRef
+          ./verify.ps1 -Scope Auto -Fast -BaseRef $baseRef

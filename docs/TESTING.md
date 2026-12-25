@@ -81,4 +81,4 @@
 
 ## CI
 
-`.github/workflows/ci.yml` は全ブランチへの push と手動実行（`workflow_dispatch`）で `windows-2022` 上に `./verify.ps1 -Scope All -Fast` を実行する（PR トリガーは重複を避けるため設けない）。`Swatinem/rust-cache` でビルドキャッシュを共有し、同じブランチで新しい push が来たら古い実行をキャンセルする。LTO を含む release ビルドはタグ push 時の `release.yml` で行う。
+`.github/workflows/ci.yml` は全ブランチへの push と手動実行（`workflow_dispatch`）で `windows-2022` 上に `./verify.ps1 -Scope Auto -Fast` を実行する（PR トリガーは重複を避けるため設けない）。ドキュメントのみの変更は Docs 範囲に、単層変更は該当範囲に自動絞り込みし、差分が無い場合や共通変更は全件確認する。`Swatinem/rust-cache` でビルドキャッシュを共有し（`ci.yml` と `release.yml` でキーを分離）、同じブランチで新しい push が来たら古い実行をキャンセルする。LTO を含む release ビルドはタグ push 時の `release.yml` で行う。
