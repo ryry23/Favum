@@ -548,10 +548,12 @@ fn temp_root_background_tab_completes_after_switching_active_tab() {
     s.execute(ViewerCommand::BackgroundLibrary("other".into()));
     s.poll();
     let count_before = s.tab_count();
-    let other_index = s.active_index() + 1;
 
     s.execute(ViewerCommand::BackgroundFolder("temp_root/sub".into()));
     // Switch active tab to "other" before background visit completes.
+    let other_index = (0..s.tab_count())
+        .find(|&i| s.tab_folder(i) == Some(&PathBuf::from("other")))
+        .expect("other tab");
     s.execute(ViewerCommand::SelectTab(other_index));
     s.poll();
     assert_eq!(s.tab_count(), count_before + 1);

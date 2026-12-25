@@ -101,7 +101,7 @@ impl ViewerService {
             .store
             .save(&AppSettings {
                 tabs: Some(self.snapshot()),
-                active: self.model.background_tabs.active(),
+                active: self.snapshot_active(),
                 bookmarks: self.model.shelf.bookmarks().to_vec(),
                 roots: self.model.shelf.roots().to_vec(),
                 recent: self.model.shelf.recent().to_vec(),

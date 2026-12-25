@@ -1080,3 +1080,102 @@ fn last_home_tab_cannot_be_closed() {
     assert_eq!(s.tab_count(), 1);
     assert_eq!(s.tab_kind(0), TabKind::Home);
 }
+
+#[test]
+fn folder_open_shows_placeholder_before_visit_completes() {
+    use crate::viewing::TabKind;
+    use ViewerCommand::*;
+    let (mut s, io, saved) = setup();
+    s.execute(OpenRoot("r".into()));
+    s.poll();
+    folder(&io, s.generation(), "r", 2);
+    s.poll();
+    assert_eq!(s.tab_count(), 1);
+
+    s.execute(BackgroundFolder("r/sub".into()));
+    assert_eq!(s.tab_count(), 2);
+    assert_eq!(s.active_index(), 0);
+    assert!(s.tab_pending(1));
+    assert_eq!(s.tab_kind(1), TabKind::Folder);
+    assert_eq!(s.tab_label(1), "sub");
+    assert_eq!(s.tab_folder(1), Some(&PathBuf::from("r/sub")));
+    assert_eq!(saved.borrow().settings.tabs.as_ref().unwrap().len(), 1);
+    assert_eq!(saved.borrow().settings.active, 0);
+
+    s.poll();
+    assert_eq!(s.tab_count(), 2);
+    assert!(!s.tab_pending(1));
+    assert_eq!(s.tab_folder(1), Some(&PathBuf::from("r/sub")));
+    s.execute(SelectTab(1));
+    assert_eq!(s.folder().cloned(), Some("r/sub".into()));
+}
+
+#[test]
+fn recent_folder_selects_placeholder_immediately() {
+    use ViewerCommand::*;
+    let (mut s, _, saved) = setup();
+    s.execute(OpenRoot("root".into()));
+    s.poll();
+    s.execute(OpenRecent("loose".into()));
+    assert_eq!(s.tab_count(), 2);
+    assert_eq!(s.active_index(), 1);
+    assert!(s.tab_pending(1));
+    assert_eq!(s.tab_label(1), "loose");
+    assert_eq!(s.folder().cloned(), Some("loose".into()));
+    assert!(s.current_contents().is_none());
+    assert_eq!(saved.borrow().settings.tabs.as_ref().unwrap().len(), 1);
+    assert_eq!(saved.borrow().settings.active, 0);
+    s.poll();
+    assert!(!s.tab_pending(1));
+    assert_eq!(s.folder().cloned(), Some("loose".into()));
+    assert_eq!(s.root().cloned(), Some("loose".into()));
+}
+
+#[test]
+fn failed_or_closed_placeholder_does_not_leave_a_tab() {
+    use crate::ports::BackgroundEvent;
+    use ViewerCommand::*;
+    let (mut s, io, _) = setup();
+    s.execute(OpenRoot("r".into()));
+    s.poll();
+    s.execute(BackgroundFolder("r/missing".into()));
+    assert_eq!(s.tab_count(), 2);
+    if let BackgroundEvent::Visited { result, .. } = io.borrow_mut().events.last_mut().unwrap() {
+        *result = Err(crate::error::ViewerError::FolderUnavailable);
+    }
+    s.poll();
+    assert_eq!(s.tab_count(), 1);
+    assert_eq!(
+        s.error().as_deref(),
+        Some("フォルダを開けません。"),
+        "background visit error"
+    );
+
+    s.execute(BackgroundFolder("r/later".into()));
+    assert_eq!(s.tab_count(), 2);
+    s.execute(CloseTab(1));
+    assert_eq!(s.tab_count(), 1);
+    s.poll();
+    assert_eq!(s.tab_count(), 1);
+    assert_eq!(s.tab_folder(0), Some(&PathBuf::from("r")));
+}
+
+#[test]
+fn plus_and_background_image_still_open_immediately() {
+    use crate::viewing::TabKind;
+    use ViewerCommand::*;
+    let (mut s, io, _) = setup();
+    s.execute(OpenRoot("r".into()));
+    s.poll();
+    folder(&io, s.generation(), "r", 3);
+    s.poll();
+    s.execute(BackgroundItem(1));
+    assert_eq!(s.tab_count(), 2);
+    assert_eq!(s.active_index(), 0);
+    assert_eq!(s.tab_kind(1), TabKind::Image);
+    assert!(!s.tab_pending(1));
+    s.execute(NewHomeTab);
+    assert_eq!(s.tab_count(), 3);
+    assert_eq!(s.active_index(), 2);
+    assert_eq!(s.tab_kind(2), TabKind::Home);
+}

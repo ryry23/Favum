@@ -7,7 +7,10 @@ use metrics::{
     PREVIEW_HEIGHT, PREVIEW_WIDTH, TAB_GAP, TAB_ICON, TAB_PAD, TAB_TIP_DELAY, should_show_tab_tip,
     tab_close_right, tab_close_slot, tab_close_width, tip_bounds,
 };
-pub(crate) use metrics::{TAB_NEW, TabDrag, TabPreview, tab_margin, tab_tip_ready, tab_width};
+pub(crate) use metrics::{
+    TAB_HIGHLIGHT, TAB_NEW, TabDrag, TabPreview, added_tab_index, highlight_after_close,
+    highlight_after_move, tab_highlight_active, tab_margin, tab_tip_ready, tab_width,
+};
 
 fn tab_icon(kind: TabKind, active: bool, icon_size: f32) -> Div {
     let glyph = match kind {
@@ -382,6 +385,8 @@ impl Viewer {
         cx: &mut Context<Self>,
     ) -> Stateful<Div> {
         let active = index == self.service.view_model().active_index();
+        let highlighted = self.title_bar.read(cx).highlight_tab == Some(index)
+            && tab_highlight_active(self.title_bar.read(cx).highlight_at, Instant::now());
         let label = self.service.view_model().tab_label(index);
         let kind = self.service.view_model().tab_kind(index);
         let compact = width < 60.;
@@ -457,6 +462,9 @@ impl Viewer {
         } else {
             tab.hover(|s| s.bg(rgb(theme::bg_hover())))
         };
+        if highlighted {
+            tab = tab.border_t_2().border_color(rgb(theme::sand()));
+        }
         let count = self.service.view_model().tab_count();
         let locked_home = count == 1 && kind == TabKind::Home;
         let show_close = width >= 44. && (active || hovered) && !locked_home;

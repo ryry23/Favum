@@ -226,7 +226,57 @@ impl Viewer {
         }
         self.title_bar.update(cx, |t, _| t.clear_nav_hover());
         self.image_pane.update(cx, |p, _| p.reset_clicks());
+        let before_count = self.service.view_model().tab_count();
+        let before_active = self.service.view_model().active_index();
+        let moved = match &command {
+            ViewerCommand::MoveTab(from, to) => Some((*from, *to)),
+            _ => None,
+        };
+        let closed = match &command {
+            ViewerCommand::CloseTab(index) => Some(*index),
+            _ => None,
+        };
         self.service.execute(command);
+        if let Some((from, to)) = moved {
+            self.title_bar.update(cx, |t, _| {
+                if let Some(index) = t.highlight_tab {
+                    t.highlight_tab = Some(tab_strip::highlight_after_move(index, from, to));
+                }
+            });
+        }
+        if let Some(index) = closed {
+            self.title_bar.update(cx, |t, _| {
+                t.highlight_tab = t
+                    .highlight_tab
+                    .and_then(|highlight| tab_strip::highlight_after_close(highlight, index));
+                if t.highlight_tab.is_none() {
+                    t.highlight_at = None;
+                }
+            });
+        }
+        if let Some(index) = tab_strip::added_tab_index(
+            before_count,
+            before_active,
+            self.service.view_model().tab_count(),
+            self.service.view_model().active_index(),
+        ) {
+            let seq = self.title_bar.update(cx, |t, _| t.start_highlight(index));
+            cx.spawn(async move |view, cx| {
+                cx.background_executor()
+                    .timer(tab_strip::TAB_HIGHLIGHT)
+                    .await;
+                view.update(cx, |v, cx| {
+                    v.title_bar.update(cx, |t, _| {
+                        if t.highlight_seq == seq {
+                            t.clear_highlight();
+                        }
+                    });
+                    cx.notify();
+                })
+                .ok();
+            })
+            .detach();
+        }
         self.menu = None;
         self.submenu_open = false;
         cx.notify();
@@ -269,6 +319,9 @@ impl Viewer {
             .update(cx, |cache, _| cache.accept(results));
         let after_accept = start.map(|_| Instant::now());
         self.sync_tab_preview(window, fullscreen, cx);
+        let tab_count = self.service.view_model().tab_count();
+        self.title_bar
+            .update(cx, |t, _| t.sync_highlight(tab_count));
         self.release_view_for_list(window, cx);
         if let (Some(start), Some(after_poll), Some(after_accept)) =
             (start, after_poll, after_accept)

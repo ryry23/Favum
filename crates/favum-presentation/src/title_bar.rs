@@ -1,5 +1,7 @@
 use super::*;
-use crate::tab_strip::{TAB_NEW, TabDrag, TabPreview, tab_margin, tab_tip_ready, tab_width};
+use crate::tab_strip::{
+    TAB_NEW, TabDrag, TabPreview, tab_highlight_active, tab_margin, tab_tip_ready, tab_width,
+};
 
 #[derive(Default)]
 pub(super) struct TitleBar {
@@ -8,6 +10,10 @@ pub(super) struct TitleBar {
     pub(super) preview: TabPreview,
     pub(super) tip_at: Option<Instant>,
     pub(super) hover_nav: Option<usize>,
+    pub(super) highlight_tab: Option<usize>,
+    pub(super) highlight_at: Option<Instant>,
+    pub(super) highlight_seq: u64,
+    pub(super) plus_pressed: bool,
 }
 
 impl TitleBar {
@@ -31,6 +37,23 @@ impl TitleBar {
     }
     pub(super) fn clear_preview(&mut self, window: &mut Window) {
         self.preview.clear(window);
+    }
+    pub(super) fn start_highlight(&mut self, index: usize) -> u64 {
+        self.highlight_seq = self.highlight_seq.wrapping_add(1);
+        self.highlight_tab = Some(index);
+        self.highlight_at = Some(Instant::now());
+        self.highlight_seq
+    }
+    pub(super) fn clear_highlight(&mut self) {
+        self.highlight_tab = None;
+        self.highlight_at = None;
+    }
+    pub(super) fn sync_highlight(&mut self, tab_count: usize) {
+        if self.highlight_tab.is_some_and(|index| {
+            index >= tab_count || !tab_highlight_active(self.highlight_at, Instant::now())
+        }) {
+            self.clear_highlight();
+        }
     }
 }
 
@@ -257,6 +280,7 @@ pub(super) fn title_bar(viewer: &Viewer, window: &Window, cx: &mut Context<Viewe
     }
     bar = bar.child(new_home_tab_button(
         viewer.service.view_model().is_picking(),
+        viewer.title_bar.read(cx).plus_pressed,
         cx,
     ));
     bar = bar
@@ -271,7 +295,7 @@ pub(super) fn title_bar(viewer: &Viewer, window: &Window, cx: &mut Context<Viewe
     bar
 }
 
-fn new_home_tab_button(disabled: bool, cx: &mut Context<Viewer>) -> Stateful<Div> {
+fn new_home_tab_button(disabled: bool, pressed: bool, cx: &mut Context<Viewer>) -> Stateful<Div> {
     let mut button = div()
         .id("tab-new-home")
         .flex_none()
@@ -289,14 +313,42 @@ fn new_home_tab_button(disabled: bool, cx: &mut Context<Viewer>) -> Stateful<Div
         }))
         .child("\u{e710}");
     if !disabled {
+        if pressed {
+            button = button.bg(rgb(theme::bg_title_button_pressed()));
+        }
         button = button
             .cursor_pointer()
-            .hover(|s| {
-                s.bg(rgb(theme::bg_title_button_hover()))
-                    .text_color(rgb(theme::text_primary()))
+            .hover(move |s| {
+                s.bg(rgb(if pressed {
+                    theme::bg_title_button_pressed()
+                } else {
+                    theme::bg_title_button_hover()
+                }))
+                .text_color(rgb(theme::text_primary()))
             })
             .tooltip(|_, cx| ui::tip_view("新しいタブ", cx))
+            .on_mouse_down(
+                MouseButton::Left,
+                cx.listener(|v, _, _, cx| {
+                    v.title_bar.update(cx, |t, _| t.plus_pressed = true);
+                    cx.notify();
+                }),
+            )
+            .on_mouse_up(
+                MouseButton::Left,
+                cx.listener(|v, _, _, cx| {
+                    v.title_bar.update(cx, |t, _| t.plus_pressed = false);
+                    cx.notify();
+                }),
+            )
+            .on_hover(cx.listener(|v, over: &bool, _, cx| {
+                if !*over {
+                    v.title_bar.update(cx, |t, _| t.plus_pressed = false);
+                    cx.notify();
+                }
+            }))
             .on_click(cx.listener(|v, _, _, cx| {
+                v.title_bar.update(cx, |t, _| t.plus_pressed = false);
                 v.command(ViewerCommand::NewHomeTab, cx);
             }));
     }
