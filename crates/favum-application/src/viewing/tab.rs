@@ -84,10 +84,11 @@ impl TabState {
         let Some(image) = c.images.get(index) else {
             return;
         };
+        let path = image.path.clone();
         self.browser.selection = c.image_item(index);
         self.nav
             .history
-            .remember(Some(image.path.clone()), self.nav.offset);
+            .remember(Some(path.clone()), self.nav.offset);
         self.nav.history.commit(folder, None);
         self.clear_home_trail();
         self.content = TabContent::Image(ViewerState {
@@ -95,23 +96,26 @@ impl TabState {
             selected: Some(index),
             ..Default::default()
         });
-        self.record_image();
+        self.nav.history.record_image(path);
     }
     pub(super) fn show_document(&mut self, path: PathBuf, from_list: bool) {
         let Some(folder) = self.folder().cloned() else {
             return;
         };
-        let Some(contents) = self.current().cloned() else {
-            return;
-        };
         if from_list {
+            let Some(contents) = self.current() else {
+                return;
+            };
             self.browser.selection = contents.index_of(&path);
             self.nav
                 .history
                 .remember(Some(path.clone()), self.nav.offset);
             self.nav.history.commit(folder, None);
             self.clear_home_trail();
+        } else if self.current().is_none() {
+            return;
         }
+        self.nav.history.record_image(path.clone());
         self.content = TabContent::Document {
             path,
             frames: 0,
@@ -121,25 +125,26 @@ impl TabState {
                 ..Default::default()
             },
         };
-        self.record_image();
     }
     pub(super) fn show_media(&mut self, path: PathBuf, from_list: bool) {
         let Some(folder) = self.folder().cloned() else {
             return;
         };
-        let Some(contents) = self.current().cloned() else {
-            return;
-        };
         if from_list {
+            let Some(contents) = self.current() else {
+                return;
+            };
             self.browser.selection = contents.index_of(&path);
             self.nav
                 .history
                 .remember(Some(path.clone()), self.nav.offset);
             self.nav.history.commit(folder, None);
             self.clear_home_trail();
+        } else if self.current().is_none() {
+            return;
         }
+        self.nav.history.record_image(path.clone());
         self.content = TabContent::Media { path };
-        self.record_image();
     }
     pub(super) fn kind(&self) -> TabKind {
         match &self.content {
