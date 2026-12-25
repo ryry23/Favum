@@ -4,7 +4,7 @@ pub(super) const ROOT_LINE_LEFT: f32 = 19.;
 /// Fixed source-ratio rectangles. The first ratio is the right image.
 pub(super) fn rects(width: f32, height: f32, ratios: &[f32]) -> Vec<[f32; 4]> {
     let sum: f32 = ratios.iter().sum();
-    if sum <= 0. {
+    if width <= 0. || height <= 0. || sum <= 0. {
         return vec![];
     }
     let h = height.min(width / sum);

@@ -207,3 +207,12 @@ fn compute_frame_handles_normal_and_fullscreen() {
     assert_eq!(full.bottom, 800.);
     assert!(full.contains_content(0., 0.));
 }
+
+#[test]
+fn rects_returns_empty_for_non_positive_viewport() {
+    assert!(rects(-10., 100., &[1.0]).is_empty());
+    assert!(rects(100., -10., &[1.0]).is_empty());
+    assert!(rects(0., 100., &[1.0]).is_empty());
+    assert!(rects(100., 0., &[1.0]).is_empty());
+    assert!(rects(100., 100., &[0.0]).is_empty());
+}
