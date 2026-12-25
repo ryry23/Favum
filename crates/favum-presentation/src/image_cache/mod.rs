@@ -145,7 +145,7 @@ impl ImageCache {
     pub fn ratio(&self, r: &ImageRequest) -> Option<f32> {
         self.ready.get(r).and_then(|i| {
             let s = i.size(0);
-            (s.height.0 > 0).then(|| s.width.0 as f32 / s.height.0 as f32)
+            (s.height.0 > 0).then_some(s.width.0 as f32 / s.height.0 as f32)
         })
     }
     // Ready buffers cost their actual BGRA size. Pending images reserve the
