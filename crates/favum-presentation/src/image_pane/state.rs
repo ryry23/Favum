@@ -144,7 +144,7 @@ pub(super) fn viewing_preview(
 }
 
 pub(crate) fn in_maximize_band(x: f32, width: f32) -> bool {
-    width > 0. && (0.15..0.85).contains(&(x / width))
+    width > 0. && (0.0..=width).contains(&x)
 }
 
 pub(crate) fn horizontal_command(key: &str, to_left: bool) -> ViewerCommand {
@@ -158,11 +158,14 @@ pub(crate) fn horizontal_command(key: &str, to_left: bool) -> ViewerCommand {
 mod input_tests {
     use super::{ViewerCommand, horizontal_command, in_maximize_band};
     #[test]
-    fn maximize_stays_in_the_center_band() {
-        assert!(!in_maximize_band(149., 1000.));
-        assert!(in_maximize_band(150., 1000.));
-        assert!(in_maximize_band(849., 1000.));
-        assert!(!in_maximize_band(850., 1000.));
+    fn maximize_covers_the_content_width() {
+        assert!(in_maximize_band(0., 1000.));
+        assert!(in_maximize_band(149., 1000.));
+        assert!(in_maximize_band(500., 1000.));
+        assert!(in_maximize_band(850., 1000.));
+        assert!(in_maximize_band(1000., 1000.));
+        assert!(!in_maximize_band(-0.1, 1000.));
+        assert!(!in_maximize_band(1000.1, 1000.));
         assert!(!in_maximize_band(10., 0.));
     }
     #[test]
