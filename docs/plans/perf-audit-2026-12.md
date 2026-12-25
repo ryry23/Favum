@@ -71,7 +71,7 @@
 - [x] **B-1 [高] サイドバーのルート行が毎フレーム O(R²) 比較＋全ルート `Vec<PathBuf>` クローン**
   - 対象: `crates/favum-presentation/src/sidebar/mod.rs:20-38, 59-64`
   - 案: 呼び出し元で 1 回だけ重複ファイル名判定を計算して各行に渡す。
-- [ ] **B-2 [高] ホーム画面の仮想化と毎フレーム全 `bookmarks` / `roots` クローン解消**
+- [x] **B-2 [高] ホーム画面の仮想化と毎フレーム全 `bookmarks` / `roots` クローン解消**
   - 対象: `crates/favum-presentation/src/home/mod.rs:116-254`
   - 案: `browser/` と同様に可視行範囲のみ描画・`resolve`・`request_cover`・`cover_wanted` を行い、不要な `Vec<PathBuf>` / `PathBuf` クローンを削減。
 - [x] **B-3 [高] `ImageCache::prepare_view` / `prepare` の毎フレーム最大 5 `HashSet` 構築と線形探索**

@@ -11,6 +11,33 @@ struct CardSize {
     request_edge: u32,
 }
 
+#[derive(Clone, Copy)]
+struct SectionView {
+    grid_top: f32,
+    offset: f32,
+    height: f32,
+    content_w: f32,
+}
+
+#[derive(Clone, Copy)]
+struct SectionFrame {
+    top_pad: f32,
+    library_top: f32,
+    heading_h: f32,
+    offset: f32,
+    height: f32,
+    content_w: f32,
+    section_gap: f32,
+}
+
+fn section_height(count: usize, cols: usize, edge: f32, heading_h: f32) -> f32 {
+    if count == 0 {
+        return 0.;
+    }
+    let rows = count.div_ceil(cols);
+    heading_h + rows as f32 * edge + rows.saturating_sub(1) as f32 * CARD_GAP
+}
+
 struct HomeCardProps {
     id: (&'static str, usize),
     edge: f32,
@@ -193,42 +220,112 @@ impl Viewer {
         .into_any_element()
     }
 
+    fn home_columns(
+        &mut self,
+        bookmarks: Vec<PathBuf>,
+        roots: Vec<PathBuf>,
+        frame: SectionFrame,
+        card_size: CardSize,
+        cover_wanted: &mut Vec<favum_application::loading::ImageRequest>,
+        cx: &mut Context<Self>,
+    ) -> Div {
+        let (has_bookmarks, has_roots) = (!bookmarks.is_empty(), !roots.is_empty());
+        let mut column = div()
+            .w(px(frame.content_w))
+            .flex()
+            .flex_col()
+            .gap(px(frame.section_gap));
+        if has_bookmarks {
+            let view = SectionView {
+                grid_top: frame.top_pad + frame.heading_h,
+                offset: frame.offset,
+                height: frame.height,
+                content_w: frame.content_w,
+            };
+            column =
+                column.child(self.home_section(true, bookmarks, view, card_size, cover_wanted, cx));
+        }
+        if has_bookmarks && has_roots {
+            column = column.child(div().w_full().h(px(1.)).bg(rgb(theme::bg_home_divider())));
+        }
+        if has_roots {
+            let view = SectionView {
+                grid_top: frame.library_top + frame.heading_h,
+                offset: frame.offset,
+                height: frame.height,
+                content_w: frame.content_w,
+            };
+            column =
+                column.child(self.home_section(false, roots, view, card_size, cover_wanted, cx));
+        }
+        column
+    }
+
     fn home_section(
         &mut self,
         is_bookmark: bool,
         paths: Vec<PathBuf>,
-        content_w: f32,
+        view: SectionView,
         size: CardSize,
         cover_wanted: &mut Vec<favum_application::loading::ImageRequest>,
         cx: &mut Context<Self>,
-    ) -> (Div, usize, usize) {
+    ) -> Div {
         let title = if is_bookmark {
             text::SECTION_BOOKMARKS
         } else {
             text::SECTION_LIBRARY
         };
         let count = paths.len();
-        let cols = (((content_w + CARD_GAP) / (size.edge + CARD_GAP)).floor() as usize).max(1);
+        let cols = (((view.content_w + CARD_GAP) / (size.edge + CARD_GAP)).floor() as usize).max(1);
         let rows = count.div_ceil(cols);
-        let mut cards = Vec::with_capacity(count);
-        for (i, path) in paths.into_iter().enumerate() {
+        let row_pitch = size.edge + CARD_GAP;
+        let vis_top = (view.offset - view.grid_top).max(0.);
+        let vis_bottom = (view.offset + view.height - view.grid_top).max(0.);
+        let first_row = ((vis_top / row_pitch).floor() as usize)
+            .saturating_sub(1)
+            .min(rows);
+        let end_row = (((vis_bottom / row_pitch).ceil() as usize) + 1).min(rows);
+        let first_idx = (first_row * cols).min(count);
+        let end_idx = (end_row * cols).min(count);
+        let top_spacer = first_row as f32 * row_pitch;
+        let bottom_rows = rows.saturating_sub(end_row);
+        let bottom_spacer = if bottom_rows > 0 {
+            bottom_rows as f32 * size.edge + bottom_rows.saturating_sub(1) as f32 * CARD_GAP
+        } else {
+            0.
+        };
+        let mut cards = Vec::with_capacity(end_idx.saturating_sub(first_idx));
+        for (i, path) in paths
+            .into_iter()
+            .enumerate()
+            .skip(first_idx)
+            .take(end_idx.saturating_sub(first_idx))
+        {
             cards.push(self.home_card(is_bookmark, i, path, size, cover_wanted, cx));
         }
 
-        let section = div()
+        let mut grid = div().w_full().flex().flex_col();
+        if top_spacer > 0. {
+            grid = grid.child(div().w_full().h(px(top_spacer)));
+        }
+        grid = grid.child(
+            div()
+                .w_full()
+                .flex()
+                .flex_wrap()
+                .gap(px(CARD_GAP))
+                .children(cards),
+        );
+        if bottom_spacer > 0. {
+            grid = grid.child(div().w_full().h(px(bottom_spacer)));
+        }
+
+        div()
             .w_full()
             .flex()
             .flex_col()
             .child(section_heading(title))
-            .child(
-                div()
-                    .w_full()
-                    .flex()
-                    .flex_wrap()
-                    .gap(px(CARD_GAP))
-                    .children(cards),
-            );
-        (section, cols, rows)
+            .child(grid)
     }
 
     fn render_empty_home(&mut self, window: &mut Window, cx: &mut Context<Self>) -> AnyElement {
@@ -278,57 +375,27 @@ impl Viewer {
         }
 
         let (has_bookmarks, has_roots) = (!bookmarks.is_empty(), !roots.is_empty());
-        let mut column = div()
-            .w(px(content_w))
-            .flex()
-            .flex_col()
-            .gap(px(SECTION_GAP));
-        let mut est_h = top_pad + bottom_pad;
         let heading_h = state::SECTION_HEADING_H;
         let bookmark_count = bookmarks.len();
         let library_count = roots.len();
-        let mut bookmark_cols = 1;
-        let mut library_cols = 1;
-        let mut library_top = top_pad;
-        let mut cover_wanted = Vec::new();
-        if has_bookmarks {
-            let (section, cols, rows) =
-                self.home_section(true, bookmarks, content_w, card_size, &mut cover_wanted, cx);
-            bookmark_cols = cols;
-            let section_h =
-                heading_h + rows as f32 * edge + rows.saturating_sub(1) as f32 * CARD_GAP;
-            est_h += section_h;
-            library_top += section_h;
-            column = column.child(section);
-        }
-        if has_bookmarks && has_roots {
-            let divider_h = SECTION_GAP * 2. + 1.;
-            est_h += divider_h;
-            library_top += divider_h;
-            column = column.child(div().w_full().h(px(1.)).bg(rgb(theme::bg_home_divider())));
-        }
-        if has_roots {
-            let (section, cols, rows) =
-                self.home_section(false, roots, content_w, card_size, &mut cover_wanted, cx);
-            library_cols = cols;
-            est_h += heading_h + rows as f32 * edge + rows.saturating_sub(1) as f32 * CARD_GAP;
-            column = column.child(section);
-        }
-        let (keep, missing) = self.image_cache.update(cx, |cache, _| {
-            cache.prepare(&cover_wanted, &[], |image| {
-                let _ = window.drop_image(image);
-            })
-        });
-        self.service.request_images(&keep, &cover_wanted, missing);
-
+        let cols_est = (((content_w + CARD_GAP) / (edge + CARD_GAP)).floor() as usize).max(1);
+        let bm_section_h = section_height(bookmark_count, cols_est, edge, heading_h);
+        let divider_h = if has_bookmarks && has_roots {
+            SECTION_GAP * 2. + 1.
+        } else {
+            0.
+        };
+        let lib_section_h = section_height(library_count, cols_est, edge, heading_h);
+        let est_h = top_pad + bm_section_h + divider_h + lib_section_h + bottom_pad;
+        let library_top = top_pad + bm_section_h + divider_h;
         let max_scroll = (est_h - height).max(0.);
         let content_left = split + ((width - content_w) / 2.).max(SIDE_PAD);
         let offset = self.home.update(cx, |h, _| {
             h.update_layout(state::HomeLayout {
                 max_scroll,
-                bookmark_cols,
+                bookmark_cols: cols_est,
                 bookmark_count,
-                library_cols,
+                library_cols: cols_est,
                 library_count,
                 card_edge: edge,
                 content_left,
@@ -337,6 +404,30 @@ impl Viewer {
                 heading_h,
             })
         });
+
+        let mut cover_wanted = Vec::new();
+        let column = self.home_columns(
+            bookmarks,
+            roots,
+            SectionFrame {
+                top_pad,
+                library_top,
+                heading_h,
+                offset,
+                height,
+                content_w,
+                section_gap: SECTION_GAP,
+            },
+            card_size,
+            &mut cover_wanted,
+            cx,
+        );
+        let (keep, missing) = self.image_cache.update(cx, |cache, _| {
+            cache.prepare(&cover_wanted, &[], |image| {
+                let _ = window.drop_image(image);
+            })
+        });
+        self.service.request_images(&keep, &cover_wanted, missing);
 
         div()
             .id("home-scroll")
