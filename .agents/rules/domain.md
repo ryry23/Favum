@@ -11,7 +11,6 @@ globs: "**/crates/favum-domain/src/**/*.rs"
 置いてよい依存は、標準ライブラリのパスと比較だけ。次を書かない。
 
 - 機械検査済み（`crates/favum-domain/tests/architecture.rs`）：`favum_application`、`favum_infrastructure`、`favum_presentation`、`gpui`、`rfd`、`image::ImageReader`、`std::fs`、`std::thread`
-- レビュー確認：`eframe`、`egui`
 
 ```rust
 // 悪い: Domain がファイルを読む
