@@ -26,6 +26,8 @@ impl fmt::Display for ImagingError {
     }
 }
 
+impl std::error::Error for ImagingError {}
+
 impl From<String> for ImagingError {
     fn from(msg: String) -> Self {
         Self::Message(msg)

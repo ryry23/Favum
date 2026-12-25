@@ -1,7 +1,7 @@
 use super::{PlaybackError, engine, is_media};
 #[cfg(windows)]
 use super::{cover, reader};
-use favum_application::{error::ViewerError, ids::Generation, ports::MediaSnapshot};
+use favum_application::{ids::Generation, ports::MediaSnapshot};
 use std::{
     path::{Path, PathBuf},
     sync::Arc,
@@ -54,17 +54,7 @@ impl Playback {
             height: self.height,
             bgra: self.bgra.clone(),
             frame_id: self.frame_id,
-            error: self.error.as_ref().map(|err| match err {
-                PlaybackError::AudioFailed => ViewerError::AudioUnavailable,
-                PlaybackError::SeekFailed => ViewerError::SeekFailed,
-                PlaybackError::UnsupportedEnvironment => {
-                    ViewerError::PlaybackUnsupportedEnvironment
-                }
-                PlaybackError::OpenFailed => ViewerError::FileUnavailable(None),
-                PlaybackError::UnsupportedFile | PlaybackError::Unavailable => {
-                    ViewerError::PlaybackUnavailable
-                }
-            }),
+            error: self.error.as_ref().map(PlaybackError::to_viewer_error),
             ready: true,
             volume,
         }

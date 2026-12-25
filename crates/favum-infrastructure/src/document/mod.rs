@@ -186,7 +186,7 @@ pub(super) fn decode_frame(
 ) -> Result<DecodedImage, DocumentError> {
     match extension(path).as_deref() {
         Some("epub") => epub::decode_frame(path, frame, frame_w, frame_h),
-        Some("pdf") => pdf::decode_frame(path, frame, frame_w, frame_h).map_err(DocumentError::Pdf),
+        Some("pdf") => pdf::decode_frame(path, frame, frame_w, frame_h),
         Some("zip" | "cbz") => archive::decode_frame(path, frame, frame_w, frame_h),
         _ => Err(DocumentError::OpenFailed),
     }

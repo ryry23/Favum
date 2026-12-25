@@ -282,7 +282,7 @@ impl BackgroundPort for WorkerBackend {
         self.spawn(move || {
             BackgroundEvent::ExplorerOpened(
                 super::filesystem::open_in_explorer(&scope, &path).map_err(|e| {
-                    favum_application::error::ViewerError::ExplorerUnavailable(Some(e))
+                    favum_application::error::ViewerError::ExplorerUnavailable(Some(e.to_string()))
                 }),
             )
         });
@@ -291,7 +291,9 @@ impl BackgroundPort for WorkerBackend {
         self.spawn(move || {
             BackgroundEvent::ExecutableLaunched(
                 super::filesystem::launch_executable(&scope, &path).map_err(|e| {
-                    favum_application::error::ViewerError::ExecutableUnavailable(Some(e))
+                    favum_application::error::ViewerError::ExecutableUnavailable(Some(
+                        e.to_string(),
+                    ))
                 }),
             )
         });

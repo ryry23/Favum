@@ -50,12 +50,12 @@ pub(super) fn decode_frame(
     frame: u32,
     frame_w: u32,
     frame_h: u32,
-) -> Result<DecodedImage, String> {
-    let pdf = open(path, &|| false).map_err(|e| e.to_string())?;
+) -> Result<DecodedImage, DocumentError> {
+    let pdf = open(path, &|| false)?;
     let page = pdf
         .pages()
         .get(frame as usize)
-        .ok_or("このファイルには画像がありません")?;
+        .ok_or(DocumentError::NoImages)?;
     let (width, height) = page.render_dimensions();
     let width = if width.is_finite() { width } else { 1.0 };
     let height = if height.is_finite() { height } else { 1.0 };
@@ -84,9 +84,9 @@ pub(super) fn decode_frame(
     let needed = width
         .checked_mul(height)
         .and_then(|pixels| pixels.checked_mul(4))
-        .ok_or_else(|| "ファイルを開けません".to_string())?;
+        .ok_or(DocumentError::OpenFailed)?;
     if rgba.len() < needed {
-        return Err("ファイルを開けません".into());
+        return Err(DocumentError::OpenFailed);
     }
     downsample(width as u32, height as u32, rgba, edge)
 }
@@ -108,7 +108,12 @@ fn page_scale(width: f32, height: f32, edge: u32) -> f32 {
     (edge.max(1) as f32 / long).min(65535.0 / long)
 }
 
-fn downsample(width: u32, height: u32, rgba: Vec<u8>, edge: u32) -> Result<DecodedImage, String> {
+fn downsample(
+    width: u32,
+    height: u32,
+    rgba: Vec<u8>,
+    edge: u32,
+) -> Result<DecodedImage, DocumentError> {
     let long = width.max(height);
     if width == 0 || height == 0 || long <= edge {
         return Ok(DecodedImage::rgba([width as usize, height as usize], rgba));
@@ -128,13 +133,13 @@ fn downsample(width: u32, height: u32, rgba: Vec<u8>, edge: u32) -> Result<Decod
         FilterType, PixelType, ResizeAlg, ResizeOptions, Resizer, images::Image,
     };
     let src = Image::from_vec_u8(width, height, rgba, PixelType::U8x4)
-        .map_err(|_| "ファイルを開けません".to_string())?;
+        .map_err(|_| DocumentError::OpenFailed)?;
     let mut dest = Image::new(dst_w, dst_h, PixelType::U8x4);
     let mut resizer = Resizer::new();
     let options = ResizeOptions::new().resize_alg(ResizeAlg::Convolution(FilterType::Box));
     resizer
         .resize(&src, &mut dest, &options)
-        .map_err(|_| "ファイルを開けません".to_string())?;
+        .map_err(|_| DocumentError::OpenFailed)?;
     Ok(DecodedImage::rgba(
         [dst_w as usize, dst_h as usize],
         dest.into_vec(),
