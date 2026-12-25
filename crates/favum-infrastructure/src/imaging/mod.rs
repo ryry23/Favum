@@ -67,7 +67,7 @@ struct FileHeader {
     format: Option<ImageFormat>,
 }
 fn read_header(path: &Path) -> Option<FileHeader> {
-    let reader = ImageReader::open(path).ok()?;
+    let reader = ImageReader::open(path).ok()?.with_guessed_format().ok()?;
     let format = reader.format();
     let mut decoder = reader.into_decoder().ok()?;
     let (mut width, mut height) = decoder.dimensions();

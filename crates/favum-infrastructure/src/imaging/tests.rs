@@ -190,3 +190,13 @@ fn raw_orientation_is_skipped_when_preview_already_has_orientation() {
     assert!(swaps_axes(Orientation::Rotate90));
     assert!(!swaps_axes(Orientation::Rotate180));
 }
+
+#[test]
+fn metadata_guesses_format_when_extension_mismatches() {
+    let path = temp("actually_jpeg.png");
+    std::fs::write(&path, jpeg(200, 100, false)).unwrap();
+    let meta = metadata(&path);
+    std::fs::remove_file(path).unwrap();
+    assert_eq!(meta.width, 200);
+    assert_eq!(meta.height, 100);
+}
