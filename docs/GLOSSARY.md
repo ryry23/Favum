@@ -41,11 +41,11 @@
 | フッター | `FooterRect` | シークバーを置く帯。全画面では画像に重ねる |
 | メディア操作部 | `MediaLayout` | 動画・音声の操作ボタン、トラック、時間表示、音量スライダーの配置 |
 | トラック | `TrackRect` | フッターの中で横位置を閲覧位置や再生位置に変換する範囲 |
-| 表示モード | `DisplayMode` | 通常表示、見開き（右→左）、見開き（左→右） |
+| 表示モード | `DisplayMode` | 通常表示、見開き（右開き）、見開き（左開き） |
 | サムネイル枠 | `thumbnail_edge` | 一覧・ホームの1枠の一辺。段は96、128、160、224、320。初期値は224。間隔は6。アプリ全体で記憶する |
 | 通常表示 | `DisplayMode::Single` | 画像を1枚ずつ表示するモード。画面では「1枚表示」 |
-| 見開き（右→左） | `DisplayMode::ToLeft` | 表紙を除き縦長2枚を組む。先の画像を右に置く。画像表示中は左右キーを逆にする |
-| 見開き（左→右） | `DisplayMode::ToRight` | 同じ組。先の画像を左に置く。左右キーは通常表示と同じ |
+| 見開き（右開き） | `DisplayMode::ToLeft` | 表紙を除き縦長2枚を組む。先の画像を右に置く。画像表示中は左右キーを逆にする |
+| 見開き（左開き） | `DisplayMode::ToRight` | 同じ組。先の画像を左に置く。左右キーは通常表示と同じ |
 | 表紙を単独表示 | `spread_cover` | 見開きで先頭1枚を表紙として単独表示するか。初期値は `true`。アプリ全体で持ち、再起動でも戻す |
 | 表示単位 | `DisplayUnit` | 一度に表示する1枚または2枚の画像。元の画像一覧内の範囲を持つ |
 | 先読み | `prefetch` | 現在の表示の読み込み完了後、周辺の表示単位を準備する処理。前後各5組まで |
@@ -109,7 +109,7 @@
 
 - 型は `ViewerState` / `ViewerService` / `ViewerCommand`、機能ディレクトリは動名詞の `viewing/` を使用する。`viewer` と `viewing` を無秩序に置き換えない。
 - 設定は `Settings` に統一し、同義の `Preferences` は使用しない。
-- 見開きの組み合わせは `DisplayUnit` / `display_units` で扱う。`ToLeft` は見開き（右→左）、`ToRight` は見開き（左→右）。左右の配置は Presentation が決める。
+- 見開きの組み合わせは `DisplayUnit` / `display_units` で扱う。`ToLeft` は見開き（右開き）、`ToRight` は見開き（左開き）。左右の配置は Presentation が決める。
 - 写真も扱うため、ドメインの型に `Page`・`Book`・`Pagination` を導入しない。「表紙」は先頭画像の扱いを説明する仕様上の語。子フォルダカードの先頭画像は「代表画像」と呼び分ける。
 - `FolderContents` と `ImageList` を区別し、曖昧な `Listing`・`files` を業務上のモデル名にしない。
 - 技術用語の `MouseWheelUnit::Page` や旧保存形式の `favorites`・`opened`・`favorites_list`・`opened_list`・`spread_folders` は外部仕様・過去データとの互換性のために `persistence/dto.rs` にのみ残す。ドメインの用語と混同しない。
