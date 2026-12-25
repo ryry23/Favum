@@ -45,19 +45,21 @@ pub(super) fn start_caption_move(window: &Window) {
         use windows_sys::Win32::Foundation::{LPARAM, POINT};
         use windows_sys::Win32::UI::Input::KeyboardAndMouse::ReleaseCapture;
         use windows_sys::Win32::UI::WindowsAndMessaging::{
-            GetCursorPos, HTCAPTION, SendMessageW, WM_NCLBUTTONDOWN,
+            GetCursorPos, HTCAPTION, PostMessageW, WM_NCLBUTTONDOWN,
         };
         if let Ok(handle) = HasWindowHandle::window_handle(window)
             && let RawWindowHandle::Win32(native) = handle.as_raw()
         {
             let mut point = POINT { x: 0, y: 0 };
             // SAFETY: the handle is borrowed from this live GPUI window on its UI thread.
+            // Use PostMessageW instead of SendMessageW so the modal move/restore loop does not
+            // re-enter GPUI while on_mouse_move still holds App/Window borrows.
             unsafe {
                 ReleaseCapture();
                 if GetCursorPos(&mut point) != 0 {
                     let lparam =
                         (((point.y as u16 as u32) << 16) | (point.x as u16 as u32)) as LPARAM;
-                    SendMessageW(
+                    PostMessageW(
                         native.hwnd.get() as _,
                         WM_NCLBUTTONDOWN,
                         HTCAPTION as _,
