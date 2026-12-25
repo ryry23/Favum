@@ -1,7 +1,10 @@
 use super::*;
+use crate::document::cache::clear_zip_cache;
 use std::{
     fs::File,
     io::{Cursor, Write},
+    path::PathBuf,
+    sync::atomic::Ordering,
 };
 
 fn epub_named(tag: &str, images: &[(&str, Vec<u8>)]) -> PathBuf {

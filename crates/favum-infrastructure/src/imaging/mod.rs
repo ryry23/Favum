@@ -1,14 +1,15 @@
 mod exif_thumb;
+mod gif;
 mod jpeg;
+mod row_binner;
+use gif::decode_gif_animated;
 mod raster;
 mod raw_preview;
 use jpeg::{ScaledJpeg, decode_jpeg_file, scaled_jpeg};
 
-use favum_application::loading::{AnimationFrame, DecodedImage, PixelOrder, fit_long_side};
+use favum_application::loading::{DecodedImage, fit_long_side};
 use favum_domain::image::ImageMetadata;
-use image::{
-    AnimationDecoder, DynamicImage, ImageDecoder, ImageFormat, ImageReader, metadata::Orientation,
-};
+use image::{DynamicImage, ImageDecoder, ImageFormat, ImageReader, metadata::Orientation};
 use std::{
     fmt,
     io::{BufRead, Cursor, Seek},
@@ -177,69 +178,6 @@ fn decode_with_options(
         full(ImageReader::open(path)?.with_guessed_format()?, edge)
     })();
     result.map_err(|e| ImagingError::Message(e.to_string()))
-}
-fn normalize_gif_delay_ms(numer: u32, denom: u32) -> u32 {
-    let ms = numer.checked_div(denom).unwrap_or(0);
-    if ms < 20 { 100 } else { ms }
-}
-fn decode_gif_animated(path: &Path, edge: u32) -> Result<DecodedImage, Box<dyn std::error::Error>> {
-    let file = std::fs::File::open(path)?;
-    let reader = std::io::BufReader::new(file);
-    let mut decoder = image::codecs::gif::GifDecoder::new(reader)?;
-    let mut limits = image::Limits::default();
-    limits.max_alloc = Some(MAX_ALLOC);
-    limits.max_image_width = Some(MAX_SIDE);
-    limits.max_image_height = Some(MAX_SIDE);
-    decoder.set_limits(limits)?;
-    let mut frames: Vec<AnimationFrame> = Vec::new();
-    let mut total_bytes: u64 = 0;
-    let mut first_static: Option<DecodedImage> = None;
-    let mut first_frame_delay_ms: u32 = 0;
-    let mut exceeded = false;
-    for frame_res in decoder.into_frames() {
-        let frame = match frame_res {
-            Ok(frame) => frame,
-            Err(err) => {
-                if first_static.is_some() {
-                    exceeded = true;
-                    break;
-                }
-                return Err(err.into());
-            }
-        };
-        let (numer, denom) = frame.delay().numer_denom_ms();
-        let delay_ms = normalize_gif_delay_ms(numer, denom);
-        let scaled = raster::shrink(frame.into_buffer(), edge);
-        let frame_bytes = scaled.rgba.len() as u64;
-        total_bytes = total_bytes.saturating_add(frame_bytes);
-        if first_static.is_none() {
-            first_frame_delay_ms = delay_ms;
-            first_static = Some(scaled);
-            continue;
-        }
-        if total_bytes > MAX_ALLOC {
-            exceeded = true;
-            break;
-        }
-        frames.push(AnimationFrame {
-            size: scaled.size,
-            rgba: scaled.rgba,
-            delay_ms,
-        });
-    }
-    let Some(first) = first_static else {
-        return Err(std::io::Error::other("GIF contains no frames").into());
-    };
-    if exceeded || frames.is_empty() {
-        return Ok(first);
-    }
-    Ok(DecodedImage {
-        size: first.size,
-        rgba: first.rgba,
-        order: PixelOrder::Rgba,
-        frames,
-        first_frame_delay_ms,
-    })
 }
 pub(super) fn bytes_metadata(bytes: &[u8]) -> Option<ImageMetadata> {
     bytes_header(bytes).map(|(meta, _)| meta)
