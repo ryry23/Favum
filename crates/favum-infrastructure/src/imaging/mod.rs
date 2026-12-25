@@ -1,6 +1,8 @@
 mod exif_thumb;
+mod jpeg;
 mod raster;
 mod raw_preview;
+use jpeg::{ScaledJpeg, decode_jpeg_file, scaled_jpeg};
 
 use favum_application::loading::{AnimationFrame, DecodedImage, PixelOrder, fit_long_side};
 use favum_domain::image::ImageMetadata;
@@ -25,6 +27,8 @@ impl fmt::Display for ImagingError {
         }
     }
 }
+
+impl std::error::Error for ImagingError {}
 
 impl From<String> for ImagingError {
     fn from(msg: String) -> Self {
@@ -174,84 +178,6 @@ fn decode_with_options(
     })();
     result.map_err(|e| ImagingError::Message(e.to_string()))
 }
-fn decode_jpeg_file(path: &Path, frame_w: u32, frame_h: u32) -> Result<DecodedImage, ImagingError> {
-    use std::io::Read;
-    let file = std::fs::File::open(path).map_err(|e| ImagingError::Message(e.to_string()))?;
-    let mut bytes = Vec::with_capacity(
-        file.metadata()
-            .map(|m| m.len().min(MAX_ALLOC.saturating_add(1)) as usize)
-            .unwrap_or(0),
-    );
-    file.take(MAX_ALLOC.saturating_add(1))
-        .read_to_end(&mut bytes)
-        .map_err(|e| ImagingError::Message(e.to_string()))?;
-    if bytes.len() as u64 > MAX_ALLOC {
-        return Err(ImagingError::Message(
-            "size of image file exceeds maximum allowed size".into(),
-        ));
-    }
-    if let Some(decoded) = decode_jpeg_bytes_fast(&bytes, frame_w, frame_h) {
-        return decoded;
-    }
-    decode_bytes(&bytes, frame_w, frame_h)
-}
-
-/// Fast single-pass JPEG decoder using `jpeg_decoder` directly so we avoid
-/// re-parsing the header through `image::ImageReader` and `guess_format`.
-/// Returns `None` when the file should fall back to the generic `decode_bytes` path.
-fn decode_jpeg_bytes_fast(
-    bytes: &[u8],
-    frame_w: u32,
-    frame_h: u32,
-) -> Option<Result<DecodedImage, ImagingError>> {
-    use jpeg_decoder::PixelFormat;
-    let mut decoder = jpeg_decoder::Decoder::new(bytes);
-    if decoder.read_info().is_err() {
-        return None;
-    }
-    let info = decoder.info()?;
-    let (mut width, mut height) = (u32::from(info.width), u32::from(info.height));
-    if !matches!(info.pixel_format, PixelFormat::L8 | PixelFormat::RGB24) {
-        return None;
-    }
-    if width == 0 || height == 0 || width > MAX_SIDE || height > MAX_SIDE {
-        return None;
-    }
-    let orientation = decoder
-        .exif_data()
-        .and_then(Orientation::from_exif_chunk)
-        .unwrap_or(Orientation::NoTransforms);
-    if swaps_axes(orientation) {
-        std::mem::swap(&mut width, &mut height);
-    }
-    let edge = fit_long_side(width, height, frame_w, frame_h);
-    let (orig_w, orig_h) = (u32::from(info.width), u32::from(info.height));
-    let mut scaled_w = orig_w;
-    let mut scaled_h = orig_h;
-    if orig_w.max(orig_h) >= edge.saturating_mul(2)
-        && let Ok(request) = u16::try_from(edge)
-        && let Ok((sw, sh)) = decoder.scale(request, request)
-    {
-        scaled_w = u32::from(sw);
-        scaled_h = u32::from(sh);
-    }
-    if exceeds_alloc(scaled_w, scaled_h, 4) {
-        return Some(Err(ImagingError::Message(
-            "size of decoded image exceeds maximum allowed size".into(),
-        )));
-    }
-    decoder.set_max_decoding_buffer_size(MAX_ALLOC as usize);
-    let pixels = decoder.decode().ok()?;
-    let img = match info.pixel_format {
-        PixelFormat::RGB24 => {
-            DynamicImage::ImageRgb8(image::RgbImage::from_raw(scaled_w, scaled_h, pixels)?)
-        }
-        _ => DynamicImage::ImageLuma8(image::GrayImage::from_raw(scaled_w, scaled_h, pixels)?),
-    };
-    let mut decoded = fit(img, edge);
-    decoded = raster::orient(decoded, orientation);
-    Some(Ok(decoded))
-}
 fn normalize_gif_delay_ms(numer: u32, denom: u32) -> u32 {
     let ms = numer.checked_div(denom).unwrap_or(0);
     if ms < 20 { 100 } else { ms }
@@ -400,83 +326,11 @@ fn fit(img: DynamicImage, edge: u32) -> DecodedImage {
     // The view scales up at draw time, so a smaller file stays at its own size.
     raster::shrink(img.into_rgba8(), edge)
 }
-enum ScaledJpeg {
-    Ready(DynamicImage),
-    /// The full decoder owns the limits and error text for this file.
-    Full,
-    /// The original or the scaled buffer exceeds the allocation cap.
-    Limited,
-}
 fn exceeds_alloc(width: u32, height: u32, channels: u64) -> bool {
     u64::from(width)
         .checked_mul(u64::from(height))
         .and_then(|pixels| pixels.checked_mul(channels))
         .is_none_or(|bytes| bytes > MAX_ALLOC)
-}
-/// Decodes a JPEG at the smallest DCT scale whose long side still covers
-/// `edge`. The allocation cap is the scaled buffer, not the original raster.
-/// An 8-bit gray or RGB file whose original raster exceeds the cap does not
-/// fall back to the full decoder.
-fn scaled_jpeg(bytes: &[u8], edge: u32) -> ScaledJpeg {
-    use jpeg_decoder::PixelFormat;
-    let mut decoder = jpeg_decoder::Decoder::new(bytes);
-    if decoder.read_info().is_err() {
-        return ScaledJpeg::Full;
-    }
-    let Some(info) = decoder.info() else {
-        return ScaledJpeg::Full;
-    };
-    let (width, height) = (u32::from(info.width), u32::from(info.height));
-    let channels = match info.pixel_format {
-        PixelFormat::L8 | PixelFormat::RGB24 => 4,
-        _ => return ScaledJpeg::Full,
-    };
-    if width > MAX_SIDE || height > MAX_SIDE {
-        return ScaledJpeg::Full;
-    }
-    let raw_over = exceeds_alloc(width, height, channels);
-    let fallback = |over| {
-        if over {
-            ScaledJpeg::Limited
-        } else {
-            ScaledJpeg::Full
-        }
-    };
-    if width.max(height) < edge.saturating_mul(2) {
-        return fallback(raw_over);
-    }
-    let Ok(request) = u16::try_from(edge) else {
-        return fallback(raw_over);
-    };
-    let Ok((scaled_w, scaled_h)) = decoder.scale(request, request) else {
-        return fallback(raw_over);
-    };
-    let (scaled_w, scaled_h) = (u32::from(scaled_w), u32::from(scaled_h));
-    if exceeds_alloc(scaled_w, scaled_h, channels) {
-        return ScaledJpeg::Limited;
-    }
-    decoder.set_max_decoding_buffer_size(MAX_ALLOC as usize);
-    let Ok(pixels) = decoder.decode() else {
-        return fallback(raw_over);
-    };
-    let mut img = match info.pixel_format {
-        PixelFormat::RGB24 => {
-            let Some(image) = image::RgbImage::from_raw(scaled_w, scaled_h, pixels) else {
-                return fallback(raw_over);
-            };
-            DynamicImage::ImageRgb8(image)
-        }
-        _ => {
-            let Some(image) = image::GrayImage::from_raw(scaled_w, scaled_h, pixels) else {
-                return fallback(raw_over);
-            };
-            DynamicImage::ImageLuma8(image)
-        }
-    };
-    if let Some(orientation) = decoder.exif_data().and_then(Orientation::from_exif_chunk) {
-        img.apply_orientation(orientation);
-    }
-    ScaledJpeg::Ready(img)
 }
 #[cfg(test)]
 mod tests {

@@ -112,8 +112,6 @@ pub struct BrowserState {
     pub contents: HashMap<PathBuf, Arc<FolderContents>>,
     /// First image path found for a child folder that has not been fully scanned.
     pub covers: HashMap<PathBuf, Option<PathBuf>>,
-    /// Child folder names for a tree node that has not been fully scanned.
-    pub branches: HashMap<PathBuf, Vec<PathBuf>>,
     pub pending: HashSet<PathBuf>,
     pub pending_covers: HashSet<PathBuf>,
 }
@@ -122,14 +120,12 @@ impl BrowserState {
         self.epoch = self.epoch.next();
         self.contents.clear();
         self.covers.clear();
-        self.branches.clear();
         self.pending.clear();
         self.pending_covers.clear();
     }
     pub fn accept(&mut self, epoch: Epoch, folder: PathBuf, contents: FolderContents) {
         if epoch == self.epoch {
             self.pending.remove(&folder);
-            self.branches.remove(&folder);
             self.contents.insert(folder, Arc::new(contents));
         }
     }
@@ -137,12 +133,6 @@ impl BrowserState {
         if epoch == self.epoch {
             self.pending_covers.remove(&folder);
             self.covers.insert(folder, image);
-        }
-    }
-    pub fn accept_branch(&mut self, epoch: Epoch, folder: PathBuf, folders: Vec<PathBuf>) {
-        if epoch == self.epoch {
-            self.pending.remove(&folder);
-            self.branches.insert(folder, folders);
         }
     }
     /// Share scanned tree nodes with `self`, retaining `keep` inside `old` if present.
@@ -161,6 +151,5 @@ impl BrowserState {
         }
         transfer(&mut old.contents, &mut self.contents, keep);
         transfer(&mut old.covers, &mut self.covers, keep);
-        transfer(&mut old.branches, &mut self.branches, keep);
     }
 }

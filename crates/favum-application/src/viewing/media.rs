@@ -13,7 +13,6 @@ use std::path::{Path, PathBuf};
 #[derive(Clone, Default)]
 pub(super) struct MediaState {
     snapshot: MediaSnapshot,
-    volume: f32,
     autoplay: bool,
     volume_before_mute: Option<f32>,
     request: Option<(Generation, PathBuf)>,
@@ -37,7 +36,6 @@ impl MediaState {
                 volume,
                 ..Default::default()
             },
-            volume,
             autoplay: false,
             volume_before_mute: None,
             request: None,
@@ -71,7 +69,7 @@ impl MediaState {
     }
 
     pub(super) fn volume(&self) -> f32 {
-        self.volume
+        self.snapshot.volume
     }
 
     pub(super) fn snapshot(&self) -> &MediaSnapshot {
@@ -101,7 +99,7 @@ impl MediaState {
 
     pub(super) fn reset(&mut self) {
         self.snapshot = MediaSnapshot {
-            volume: self.volume,
+            volume: self.snapshot.volume,
             ..Default::default()
         };
         self.autoplay = false;
@@ -116,19 +114,18 @@ impl MediaState {
 
     pub(super) fn set_volume(&mut self, next: f32) -> Option<f32> {
         let next = volume(next);
-        if next == self.volume {
+        if next == self.snapshot.volume {
             return None;
         }
         if next == 0. {
-            self.volume_before_mute = Some(self.volume);
+            self.volume_before_mute = Some(self.snapshot.volume);
         }
-        self.volume = next;
         self.snapshot.volume = next;
         Some(next)
     }
 
     pub(super) fn toggle_mute(&mut self) -> Option<f32> {
-        let next = if self.volume > 0. {
+        let next = if self.snapshot.volume > 0. {
             0.
         } else {
             self.volume_before_mute.unwrap_or(0.5)
@@ -143,7 +140,7 @@ impl MediaState {
             self.autoplay = false;
         }
         let ended = error.is_none() && was_playing && snapshot.ended;
-        snapshot.volume = self.volume;
+        snapshot.volume = self.snapshot.volume;
         self.snapshot = snapshot;
         if let Some(err) = error {
             return Accepted::Error(err);

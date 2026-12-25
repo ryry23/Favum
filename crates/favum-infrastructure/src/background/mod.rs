@@ -267,6 +267,13 @@ impl BackgroundPort for WorkerBackend {
                 .map_err(|_| favum_application::error::ViewerError::FolderUnavailable),
         });
     }
+    fn open_tab(&mut self, id: favum_application::ids::OpenId, destination: Destination) {
+        self.spawn(move || BackgroundEvent::TabOpened {
+            id,
+            result: super::filesystem::visit(destination)
+                .map_err(|_| favum_application::error::ViewerError::FolderUnavailable),
+        });
+    }
     fn set_scope(&mut self, root: PathBuf) {
         *self.scope.lock().unwrap() = root;
         super::document::clear_caches();
@@ -275,7 +282,7 @@ impl BackgroundPort for WorkerBackend {
         self.spawn(move || {
             BackgroundEvent::ExplorerOpened(
                 super::filesystem::open_in_explorer(&scope, &path).map_err(|e| {
-                    favum_application::error::ViewerError::ExplorerUnavailable(Some(e))
+                    favum_application::error::ViewerError::ExplorerUnavailable(Some(e.to_string()))
                 }),
             )
         });
@@ -284,7 +291,9 @@ impl BackgroundPort for WorkerBackend {
         self.spawn(move || {
             BackgroundEvent::ExecutableLaunched(
                 super::filesystem::launch_executable(&scope, &path).map_err(|e| {
-                    favum_application::error::ViewerError::ExecutableUnavailable(Some(e))
+                    favum_application::error::ViewerError::ExecutableUnavailable(Some(
+                        e.to_string(),
+                    ))
                 }),
             )
         });

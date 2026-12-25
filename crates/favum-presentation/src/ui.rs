@@ -1,6 +1,6 @@
 use crate::{nav_item, theme};
 use gpui::{prelude::*, *};
-use std::path::Path;
+use std::{path::Path, sync::Arc};
 
 /// Extracts a display label from the last path component, falling back to the full path.
 pub(super) fn file_name_label(path: &Path) -> String {
@@ -145,6 +145,19 @@ pub(super) fn nav_toggle_button(
             on_toggle(window, cx);
         })
         .into_any_element()
+}
+
+/// Builds a `RenderImage` from raw BGRA/RGBA pixel bytes, rejecting zero-sized frames.
+pub(super) fn render_image(
+    width: usize,
+    height: usize,
+    bytes: Vec<u8>,
+) -> Option<Arc<RenderImage>> {
+    if width == 0 || height == 0 {
+        return None;
+    }
+    let buffer = image::RgbaImage::from_raw(width as u32, height as u32, bytes)?;
+    Some(Arc::new(RenderImage::new(vec![image::Frame::new(buffer)])))
 }
 
 #[cfg(test)]

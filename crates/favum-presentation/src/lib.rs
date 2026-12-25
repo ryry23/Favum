@@ -263,21 +263,10 @@ impl Viewer {
         };
         self.service.execute(command);
         if let Some((from, to)) = moved {
-            self.title_bar.update(cx, |t, _| {
-                if let Some(index) = t.highlight_tab {
-                    t.highlight_tab = Some(tab_strip::highlight_after_move(index, from, to));
-                }
-            });
+            self.title_bar.update(cx, |t, _| t.on_tab_moved(from, to));
         }
         if let Some(index) = closed {
-            self.title_bar.update(cx, |t, _| {
-                t.highlight_tab = t
-                    .highlight_tab
-                    .and_then(|highlight| tab_strip::highlight_after_close(highlight, index));
-                if t.highlight_tab.is_none() {
-                    t.highlight_at = None;
-                }
-            });
+            self.title_bar.update(cx, |t, _| t.on_tab_closed(index));
         }
         if let Some(index) = tab_strip::added_tab_index(
             before_count,
@@ -324,8 +313,11 @@ impl Viewer {
         {
             return Some(image);
         }
-        let buffer = image::RgbaImage::from_raw(media.width, media.height, frame.as_ref().clone())?;
-        let image = Arc::new(gpui::RenderImage::new(vec![image::Frame::new(buffer)]));
+        let image = ui::render_image(
+            media.width as usize,
+            media.height as usize,
+            frame.as_ref().clone(),
+        )?;
         if let Some(old) = self.image_pane.update(cx, |p, _| {
             p.replace_media_frame((media.generation.get(), media.frame_id), image.clone())
         }) {

@@ -59,14 +59,20 @@ pub(super) fn downscale_file(
     format: image::ImageFormat,
     edge: u32,
     orientation: Orientation,
-) -> Result<Option<DecodedImage>, String> {
+) -> Result<Option<DecodedImage>, super::ImagingError> {
     let scaled = match format {
         image::ImageFormat::Png => downscale_png_read(
-            BufReader::with_capacity(64 * 1024, File::open(path).map_err(|e| e.to_string())?),
+            BufReader::with_capacity(
+                64 * 1024,
+                File::open(path).map_err(|e| super::ImagingError::Message(e.to_string()))?,
+            ),
             edge,
         )?,
         image::ImageFormat::Bmp => downscale_bmp_read(
-            BufReader::with_capacity(64 * 1024, File::open(path).map_err(|e| e.to_string())?),
+            BufReader::with_capacity(
+                64 * 1024,
+                File::open(path).map_err(|e| super::ImagingError::Message(e.to_string()))?,
+            ),
             edge,
         )?,
         _ => None,
@@ -77,14 +83,14 @@ pub(super) fn downscale_file(
 pub(super) fn downscale_png_read(
     reader: impl BufRead + Seek,
     edge: u32,
-) -> Result<Option<DecodedImage>, String> {
+) -> Result<Option<DecodedImage>, super::ImagingError> {
     downscale_png(reader, edge)
 }
 
 pub(super) fn downscale_bmp_read(
     reader: impl Read + Seek,
     edge: u32,
-) -> Result<Option<DecodedImage>, String> {
+) -> Result<Option<DecodedImage>, super::ImagingError> {
     downscale_bmp(reader, edge)
 }
 
@@ -120,13 +126,20 @@ pub(super) fn orient(image: DecodedImage, orientation: Orientation) -> DecodedIm
     }
 }
 
-fn downscale_png(file: impl BufRead + Seek, edge: u32) -> Result<Option<DecodedImage>, String> {
+fn downscale_png(
+    file: impl BufRead + Seek,
+    edge: u32,
+) -> Result<Option<DecodedImage>, super::ImagingError> {
     let mut decoder = png::Decoder::new(file);
     decoder.set_transformations(png::Transformations::EXPAND | png::Transformations::STRIP_16);
-    let mut reader = decoder.read_info().map_err(|e| e.to_string())?;
+    let mut reader = decoder
+        .read_info()
+        .map_err(|e| super::ImagingError::Message(e.to_string()))?;
     let (width, height) = reader.info().size();
     if width == 0 || height == 0 || width > MAX_SIDE || height > MAX_SIDE {
-        return Err("image dimensions exceed limit".into());
+        return Err(super::ImagingError::Message(
+            "image dimensions exceed limit".into(),
+        ));
     }
     if reader.info().interlaced {
         return Ok(None);
@@ -135,7 +148,9 @@ fn downscale_png(file: impl BufRead + Seek, edge: u32) -> Result<Option<DecodedI
         return Ok(None);
     };
     if exceeds_alloc(dst_w, dst_h, 4) {
-        return Err("size of decoded image exceeds maximum allowed size".into());
+        return Err(super::ImagingError::Message(
+            "size of decoded image exceeds maximum allowed size".into(),
+        ));
     }
     let (color, _) = reader.output_color_type();
     let channels = match color {
@@ -152,7 +167,10 @@ fn downscale_png(file: impl BufRead + Seek, edge: u32) -> Result<Option<DecodedI
     )))
 }
 
-fn downscale_bmp(mut file: impl Read + Seek, edge: u32) -> Result<Option<DecodedImage>, String> {
+fn downscale_bmp(
+    mut file: impl Read + Seek,
+    edge: u32,
+) -> Result<Option<DecodedImage>, super::ImagingError> {
     let mut header = [0u8; 54];
     if file.read_exact(&mut header).is_err() || &header[0..2] != b"BM" {
         return Ok(None);
@@ -173,13 +191,17 @@ fn downscale_bmp(mut file: impl Read + Seek, edge: u32) -> Result<Option<Decoded
     let top_down = height_raw < 0;
     let height = height_raw.unsigned_abs();
     if width == 0 || height == 0 || width > MAX_SIDE || height > MAX_SIDE {
-        return Err("image dimensions exceed limit".into());
+        return Err(super::ImagingError::Message(
+            "image dimensions exceed limit".into(),
+        ));
     }
     let Some((dst_w, dst_h)) = fitted_size(width, height, edge) else {
         return Ok(None);
     };
     if exceeds_alloc(dst_w, dst_h, 4) {
-        return Err("size of decoded image exceeds maximum allowed size".into());
+        return Err(super::ImagingError::Message(
+            "size of decoded image exceeds maximum allowed size".into(),
+        ));
     }
     let channels = (bits / 8) as usize;
     let stride = (width as usize * channels).div_ceil(4) * 4;
@@ -195,8 +217,9 @@ fn downscale_bmp(mut file: impl Read + Seek, edge: u32) -> Result<Option<Decoded
         file.seek(SeekFrom::Start(
             u64::from(pixel_offset) + u64::from(file_row) * stride as u64,
         ))
-        .map_err(|e| e.to_string())?;
-        file.read_exact(&mut stored).map_err(|e| e.to_string())?;
+        .map_err(|e| super::ImagingError::Message(e.to_string()))?;
+        file.read_exact(&mut stored)
+            .map_err(|e| super::ImagingError::Message(e.to_string()))?;
         for (dst, src) in into
             .chunks_exact_mut(channels)
             .zip(stored.chunks_exact(channels))
@@ -344,11 +367,11 @@ impl RowBinner {
         }
     }
 
-    fn finish(mut self) -> Result<Vec<u8>, String> {
+    fn finish(mut self) -> Result<Vec<u8>, super::ImagingError> {
         self.flush();
         let expected = (self.dst_w * self.dst_h * 4) as usize;
         if self.rgba.len() != expected {
-            return Err("画像を読み込めません".into());
+            return Err(super::ImagingError::Message("画像を読み込めません".into()));
         }
         Ok(self.rgba)
     }
@@ -361,17 +384,20 @@ fn bin_rows_png<R: BufRead + Seek>(
     dst_w: u32,
     dst_h: u32,
     channels: usize,
-) -> Result<Vec<u8>, String> {
+) -> Result<Vec<u8>, super::ImagingError> {
     let row_len = width as usize * channels;
     let mut binner = RowBinner::new(width, height, dst_w, dst_h, channels);
     for y in 0..height {
         binner.begin_row(y);
-        let Some(next) = reader.next_row().map_err(|e| e.to_string())? else {
+        let Some(next) = reader
+            .next_row()
+            .map_err(|e| super::ImagingError::Message(e.to_string()))?
+        else {
             break;
         };
         let data = next.data();
         if data.len() < row_len {
-            return Err("画像を読み込めません".into());
+            return Err(super::ImagingError::Message("画像を読み込めません".into()));
         }
         binner.push_row(data);
     }
@@ -385,8 +411,8 @@ fn bin_rows(
     dst_w: u32,
     dst_h: u32,
     channels: usize,
-    mut read: impl FnMut(&mut [u8]) -> Result<bool, String>,
-) -> Result<Vec<u8>, String> {
+    mut read: impl FnMut(&mut [u8]) -> Result<bool, super::ImagingError>,
+) -> Result<Vec<u8>, super::ImagingError> {
     let mut row = vec![0u8; width as usize * channels];
     let mut binner = RowBinner::new(width, height, dst_w, dst_h, channels);
     for y in 0..height {
@@ -397,4 +423,29 @@ fn bin_rows(
         binner.push_row(&row);
     }
     binner.finish()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn fitted_size_preserves_aspect_and_clamps_to_edge() {
+        assert_eq!(fitted_size(1000, 500, 200), Some((200, 100)));
+        assert_eq!(fitted_size(500, 1000, 200), Some((100, 200)));
+        assert_eq!(fitted_size(100, 50, 200), None);
+    }
+
+    #[test]
+    fn row_binner_averages_uniform_rgba() {
+        let mut binner = RowBinner::new(4, 4, 2, 2, 4);
+        let row = [10u8, 20, 30, 255].repeat(4);
+        for y in 0..4 {
+            binner.begin_row(y);
+            binner.push_row(&row);
+        }
+        let out = binner.finish().unwrap();
+        assert_eq!(out.len(), 2 * 2 * 4);
+        assert_eq!(&out[0..4], &[10, 20, 30, 255]);
+    }
 }

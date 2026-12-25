@@ -260,13 +260,17 @@ impl ViewerService {
         }
     }
     pub(super) fn execute_command(&mut self, command: ViewerCommand) {
+        if self.execute_shelf_or_tab_command(&command) {
+            return;
+        }
         match command {
-            ViewerCommand::OpenRoot(path) => self.open_registered(path),
-            ViewerCommand::OpenRecent(path) => self.queue_own_root(path, true),
-            ViewerCommand::OpenBookmark(path) => self.open_bookmark(path),
-            ViewerCommand::OpenLibrary(path) => self.open_nav(path),
-            ViewerCommand::BackgroundBookmark(path) => self.queue_bookmark(path),
-            ViewerCommand::BackgroundLibrary(path) => self.queue_own_root(path, false),
+            ViewerCommand::OpenFolder(path) => {
+                if self.root().is_some_and(|root| contains(root, &path)) {
+                    self.go_to(path, None);
+                } else {
+                    self.open_nav(path);
+                }
+            }
             ViewerCommand::Navigate(step) if self.can_navigate(step) => self.execute_navigate(step),
             ViewerCommand::OpenInExplorer(path) if self.can_explore(&path) => {
                 let scope = self.root_for(&path).unwrap_or_default();
@@ -280,52 +284,10 @@ impl ViewerService {
                     .effects
                     .push(Effect::LaunchExecutable { scope, path });
             }
-            ViewerCommand::AddBookmark(path) if self.can_bookmark(&path) => self.add_bookmark(path),
-            ViewerCommand::RemoveBookmark(path) => self.remove_bookmark(path),
-            ViewerCommand::MoveBookmark(from, to) => self.move_bookmark(from, to),
-            ViewerCommand::MoveLibrary(from, to) => self.move_library(from, to),
-            ViewerCommand::RemoveLibrary(path) => self.remove_library(path),
-            ViewerCommand::CollapseTree => {
-                self.model.nav.collapse_root();
-                self.save();
-            }
-            ViewerCommand::CollapseAllBranches => {
-                self.model.nav.collapse_all();
-                self.save();
-            }
-            ViewerCommand::RevealCurrentFolder => {
-                if self.reveal_current() {
-                    self.save();
-                }
-            }
-            ViewerCommand::NewHomeTab => self.new_home_tab(),
-            ViewerCommand::ToggleBookmark(path)
-                if self.is_bookmarked(&path) || self.can_bookmark(&path) =>
-            {
-                if self.is_bookmarked(&path) {
-                    self.remove_bookmark(path);
-                } else {
-                    self.add_bookmark(path);
-                }
-            }
-            ViewerCommand::ToggleBranch(path) => self.toggle_nav(path),
-            ViewerCommand::OpenFolder(path) => {
-                if self.root().is_some_and(|root| contains(root, &path)) {
-                    self.go_to(path, None);
-                } else {
-                    self.open_nav(path);
-                }
-            }
-            ViewerCommand::MoveTab(from, to) => self.move_tab(from, to),
-            ViewerCommand::SelectTab(i) => self.select_tab(i),
-            ViewerCommand::CloseTab(i) => self.close_tab(i),
-            ViewerCommand::RestoreTab => self.restore_tab(),
             ViewerCommand::PickFolder => {
                 self.model.picking = true;
                 self.model.effects.push(Effect::PickFolder);
             }
-            ViewerCommand::BackgroundFolder(path) => self.queue_folder(path),
-            ViewerCommand::BackgroundItem(i) if !self.state().viewing => self.open_item(i, true),
             ViewerCommand::SelectItem(i) if !self.state().viewing => {
                 if self.current_contents().is_some_and(|c| i < c.item_count()) {
                     self.model.tab.browser.selection = Some(i);
@@ -333,27 +295,7 @@ impl ViewerService {
             }
             ViewerCommand::OpenItem(i) if !self.state().viewing => self.open_item(i, false),
             ViewerCommand::ShowList if self.state().viewing => self.local_step(Step::Back),
-            ViewerCommand::Next if !self.state().viewing => {
-                let items = self.current_contents().map_or(0, |c| c.item_count());
-                self.move_selection(1, items);
-            }
-            ViewerCommand::Previous if !self.state().viewing => {
-                let items = self.current_contents().map_or(0, |c| c.item_count());
-                self.move_selection(-1, items);
-            }
-            ViewerCommand::Next | ViewerCommand::Previous if !self.viewing_media() => {
-                let direction = if command == ViewerCommand::Next {
-                    Direction::Next
-                } else {
-                    Direction::Previous
-                };
-                let count = self.view_count();
-                let mode = self.model.display_mode;
-                if let Some(viewer) = self.model.tab.content.viewer_mut() {
-                    viewer.navigate(mode, count, direction);
-                }
-                self.model.tab.record_image();
-            }
+            ViewerCommand::Next | ViewerCommand::Previous => self.execute_step_command(command),
             ViewerCommand::Seek(index) if self.state().viewing && !self.viewing_media() => {
                 let count = self.view_count();
                 let mode = self.model.display_mode;
@@ -375,6 +317,82 @@ impl ViewerService {
             }
             ViewerCommand::SetThumbnailEdge(edge) => self.set_thumbnail_edge(edge),
             other => self.execute_media_command(other),
+        }
+    }
+
+    fn execute_shelf_or_tab_command(&mut self, command: &ViewerCommand) -> bool {
+        match command {
+            ViewerCommand::OpenRoot(path) => self.open_registered(path.clone()),
+            ViewerCommand::OpenRecent(path) => self.queue_own_root(path.clone(), true),
+            ViewerCommand::OpenBookmark(path) => self.open_bookmark(path.clone()),
+            ViewerCommand::OpenLibrary(path) => self.open_nav(path.clone()),
+            ViewerCommand::BackgroundBookmark(path) => self.queue_bookmark(path.clone()),
+            ViewerCommand::BackgroundLibrary(path) => self.queue_own_root(path.clone(), false),
+            ViewerCommand::BackgroundFolder(path) => self.queue_folder(path.clone()),
+            ViewerCommand::BackgroundItem(i) if !self.state().viewing => self.open_item(*i, true),
+            ViewerCommand::AddBookmark(path) if self.can_bookmark(path) => {
+                self.add_bookmark(path.clone());
+            }
+            ViewerCommand::RemoveBookmark(path) => self.remove_bookmark(path.clone()),
+            ViewerCommand::MoveBookmark(from, to) => self.move_bookmark(*from, *to),
+            ViewerCommand::MoveLibrary(from, to) => self.move_library(*from, *to),
+            ViewerCommand::RemoveLibrary(path) => self.remove_library(path.clone()),
+            ViewerCommand::ToggleBookmark(path)
+                if self.is_bookmarked(path) || self.can_bookmark(path) =>
+            {
+                if self.is_bookmarked(path) {
+                    self.remove_bookmark(path.clone());
+                } else {
+                    self.add_bookmark(path.clone());
+                }
+            }
+            ViewerCommand::ToggleBranch(path) => self.toggle_nav(path.clone()),
+            ViewerCommand::CollapseTree => {
+                self.model.nav.collapse_root();
+                self.save();
+            }
+            ViewerCommand::CollapseAllBranches => {
+                self.model.nav.collapse_all();
+                self.save();
+            }
+            ViewerCommand::RevealCurrentFolder => {
+                if self.reveal_current() {
+                    self.save();
+                }
+            }
+            ViewerCommand::NewHomeTab => self.new_home_tab(),
+            ViewerCommand::MoveTab(from, to) => self.move_tab(*from, *to),
+            ViewerCommand::SelectTab(i) => self.select_tab(*i),
+            ViewerCommand::CloseTab(i) => self.close_tab(*i),
+            ViewerCommand::RestoreTab => self.restore_tab(),
+            _ => return false,
+        }
+        true
+    }
+
+    fn execute_step_command(&mut self, command: ViewerCommand) {
+        if !self.state().viewing {
+            let items = self.current_contents().map_or(0, |c| c.item_count());
+            let delta = if command == ViewerCommand::Next {
+                1
+            } else {
+                -1
+            };
+            self.move_selection(delta, items);
+        } else if !self.viewing_media() {
+            let direction = if command == ViewerCommand::Next {
+                Direction::Next
+            } else {
+                Direction::Previous
+            };
+            let count = self.view_count();
+            let mode = self.model.display_mode;
+            if let Some(viewer) = self.model.tab.content.viewer_mut() {
+                viewer.navigate(mode, count, direction);
+            }
+            self.model.tab.record_image();
+        } else {
+            self.execute_media_command(command);
         }
     }
 }

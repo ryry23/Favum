@@ -12,6 +12,42 @@ use infrastructure::{
 };
 use std::sync::Arc;
 
+fn restore_window_bounds(store: &WindowStateStore, cx: &App) -> WindowBounds {
+    store
+        .load()
+        .and_then(|state| {
+            let b = Bounds::new(
+                point(px(state.x), px(state.y)),
+                size(px(state.width), px(state.height)),
+            );
+            if !cx.displays().iter().any(|d| {
+                d.visible_bounds()
+                    .contains(&point(px(state.x + state.width / 2.), px(state.y + 18.)))
+            }) {
+                return None;
+            }
+            Some(if state.maximized {
+                WindowBounds::Maximized(b)
+            } else {
+                WindowBounds::Windowed(b)
+            })
+        })
+        .unwrap_or_else(|| WindowBounds::centered(None, size(px(1100.), px(720.)), cx))
+}
+
+fn save_window_bounds(store: &WindowStateStore, state: WindowBounds) {
+    let b = state.get_bounds();
+    let [x, y, width, height] =
+        [b.origin.x, b.origin.y, b.size.width, b.size.height].map(f32::from);
+    store.save(SavedWindow {
+        x,
+        y,
+        width,
+        height,
+        maximized: matches!(state, WindowBounds::Maximized(_)),
+    });
+}
+
 fn main() {
     #[cfg(not(debug_assertions))]
     std::panic::set_hook(Box::new(|info| {
@@ -31,26 +67,7 @@ fn main() {
             presentation::install_theme(&raw);
         }
         let window_store = std::rc::Rc::new(WindowStateStore::new(data.join("window.ron")));
-        let initial = window_store
-            .load()
-            .and_then(|state| {
-                let b = Bounds::new(
-                    point(px(state.x), px(state.y)),
-                    size(px(state.width), px(state.height)),
-                );
-                if !cx.displays().iter().any(|d| {
-                    d.visible_bounds()
-                        .contains(&point(px(state.x + state.width / 2.), px(state.y + 18.)))
-                }) {
-                    return None;
-                }
-                Some(if state.maximized {
-                    WindowBounds::Maximized(b)
-                } else {
-                    WindowBounds::Windowed(b)
-                })
-            })
-            .unwrap_or_else(|| WindowBounds::centered(None, size(px(1100.), px(720.)), cx));
+        let initial = restore_window_bounds(&window_store, cx);
         let saved = std::rc::Rc::new(std::cell::Cell::new(initial));
         let observed = saved.clone();
         let (sender, receiver) = async_channel::bounded(1);
@@ -91,17 +108,7 @@ fn main() {
         })
         .detach_and_log_err(cx);
         cx.on_window_closed(move |cx, _| {
-            let state = saved.get();
-            let b = state.get_bounds();
-            let [x, y, width, height] =
-                [b.origin.x, b.origin.y, b.size.width, b.size.height].map(f32::from);
-            window_store.save(SavedWindow {
-                x,
-                y,
-                width,
-                height,
-                maximized: matches!(state, WindowBounds::Maximized(_)),
-            });
+            save_window_bounds(&window_store, saved.get());
             if cx.windows().is_empty() {
                 cx.quit();
             }

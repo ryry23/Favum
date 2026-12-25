@@ -33,7 +33,7 @@ fn application_error_messages_match_current_output() {
     {
         let (mut s, io, _) = setup();
         s.execute(ViewerCommand::OpenRecent("missing_recent".into()));
-        if let BackgroundEvent::Visited { result, .. } = &mut io.borrow_mut().events[0] {
+        if let BackgroundEvent::TabOpened { result, .. } = &mut io.borrow_mut().events[0] {
             *result = Err(crate::error::ViewerError::FolderUnavailable);
         }
         s.poll();

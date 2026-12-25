@@ -53,6 +53,16 @@ impl PlaybackError {
     pub(super) fn into_open_error(self) -> ViewerError {
         ViewerError::FileUnavailable(Some(self.as_str().into()))
     }
+
+    pub(super) fn to_viewer_error(&self) -> ViewerError {
+        match self {
+            Self::AudioFailed => ViewerError::AudioUnavailable,
+            Self::SeekFailed => ViewerError::SeekFailed,
+            Self::UnsupportedEnvironment => ViewerError::PlaybackUnsupportedEnvironment,
+            Self::OpenFailed => ViewerError::FileUnavailable(None),
+            Self::UnsupportedFile | Self::Unavailable => ViewerError::PlaybackUnavailable,
+        }
+    }
 }
 
 impl fmt::Display for PlaybackError {

@@ -3,8 +3,44 @@ use favum_application::{
     navigation::{Destination, Visit},
 };
 use favum_domain::{image::Image, navigation::contains};
+use std::fmt;
 use std::fs;
 use std::path::{Path, PathBuf};
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub(super) enum FsError {
+    ExplorerUnavailable,
+    ExplorerSpawnFailed(String),
+    #[cfg(not(windows))]
+    ExplorerUnsupported,
+    SystemRootMissing,
+    ExecutableUnavailable,
+    ExecutableSpawnFailed(String),
+    #[cfg(not(windows))]
+    ExecutableUnsupported,
+    FolderUnavailable,
+    RestoreUnavailable,
+    Io(String),
+}
+
+impl fmt::Display for FsError {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self {
+            Self::ExplorerUnavailable => f.write_str("エクスプローラを開けません"),
+            Self::ExplorerSpawnFailed(e) => write!(f, "エクスプローラを開けません ({e})"),
+            #[cfg(not(windows))]
+            Self::ExplorerUnsupported => f.write_str("この環境ではエクスプローラを利用できません"),
+            Self::SystemRootMissing => f.write_str("Windowsの場所を取得できません"),
+            Self::ExecutableUnavailable => f.write_str("実行ファイルを起動できません"),
+            Self::ExecutableSpawnFailed(e) => write!(f, "実行ファイルを起動できません ({e})"),
+            #[cfg(not(windows))]
+            Self::ExecutableUnsupported => f.write_str("この環境では実行ファイルを起動できません"),
+            Self::FolderUnavailable => f.write_str("フォルダを開けません"),
+            Self::RestoreUnavailable => f.write_str("前回のフォルダを開けません"),
+            Self::Io(e) => f.write_str(e),
+        }
+    }
+}
 
 fn linked(metadata: &fs::Metadata) -> bool {
     #[cfg(windows)]
@@ -26,13 +62,13 @@ pub(super) fn valid(root: &Path, path: &Path) -> bool {
         && fs::canonicalize(path).is_ok_and(|actual| actual == path && contains(root, &actual))
 }
 
-pub(super) fn open_in_explorer(root: &Path, path: &Path) -> Result<(), String> {
+pub(super) fn open_in_explorer(root: &Path, path: &Path) -> Result<(), FsError> {
     if !valid(root, path) || !clean(path) {
-        return Err("エクスプローラを開けません".into());
+        return Err(FsError::ExplorerUnavailable);
     }
     #[cfg(windows)]
     {
-        let windows = std::env::var_os("SystemRoot").ok_or("Windowsの場所を取得できません")?;
+        let windows = std::env::var_os("SystemRoot").ok_or(FsError::SystemRootMissing)?;
         let mut command = std::process::Command::new(Path::new(&windows).join("explorer.exe"));
         for arg in explorer_args(path)? {
             // explorer は /select, の直後の引用符だけをパスとして読む。空白を含むと通常の引数引用では外れる。
@@ -45,15 +81,15 @@ pub(super) fn open_in_explorer(root: &Path, path: &Path) -> Result<(), String> {
         command
             .spawn()
             .map(|_| ())
-            .map_err(|e| format!("エクスプローラを開けません ({e})"))
+            .map_err(|e| FsError::ExplorerSpawnFailed(e.to_string()))
     }
     #[cfg(not(windows))]
-    Err("この環境ではエクスプローラを利用できません".into())
+    Err(FsError::ExplorerUnsupported)
 }
 
-pub(super) fn launch_executable(root: &Path, path: &Path) -> Result<(), String> {
+pub(super) fn launch_executable(root: &Path, path: &Path) -> Result<(), FsError> {
     if !valid(root, path) || !clean(path) || !super::exe_icon::is_executable(path) {
-        return Err("実行ファイルを起動できません".into());
+        return Err(FsError::ExecutableUnavailable);
     }
     #[cfg(windows)]
     {
@@ -65,14 +101,14 @@ pub(super) fn launch_executable(root: &Path, path: &Path) -> Result<(), String> 
         command
             .spawn()
             .map(|_| ())
-            .map_err(|e| format!("実行ファイルを起動できません ({e})"))
+            .map_err(|e| FsError::ExecutableSpawnFailed(e.to_string()))
     }
     #[cfg(not(windows))]
-    Err("この環境では実行ファイルを起動できません".into())
+    Err(FsError::ExecutableUnsupported)
 }
 
 #[cfg(windows)]
-fn explorer_args(path: &Path) -> Result<Vec<std::ffi::OsString>, String> {
+fn explorer_args(path: &Path) -> Result<Vec<std::ffi::OsString>, FsError> {
     let path = dunce::simplified(path);
     if path.is_dir() {
         Ok(vec![path.as_os_str().to_os_string()])
@@ -82,18 +118,18 @@ fn explorer_args(path: &Path) -> Result<Vec<std::ffi::OsString>, String> {
         select.push("\"");
         Ok(vec![select])
     } else {
-        Err("エクスプローラを開けません".into())
+        Err(FsError::ExplorerUnavailable)
     }
 }
 
-pub(super) fn canonical_folder(path: &Path) -> Result<PathBuf, String> {
-    let path = std::path::absolute(path).map_err(|e| e.to_string())?;
+pub(super) fn canonical_folder(path: &Path) -> Result<PathBuf, FsError> {
+    let path = std::path::absolute(path).map_err(|e| FsError::Io(e.to_string()))?;
     if !clean(&path) {
-        return Err("フォルダを開けません".into());
+        return Err(FsError::FolderUnavailable);
     }
-    fs::canonicalize(path).map_err(|e| e.to_string())
+    fs::canonicalize(path).map_err(|e| FsError::Io(e.to_string()))
 }
-pub(super) fn visit(destination: Destination) -> Result<Visit, String> {
+pub(super) fn visit(destination: Destination) -> Result<Visit, FsError> {
     let restore = matches!(destination, Destination::Restore(..));
     let (root, mut folder) = match destination {
         Destination::Root(path) => {
@@ -102,9 +138,9 @@ pub(super) fn visit(destination: Destination) -> Result<Visit, String> {
         }
         Destination::Restore(saved, child) => {
             if !clean(&saved) {
-                return Err("前回のフォルダを開けません".into());
+                return Err(FsError::RestoreUnavailable);
             }
-            let root = fs::canonicalize(&saved).map_err(|e| e.to_string())?;
+            let root = fs::canonicalize(&saved).map_err(|e| FsError::Io(e.to_string()))?;
             let folder = child
                 .as_ref()
                 .filter(|p| contains(&saved, p))
@@ -123,7 +159,7 @@ pub(super) fn visit(destination: Destination) -> Result<Visit, String> {
         contents = scan(&root, &folder);
     }
     if let Some(error) = contents.error {
-        return Err(error);
+        return Err(FsError::Io(error));
     }
     Ok(Visit {
         root,
@@ -588,7 +624,7 @@ mod tests {
         // Outside scope returns exact Japanese text without spawning explorer.exe
         assert_eq!(
             open_in_explorer(&canonical, &base),
-            Err("エクスプローラを開けません".into())
+            Err(FsError::ExplorerUnavailable)
         );
         assert_eq!(
             scan(&canonical, &base).error.as_deref(),
@@ -597,11 +633,11 @@ mod tests {
         #[cfg(windows)]
         assert_eq!(
             explorer_args(&canonical.join("nonexistent.png")),
-            Err("エクスプローラを開けません".into())
+            Err(FsError::ExplorerUnavailable)
         );
         assert_eq!(
             launch_executable(&canonical, &base.join("outside.exe")),
-            Err("実行ファイルを起動できません".into())
+            Err(FsError::ExecutableUnavailable)
         );
     }
 

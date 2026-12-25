@@ -50,6 +50,19 @@ impl BookmarkDrag {
     }
 }
 
+pub(crate) struct HomeLayout {
+    pub max_scroll: f32,
+    pub bookmark_cols: usize,
+    pub bookmark_count: usize,
+    pub library_cols: usize,
+    pub library_count: usize,
+    pub card_edge: f32,
+    pub content_left: f32,
+    pub top_pad: f32,
+    pub library_top: f32,
+    pub heading_h: f32,
+}
+
 #[derive(Default)]
 pub(crate) struct HomeState {
     pub offset: f32,
@@ -72,6 +85,25 @@ impl HomeState {
 
     pub fn clamp(&mut self) {
         self.offset = self.offset.clamp(0., self.max_scroll.max(0.));
+    }
+
+    pub fn update_layout(&mut self, next: HomeLayout) -> f32 {
+        self.max_scroll = next.max_scroll;
+        self.clamp();
+        self.bookmark_cols = next.bookmark_cols;
+        self.bookmark_count = next.bookmark_count;
+        self.library_cols = next.library_cols;
+        self.library_count = next.library_count;
+        self.card_edge = next.card_edge;
+        self.bookmark_grid_origin = (
+            next.content_left,
+            title_bar::HEIGHT + next.top_pad + next.heading_h - self.offset,
+        );
+        self.library_grid_origin = (
+            next.content_left,
+            title_bar::HEIGHT + next.library_top + next.heading_h - self.offset,
+        );
+        self.offset
     }
 
     pub fn begin_drag(&mut self, is_bookmark: bool, index: usize, x: f32, y: f32) {

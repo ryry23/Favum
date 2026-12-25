@@ -100,14 +100,14 @@ impl Viewer {
         });
         if let Some(image) = self.service.take_tab_preview()
             && image.size.iter().all(|&n| n > 0 && n <= edge as usize)
-            && let Some(buffer) =
-                image::RgbaImage::from_raw(image.size[0] as u32, image.size[1] as u32, image.rgba)
+            && let Some(render_image) =
+                crate::ui::render_image(image.size[0], image.size[1], image.rgba)
         {
             self.title_bar.update(cx, |t, _| {
                 if let Some(old) = t.preview.image.take() {
                     let _ = window.drop_image(old);
                 }
-                t.preview.image = Some(Arc::new(RenderImage::new(vec![image::Frame::new(buffer)])));
+                t.preview.image = Some(render_image);
             });
         }
     }

@@ -92,11 +92,7 @@ pub(super) fn decorate(container: Stateful<Div>, card: FolderCard) -> Stateful<D
 }
 
 pub(super) fn ext_chip(ext: String, overlay: bool) -> Div {
-    let bg = if overlay {
-        rgba((theme::bg_active() << 8) | 0xeb)
-    } else {
-        rgba((theme::bg_active() << 8) | 0xff)
-    };
+    let bg = rgba(theme::ext_chip_bg(overlay));
     div()
         .flex_none()
         .px(px(5.))
@@ -169,7 +165,7 @@ pub(super) fn image_label_overlay(stem: String, ext: Option<String>, compact: bo
         .flex()
         .items_center()
         .gap_1()
-        .bg(rgba((theme::bg_seek_rail() << 8) | 0xdc));
+        .bg(rgba(theme::image_label_overlay_bg()));
 
     if compact {
         if let Some(e) = ext {

@@ -1,24 +1,94 @@
 use super::super::*;
 
 pub(crate) struct Browser {
-    pub(super) columns: usize,
-    pub(super) reveal: bool,
-    pub(super) tree_offset: f32,
-    pub(super) reveal_tree: bool,
-    pub(super) offset: f32,
-    pub(super) list_width: f32,
-    pub(super) thumbnail_wheel: f32,
-    pub(super) generation: Option<u64>,
-    pub(super) scroll_active: bool,
-    pub(super) scroll_token: u64,
-    pub(super) hovered: Option<usize>,
+    columns: usize,
+    reveal: bool,
+    tree_offset: f32,
+    reveal_tree: bool,
+    offset: f32,
+    list_width: f32,
+    thumbnail_wheel: f32,
+    generation: Option<u64>,
+    scroll_active: bool,
+    scroll_token: u64,
+    hovered: Option<usize>,
 }
 impl Browser {
     pub(crate) fn columns(&self) -> usize {
         self.columns
     }
+    pub(crate) fn offset(&self) -> f32 {
+        self.offset
+    }
+    pub(crate) fn scroll_offset(&mut self, delta: f32) -> f32 {
+        let prev = self.offset;
+        self.offset -= delta;
+        prev
+    }
+    pub(crate) fn generation(&self) -> u64 {
+        self.generation.unwrap_or(0)
+    }
     pub(crate) fn scroll_active(&self) -> bool {
         self.scroll_active
+    }
+    pub(crate) fn is_hovered(&self, index: usize) -> bool {
+        self.hovered == Some(index)
+    }
+    pub(crate) fn set_hovered(&mut self, index: usize, over: bool) -> bool {
+        let next = if over {
+            Some(index)
+        } else if self.hovered == Some(index) {
+            None
+        } else {
+            return false;
+        };
+        if self.hovered == next {
+            false
+        } else {
+            self.hovered = next;
+            true
+        }
+    }
+    pub(crate) fn sync_generation(&mut self, generation: u64, restore_offset: f32, reveal: bool) {
+        if self.generation != Some(generation) {
+            self.generation = Some(generation);
+            (self.offset, self.reveal) = (restore_offset, reveal);
+            self.reveal_tree = true;
+            self.scroll_active = false;
+            self.scroll_token = self.scroll_token.wrapping_add(1);
+            self.hovered = None;
+        }
+    }
+    pub(crate) fn begin_scroll(&mut self) -> u64 {
+        self.scroll_active = true;
+        self.scroll_token = self.scroll_token.wrapping_add(1);
+        self.scroll_token
+    }
+    pub(crate) fn settle_scroll(&mut self, token: u64) -> bool {
+        if self.scroll_token == token && self.scroll_active {
+            self.scroll_active = false;
+            true
+        } else {
+            false
+        }
+    }
+    pub(crate) fn prepare_visible(
+        &mut self,
+        width: f32,
+        height: f32,
+        columns: usize,
+        pitch: f32,
+        count: usize,
+        selected: Option<usize>,
+    ) -> std::ops::Range<usize> {
+        self.list_width = width;
+        self.columns = columns;
+        if self.reveal {
+            self.reveal = false;
+            let y = (selected.unwrap_or(0) / columns) as f32 * pitch;
+            self.offset = self.offset.min(y).max(y + pitch - height);
+        }
+        visible(count, columns, height, pitch, &mut self.offset)
     }
     pub(crate) fn set_reveal(&mut self, reveal: bool) {
         self.reveal = reveal;

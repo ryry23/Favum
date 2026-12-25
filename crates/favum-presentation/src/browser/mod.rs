@@ -3,7 +3,7 @@ mod state;
 use super::*;
 use favum_application::{browsing::FolderContents, loading::ImageRequest};
 pub(crate) use state::Browser;
-use state::{GridLayout, empty_list_message, visible};
+use state::{GridLayout, empty_list_message};
 use std::path::PathBuf;
 
 const SCROLL_SETTLE_MS: u64 = 50;
@@ -113,14 +113,7 @@ impl Viewer {
         let generation = self.service.view_model().generation();
         let (restore_offset, restore_reveal) = self.service.view_model().restore_position();
         self.browser.update(cx, |b, _| {
-            if b.generation != Some(generation) {
-                b.generation = Some(generation);
-                (b.offset, b.reveal) = (restore_offset, restore_reveal);
-                b.reveal_tree = true;
-                b.scroll_active = false;
-                b.scroll_token = b.scroll_token.wrapping_add(1);
-                b.hovered = None;
-            }
+            b.sync_generation(generation, restore_offset, restore_reveal)
         });
     }
 
@@ -184,8 +177,7 @@ impl Viewer {
                     return;
                 }
                 let delta = f32::from(e.delta.pixel_delta(px(44.)).y);
-                let prev_offset = v.browser.read(cx).offset;
-                v.browser.update(cx, |b, _| b.offset -= delta);
+                let prev_offset = v.browser.update(cx, |b, _| b.scroll_offset(delta));
                 if perf::enabled() {
                     let precise = matches!(e.delta, ScrollDelta::Pixels(_));
                     perf::write_fields(|| {
@@ -200,24 +192,13 @@ impl Viewer {
     }
 
     fn mark_scroll_active(&mut self, cx: &mut Context<Self>) {
-        let token = self.browser.update(cx, |b, _| {
-            b.scroll_active = true;
-            b.scroll_token = b.scroll_token.wrapping_add(1);
-            b.scroll_token
-        });
+        let token = self.browser.update(cx, |b, _| b.begin_scroll());
         let browser = self.browser.clone();
         cx.spawn(async move |view, cx| {
             cx.background_executor()
                 .timer(std::time::Duration::from_millis(SCROLL_SETTLE_MS))
                 .await;
-            let settled = browser.update(cx, |b, _| {
-                if b.scroll_token == token && b.scroll_active {
-                    b.scroll_active = false;
-                    true
-                } else {
-                    false
-                }
-            });
+            let settled = browser.update(cx, |b, _| b.settle_scroll(token));
             if settled {
                 let _ = view.update(cx, |_, cx| cx.notify());
             }
@@ -268,14 +249,7 @@ impl Viewer {
         let count = contents.as_ref().map_or(0, |c| c.item_count());
         let selected = self.service.view_model().list_selection();
         let range = self.browser.update(cx, |b, _| {
-            b.list_width = width;
-            b.columns = columns;
-            if b.reveal {
-                b.reveal = false;
-                let y = (selected.unwrap_or(0) / columns) as f32 * pitch;
-                b.offset = b.offset.min(y).max(y + pitch - height);
-            }
-            visible(count, columns, height, pitch, &mut b.offset)
+            b.prepare_visible(width, height, columns, pitch, count, selected)
         });
         let grid_layout = GridLayout {
             columns,
@@ -285,11 +259,11 @@ impl Viewer {
             request_edge: layout::thumbnail_request(edge as f32, window.scale_factor()),
             gutter: ((width - columns as f32 * pitch) / 2.).max(0.),
             inset: favum_application::settings::THUMBNAIL_GAP as f32 / 2.,
-            offset: self.browser.read(cx).offset,
+            offset: self.browser.read(cx).offset(),
         };
-        let generation = self.browser.read(cx).generation.unwrap_or(0);
+        let generation = self.browser.read(cx).generation();
         let mut grid = self.browser_grid_frame(split, top, generation, cx);
-        let scrolling = self.browser.read(cx).scroll_active;
+        let scrolling = self.browser.read(cx).scroll_active();
         let mut image_wanted = Vec::new();
         let mut overscan = Vec::new();
         if let Some(c) = contents {
@@ -312,11 +286,30 @@ impl Viewer {
                 }
             }
         }
+        self.sync_and_drop_list_images(&image_wanted, &overscan, scrolling, window, cx);
+        if let Some(e) = self.service.view_model().error()
+            && self.service.view_model().tab_count() > 0
+        {
+            grid = grid.child(list_error_banner(e));
+        }
+        pane = pane.child(grid);
+        self.service.remember_offset(self.browser.read(cx).offset());
+        pane
+    }
+
+    fn sync_and_drop_list_images(
+        &mut self,
+        image_wanted: &[favum_application::loading::ImageRequest],
+        overscan: &[favum_application::loading::ImageRequest],
+        scrolling: bool,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
         let mut drop_count = 0usize;
         let mut drop_ms = 0.0f64;
         let track_drop = perf::enabled();
         let (keep, mut missing) = self.image_cache.update(cx, |cache, _| {
-            cache.prepare(&image_wanted, &overscan, |image| {
+            cache.prepare(image_wanted, overscan, |image| {
                 let start = track_drop.then(Instant::now);
                 let _ = window.drop_image(image);
                 if let Some(start) = start {
@@ -335,15 +328,7 @@ impl Viewer {
         if scrolling {
             missing.retain(|r| image_wanted.contains(r));
         }
-        self.service.request_images(&keep, &image_wanted, missing);
-        if let Some(e) = self.service.view_model().error()
-            && self.service.view_model().tab_count() > 0
-        {
-            grid = grid.child(list_error_banner(e));
-        }
-        pane = pane.child(grid);
-        self.service.remember_offset(self.browser.read(cx).offset);
-        pane
+        self.service.request_images(&keep, image_wanted, missing);
     }
     fn tile_with_events(
         &self,
@@ -419,7 +404,7 @@ impl Viewer {
         cx: &mut Context<Self>,
     ) -> AnyElement {
         let index = item.index;
-        let hovered = self.browser.read(cx).hovered == Some(index);
+        let hovered = self.browser.read(cx).is_hovered(index);
         let cache = self.image_cache.read(cx);
         let r = cache.resolve(&self.service.request(
             path.clone(),
@@ -429,21 +414,7 @@ impl Viewer {
         tile = tile
             .overflow_hidden()
             .on_hover(cx.listener(move |v, over: &bool, _, cx| {
-                let changed = v.browser.update(cx, |b, _| {
-                    let next = if *over {
-                        Some(index)
-                    } else if b.hovered == Some(index) {
-                        None
-                    } else {
-                        return false;
-                    };
-                    if b.hovered == next {
-                        false
-                    } else {
-                        b.hovered = next;
-                        true
-                    }
-                });
+                let changed = v.browser.update(cx, |b, _| b.set_hovered(index, *over));
                 if changed {
                     cx.notify();
                 }

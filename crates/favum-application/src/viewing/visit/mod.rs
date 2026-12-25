@@ -221,7 +221,6 @@ impl ViewerService {
         };
         if self.model.tab.browser.contents.contains_key(&folder)
             || self.model.tree.contains(&folder)
-            || self.model.tab.browser.branches.contains_key(&folder)
         {
             return;
         }
@@ -237,16 +236,16 @@ impl ViewerService {
     }
     pub(super) fn adopt(&mut self, event: BackgroundEvent) {
         match event {
-            BackgroundEvent::Visited { id, result } if id == self.model.visit_id => {
-                if self.model.restoring.is_some() {
-                    self.restore_next(result)
-                } else {
-                    self.finish_visit(result)
+            BackgroundEvent::Visited { id, result } => {
+                if id == self.model.visit_id {
+                    if self.model.restoring.is_some() {
+                        self.restore_next(result)
+                    } else {
+                        self.finish_visit(result)
+                    }
                 }
             }
-            BackgroundEvent::Visited { id, result } => {
-                self.background_visit(crate::ids::OpenId::new(id.get()), result)
-            }
+            BackgroundEvent::TabOpened { id, result } => self.background_visit(id, result),
             BackgroundEvent::Cover { epoch, path, image } => {
                 self.model.tab.browser.accept_cover(epoch, path, image);
             }
@@ -257,89 +256,114 @@ impl ViewerService {
             } => {
                 self.model.tree.pending.remove(&path);
                 if epoch == self.model.tab.browser.epoch {
-                    self.model
-                        .tree
-                        .branches
-                        .insert(path.clone(), folders.clone());
-                    self.model.tab.browser.accept_branch(epoch, path, folders);
+                    self.model.tree.branches.insert(path, folders);
                 }
             }
             BackgroundEvent::Folder {
                 epoch,
                 path,
                 contents,
-            } => {
-                if epoch != self.model.tab.browser.epoch {
-                    return;
-                }
-                let current = self.folder() == Some(&path);
-                let selected = current
-                    .then(|| {
-                        self.model.tab.browser.selection.and_then(|i| {
-                            self.current_contents()?.path_at(i).map(|p| p.to_path_buf())
-                        })
-                    })
-                    .flatten();
-                let viewing = current && self.state().viewing;
-                let image = viewing.then(|| self.model.tab.image().cloned()).flatten();
-                self.model.tab.browser.accept(epoch, path, contents);
-                if current {
-                    self.retarget(selected, image, viewing);
-                }
-            }
+            } => self.adopt_folder(epoch, path, contents),
             BackgroundEvent::Frames {
                 generation,
                 path,
                 result,
-            } if self.state().viewing
-                && generation == self.model.loading.generation()
-                && self.model.tab.content.document_path() == Some(&path) =>
-            {
-                if let Some(viewer) = self.model.tab.content.viewer_mut() {
-                    viewer.metadata_pending = false;
-                    viewer.frames_settled = true;
-                }
-                match result {
-                    Ok(metadata) => {
-                        let count = metadata.len();
-                        if let super::tab_content::TabContent::Document { frames, .. } =
-                            &mut self.model.tab.content
-                        {
-                            *frames = count;
-                        }
-                        if self.model.display_mode.is_spread() {
-                            self.state_mut().units = Some(display_units(
-                                DisplayMode::ToLeft,
-                                self.model.spread_cover,
-                                &metadata,
-                            ));
-                        }
-                        self.state_mut().metadata = metadata;
-                        if count == 0 {
-                            self.model.error = Some(crate::error::ViewerError::NoImages);
-                        }
-                    }
-                    Err(error) => self.model.error = Some(error),
-                }
-            }
-            BackgroundEvent::Metadata { generation, images }
-                if matches!(
-                    self.model.tab.content,
-                    super::tab_content::TabContent::Image(_)
-                ) && self.state().viewing
-                    && generation == self.model.loading.generation() =>
-            {
-                self.state_mut().units = Some(display_units(
-                    DisplayMode::ToLeft,
-                    self.model.spread_cover,
-                    &images,
-                ));
-                self.state_mut().metadata = images;
-                if let Some(viewer) = self.model.tab.content.viewer_mut() {
-                    viewer.metadata_pending = false;
-                }
+            } => self.adopt_frames(generation, path, result),
+            BackgroundEvent::Metadata { generation, images } => {
+                self.adopt_metadata(generation, images);
             }
             _ => {}
+        }
+    }
+
+    fn adopt_folder(
+        &mut self,
+        epoch: crate::ids::Epoch,
+        path: PathBuf,
+        contents: crate::browsing::FolderContents,
+    ) {
+        if epoch != self.model.tab.browser.epoch {
+            return;
+        }
+        let current = self.folder() == Some(&path);
+        let selected = current
+            .then(|| {
+                self.model
+                    .tab
+                    .browser
+                    .selection
+                    .and_then(|i| self.current_contents()?.path_at(i).map(|p| p.to_path_buf()))
+            })
+            .flatten();
+        let viewing = current && self.state().viewing;
+        let image = viewing.then(|| self.model.tab.image().cloned()).flatten();
+        self.model.tab.browser.accept(epoch, path, contents);
+        if current {
+            self.retarget(selected, image, viewing);
+        }
+    }
+
+    fn adopt_frames(
+        &mut self,
+        generation: crate::ids::Generation,
+        path: PathBuf,
+        result: Result<Vec<favum_domain::image::ImageMetadata>, crate::error::ViewerError>,
+    ) {
+        if !(self.state().viewing
+            && generation == self.model.loading.generation()
+            && self.model.tab.content.document_path() == Some(&path))
+        {
+            return;
+        }
+        if let Some(viewer) = self.model.tab.content.viewer_mut() {
+            viewer.metadata_pending = false;
+            viewer.frames_settled = true;
+        }
+        match result {
+            Ok(metadata) => {
+                let count = metadata.len();
+                if let super::tab_content::TabContent::Document { frames, .. } =
+                    &mut self.model.tab.content
+                {
+                    *frames = count;
+                }
+                if self.model.display_mode.is_spread() {
+                    self.state_mut().units = Some(display_units(
+                        DisplayMode::ToLeft,
+                        self.model.spread_cover,
+                        &metadata,
+                    ));
+                }
+                self.state_mut().metadata = metadata;
+                if count == 0 {
+                    self.model.error = Some(crate::error::ViewerError::NoImages);
+                }
+            }
+            Err(error) => self.model.error = Some(error),
+        }
+    }
+
+    fn adopt_metadata(
+        &mut self,
+        generation: crate::ids::Generation,
+        images: Vec<favum_domain::image::ImageMetadata>,
+    ) {
+        if !(matches!(
+            self.model.tab.content,
+            super::tab_content::TabContent::Image(_)
+        ) && self.state().viewing
+            && generation == self.model.loading.generation())
+        {
+            return;
+        }
+        self.state_mut().units = Some(display_units(
+            DisplayMode::ToLeft,
+            self.model.spread_cover,
+            &images,
+        ));
+        self.state_mut().metadata = images;
+        if let Some(viewer) = self.model.tab.content.viewer_mut() {
+            viewer.metadata_pending = false;
         }
     }
     fn retarget(&mut self, selected: Option<PathBuf>, image: Option<PathBuf>, viewing: bool) {

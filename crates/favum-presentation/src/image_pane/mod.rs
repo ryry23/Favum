@@ -2,9 +2,8 @@ mod state;
 
 use super::*;
 use favum_application::loading::ImageRequest;
+use state::viewing_preview;
 pub(crate) use state::{ImagePane, Placement, horizontal_command, in_maximize_band};
-use state::{SlotAnimation, viewing_preview};
-use std::time::Duration;
 
 impl Viewer {
     fn sync_animations(
@@ -15,83 +14,22 @@ impl Viewer {
         cx: &mut Context<Self>,
     ) -> Vec<(ImageRequest, Arc<RenderImage>)> {
         let now = Instant::now();
-        let mut animated_images: Vec<(ImageRequest, Arc<RenderImage>)> = Vec::new();
-        let earliest_next = self.image_pane.update(cx, |pane, _| {
-            let mut i = 0;
-            while i < pane.animations.len() {
-                if !displayed.contains(&pane.animations[i].request) {
-                    let mut removed = pane.animations.swap_remove(i);
-                    removed.release_images(window);
-                } else {
-                    i += 1;
-                }
-            }
-            for (request, animation) in displayed_animations {
-                if pane.animations.iter().any(|s| s.request == request) {
-                    continue;
-                }
-                if !animation.frames.is_empty() {
-                    let delay = Duration::from_millis(animation.first_delay_ms.max(20) as u64);
-                    let extra_count = animation.frames.len();
-                    pane.animations.push(SlotAnimation {
-                        request,
-                        animation,
-                        index: 0,
-                        next_at: now + delay,
-                        images: vec![None; extra_count],
-                    });
-                }
-            }
-            for slot in &mut pane.animations {
-                if now >= slot.next_at {
-                    slot.index = (slot.index + 1) % slot.frame_count();
-                    let delay = Duration::from_millis(slot.delay_ms(slot.index).max(20) as u64);
-                    slot.next_at = now + delay;
-                    if slot.index >= 1 {
-                        let image_slot = &mut slot.images[slot.index - 1];
-                        if image_slot.is_none() {
-                            let frame = &slot.animation.frames[slot.index - 1];
-                            if let Some(buffer) = image::RgbaImage::from_raw(
-                                frame.size[0] as u32,
-                                frame.size[1] as u32,
-                                frame.rgba.clone(),
-                            ) {
-                                *image_slot =
-                                    Some(Arc::new(RenderImage::new(vec![image::Frame::new(
-                                        buffer,
-                                    )])));
-                            }
-                        }
-                    }
-                }
-                if let Some(img) = slot.current_image() {
-                    animated_images.push((slot.request.clone(), img));
-                }
-            }
-            pane.animations.iter().map(|s| s.next_at).min()
+        let (animated_images, earliest_next) = self.image_pane.update(cx, |pane, _| {
+            pane.sync_animations(displayed, displayed_animations, now, window)
         });
         if let Some(wake_at) = earliest_next {
-            let need_timer = self
-                .image_pane
-                .read(cx)
-                .anim_wake_at
-                .is_none_or(|prev| prev != wake_at);
-            if need_timer {
+            if self.image_pane.read(cx).needs_anim_timer(wake_at) {
                 let wait = wake_at.saturating_duration_since(now);
                 let task = cx.spawn(async move |view, cx| {
                     cx.background_executor().timer(wait).await;
                     let _ = view.update(cx, |_, cx| cx.notify());
                 });
-                self.image_pane.update(cx, |pane, _| {
-                    pane.anim_wake_at = Some(wake_at);
-                    pane.anim_task = Some(task);
-                });
+                self.image_pane
+                    .update(cx, |pane, _| pane.set_anim_timer(wake_at, task));
             }
         } else {
-            self.image_pane.update(cx, |pane, _| {
-                pane.anim_wake_at = None;
-                pane.anim_task = None;
-            });
+            self.image_pane
+                .update(cx, |pane, _| pane.clear_anim_timer());
         }
         animated_images
     }

@@ -2,7 +2,7 @@ use super::navigation::{Destination, Visit};
 use crate::{
     browsing::FolderContents,
     error::ViewerError,
-    ids::{Epoch, Generation, PreviewId, VisitId},
+    ids::{Epoch, Generation, OpenId, PreviewId, VisitId},
     loading::{DecodedImage, ImageRequest, ImageResult},
     settings::AppSettings,
 };
@@ -72,6 +72,10 @@ pub enum BackgroundEvent {
         id: VisitId,
         result: Result<Visit, ViewerError>,
     },
+    TabOpened {
+        id: OpenId,
+        result: Result<Visit, ViewerError>,
+    },
     ExplorerOpened(Result<(), ViewerError>),
     ExecutableLaunched(Result<(), ViewerError>),
     Picked(Option<PathBuf>),
@@ -113,6 +117,7 @@ pub trait EffectRunner {
 pub trait BackgroundPort {
     fn request_tab_preview(&mut self, request: Option<TabPreviewRequest>);
     fn visit(&mut self, id: VisitId, destination: Destination);
+    fn open_tab(&mut self, id: OpenId, destination: Destination);
     fn set_scope(&mut self, root: PathBuf);
     fn open_in_explorer(&mut self, scope: PathBuf, path: PathBuf);
     fn launch_executable(&mut self, scope: PathBuf, path: PathBuf);

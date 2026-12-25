@@ -1,5 +1,5 @@
 use crate::{
-    ids::{Epoch, Generation, VisitId},
+    ids::{Epoch, Generation, OpenId, VisitId},
     loading::ImageRequest,
     navigation::Destination,
     ports::TabPreviewRequest,
@@ -12,6 +12,10 @@ use std::path::PathBuf;
 pub enum Effect {
     Visit {
         id: VisitId,
+        destination: Destination,
+    },
+    OpenTab {
+        id: OpenId,
         destination: Destination,
     },
     Activate {

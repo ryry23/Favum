@@ -5,6 +5,19 @@ use super::*;
 use favum_application::loading::ImageRequest;
 use favum_domain::viewing::DisplayUnit;
 
+pub(super) struct SeekPointerUpdate {
+    x: f32,
+    y: f32,
+    left_pressed: bool,
+    footer: FooterRect,
+    height: f32,
+    track: TrackRect,
+    volume_visible: bool,
+    viewing_media: bool,
+    media_seek: bool,
+    preview_index: Option<usize>,
+}
+
 #[derive(Default)]
 pub(super) struct SeekBar {
     revealed: bool,
@@ -34,6 +47,70 @@ impl SeekBar {
     }
     pub(super) fn pointer_x(&self) -> f32 {
         self.x
+    }
+    pub(super) fn has_active_state(&self) -> bool {
+        self.hover || self.drag || self.revealed
+    }
+    pub(super) fn preview_when_active(&self) -> Option<usize> {
+        self.preview.filter(|_| self.hover || self.drag)
+    }
+    pub(super) fn track_pointer(&mut self, next: SeekPointerUpdate) -> bool {
+        let drag_canceled = self.drag && !next.left_pressed;
+        if drag_canceled {
+            self.drag = false;
+            self.preview = None;
+        }
+        let revealed = next.footer.floating
+            && next.footer.revealed(
+                next.x,
+                next.y,
+                next.height,
+                self.revealed || self.drag || next.volume_visible,
+            );
+        let hover = (!next.viewing_media || next.media_seek)
+            && (!next.footer.floating || revealed)
+            && layout::in_seek_hit(next.x, next.y, next.footer, next.track);
+        let changed = drag_canceled || hover != self.hover || revealed != self.revealed;
+        self.x = next.x;
+        self.y = next.y;
+        self.hover = hover;
+        self.revealed = revealed;
+        if changed || hover || self.drag {
+            self.preview = if (hover || self.drag) && !next.viewing_media {
+                next.preview_index
+            } else {
+                None
+            };
+            true
+        } else {
+            false
+        }
+    }
+    pub(super) fn begin_drag(
+        &mut self,
+        x: f32,
+        y: f32,
+        viewing_media: bool,
+        preview_index: Option<usize>,
+    ) {
+        self.x = x;
+        self.y = y;
+        self.drag = true;
+        self.hover = true;
+        if !viewing_media {
+            self.preview = preview_index;
+        }
+    }
+    pub(super) fn finish_drag(&mut self, footer: FooterRect, track: TrackRect) -> f32 {
+        self.drag = false;
+        self.preview = None;
+        self.hover = layout::in_seek_hit(self.x, self.y, footer, track);
+        self.x
+    }
+    pub(super) fn cancel_drag(&mut self) {
+        self.drag = false;
+        self.preview = None;
+        self.hover = false;
     }
 }
 
@@ -89,8 +166,7 @@ impl Viewer {
         cx: &mut Context<Self>,
     ) {
         if !self.footer_available() || self.menu.is_some() {
-            let s = self.seek.read(cx);
-            if s.hover || s.drag || s.revealed {
+            if self.seek.read(cx).has_active_state() {
                 self.clear_seek(cx);
                 cx.notify();
             }
@@ -102,37 +178,22 @@ impl Viewer {
         let volume_visible = self.volume_visible(cx);
         let viewing_media = self.service.view_model().viewing_media();
         let media_seek = self.media_seek();
-        let preview_index = if !viewing_media {
-            self.seek_index_at(track, x)
-        } else {
-            None
-        };
+        let preview_index = (!viewing_media)
+            .then(|| self.seek_index_at(track, x))
+            .flatten();
         let notify = self.seek.update(cx, |s, _| {
-            let drag_canceled = s.drag && !left_pressed;
-            if drag_canceled {
-                s.drag = false;
-                s.preview = None;
-            }
-            let revealed = footer.floating
-                && footer.revealed(x, y, height, s.revealed || s.drag || volume_visible);
-            let hover = (!viewing_media || media_seek)
-                && (!footer.floating || revealed)
-                && layout::in_seek_hit(x, y, footer, track);
-            let changed = drag_canceled || hover != s.hover || revealed != s.revealed;
-            s.x = x;
-            s.y = y;
-            s.hover = hover;
-            s.revealed = revealed;
-            if changed || hover || s.drag {
-                s.preview = if (hover || s.drag) && !viewing_media {
-                    preview_index
-                } else {
-                    None
-                };
-                true
-            } else {
-                false
-            }
+            s.track_pointer(SeekPointerUpdate {
+                x,
+                y,
+                left_pressed,
+                footer,
+                height,
+                track,
+                volume_visible,
+                viewing_media,
+                media_seek,
+                preview_index,
+            })
         });
         if notify {
             cx.notify();
@@ -159,30 +220,18 @@ impl Viewer {
             let preview_index = (!viewing_media)
                 .then(|| self.seek_index_at(track, x))
                 .flatten();
-            self.seek.update(cx, |s, _| {
-                s.x = x;
-                s.y = y;
-                s.drag = true;
-                s.hover = true;
-                if !viewing_media {
-                    s.preview = preview_index;
-                }
-            });
+            self.seek
+                .update(cx, |s, _| s.begin_drag(x, y, viewing_media, preview_index));
             cx.notify();
         }
         true
     }
     pub(super) fn finish_seek(&mut self, footer: FooterRect, cx: &mut Context<Self>) {
-        if !self.seek.read(cx).drag {
+        if !self.seek.read(cx).is_dragging() {
             return;
         }
         let track = self.seek_track(footer);
-        let x = self.seek.update(cx, |s, _| {
-            s.drag = false;
-            s.preview = None;
-            s.hover = layout::in_seek_hit(s.x, s.y, footer, track);
-            s.x
-        });
+        let x = self.seek.update(cx, |s, _| s.finish_drag(footer, track));
         if !self.footer_available()
             || self.menu.is_some()
             || !self.seek_enabled()
@@ -198,14 +247,10 @@ impl Viewer {
         }
     }
     pub(super) fn cancel_seek(&mut self, cx: &mut Context<Self>) -> bool {
-        if !self.seek.read(cx).drag {
+        if !self.seek.read(cx).is_dragging() {
             return false;
         }
-        self.seek.update(cx, |s, _| {
-            s.drag = false;
-            s.preview = None;
-            s.hover = false;
-        });
+        self.seek.update(cx, |s, _| s.cancel_drag());
         cx.notify();
         true
     }
@@ -213,8 +258,7 @@ impl Viewer {
         if self.service.view_model().viewing_media() {
             return vec![];
         }
-        let s = self.seek.read(cx);
-        let Some(index) = s.preview.filter(|_| s.hover || s.drag) else {
+        let Some(index) = self.seek.read(cx).preview_when_active() else {
             return vec![];
         };
         let count = self.seek_count();

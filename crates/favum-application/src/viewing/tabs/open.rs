@@ -61,10 +61,9 @@ impl ViewerService {
             .background_tabs
             .enqueue(requested.clone(), own_root);
         self.insert_beside(TabState::placeholder(root, requested, id), foreground);
-        self.model.effects.push(crate::effect::Effect::Visit {
-            id: crate::ids::VisitId::new(id.get()),
-            destination,
-        });
+        self.model
+            .effects
+            .push(crate::effect::Effect::OpenTab { id, destination });
         self.flush_effects();
     }
     pub(in super::super) fn background_visit(
