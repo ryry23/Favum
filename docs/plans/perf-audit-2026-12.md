@@ -86,7 +86,7 @@
 - [ ] **B-6 [中] `nav_tree` の定数高さ `Vec<f32>` 廃止と毎フレーム全 `Vec<NavRow>` 再構築の見直し**
   - 対象: `crates/favum-presentation/src/nav_tree/mod.rs:252-255`, `model.rs:60-71, 205-225`
   - 案: `idx * NAV_ROW` / `offset / NAV_ROW` の O(1) 計算化、可能ならツリー変更時のみ再構築。
-- [ ] **B-7 [中] `browser/mod.rs` の O(M×W) `missing.retain` と不要な `cx.notify()`**
+- [x] **B-7 [中] `browser/mod.rs` の O(M×W) `missing.retain` と不要な `cx.notify()`**
   - 対象: `crates/favum-presentation/src/browser/mod.rs:70-78, 175-176, 199, 292-294`
   - 案: `HashSet` 化、`steps != 0` のみ `cx.notify()`、`with_capacity` 付与、`remember_offset` の変化時呼び出し。
 - [x] **B-8 [中] `browser/tile.rs` & `layout/mod.rs` の毎タイル 1 要素 `Vec` 確保解消**
