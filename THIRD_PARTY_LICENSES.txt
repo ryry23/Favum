@@ -5,11 +5,11 @@ Windows x64 normal dependencies (MSVC and GNU combined). Numbers refer to licens
 For alternative licenses the selected option is shown.
 
 ab_glyph_rasterizer 0.1.10 [Apache-2.0] #2
-accesskit 0.24.1 [Apache-2.0] #1
+accesskit 0.24.1 [Apache-2.0] #2
   Authors: The AccessKit contributors
-accesskit_consumer 0.38.0 [Apache-2.0] #1
+accesskit_consumer 0.38.0 [Apache-2.0] #2
   Authors: The AccessKit contributors
-accesskit_windows 0.34.0 [Apache-2.0] #1
+accesskit_windows 0.34.0 [Apache-2.0] #2
   Authors: The AccessKit contributors
 addr2line 0.27.1 [MIT] #3
   Copyright (c) 2016-2018 The gimli Developers
@@ -112,7 +112,7 @@ derive_more-impl 2.1.1 [MIT] #8
 displaydoc 0.2.7 [MIT] #3
 document-features 0.2.12 [MIT] #8
   Copyright (c) 2020 Olivier Goffart <ogoffart@sixtyfps.io>
-dunce 1.0.5 [Apache-2.0] #1
+dunce 1.0.5 [Apache-2.0] #2
   Authors: Kornel <kornel@geekhood.net>
 dyn-clone 1.0.20 [MIT] #3
 either 1.19.0 [MIT] #3
@@ -305,9 +305,6 @@ lebe 0.5.3 [BSD-3-Clause] #18
 libc 0.2.191 [MIT] #3
   Copyright (c) The Rust Project Developers
 libm 0.2.16 [MIT] #19
-  rust-lang/libm as a whole is available for use under the MIT license:
-
-  ------------------------------------------------------------------------------
 linebender_resource_handle 0.1.1 [MIT] #8
   MIT License
 litemap 0.8.3 [Unicode-3.0] #17
@@ -315,15 +312,15 @@ litrs 1.1.0 [MIT] #3
   Copyright (c) 2020 Project Developers
 lock_api 0.4.14 [MIT] #3
   Copyright (c) 2016 The Rust Project Developers
-lofty 0.22.4 [Apache-2.0] #1
+lofty 0.22.4 [Apache-2.0] #2
   Authors: Serial <69764315+Serial-ATA@users.noreply.github.com>
-lofty_attr 0.11.1 [Apache-2.0] #1
+lofty_attr 0.11.1 [Apache-2.0] #2
   Authors: Serial <69764315+Serial-ATA@users.noreply.github.com>
 log 0.4.35 [MIT] #3
   Copyright (c) 2014 The Rust Project Developers
-lyon_geom 1.0.20 [Apache-2.0] #1
+lyon_geom 1.0.20 [Apache-2.0] #2
   Authors: Nicolas Silva <nical@fastmail.com>
-lyon_path 1.0.19 [Apache-2.0] #1
+lyon_path 1.0.19 [Apache-2.0] #2
   Authors: Nicolas Silva <nical@fastmail.com>
 memchr 2.8.4 [MIT] #4, #5
   The MIT License (MIT)
@@ -357,7 +354,7 @@ num_cpus 1.17.0 [MIT] #4
   Copyright (c) 2015-2025 Sean McArthur
 object 0.40.0 [MIT] #3
   Copyright (c) 2015 The Gimli Developers
-ogg_pager 0.7.2 [Apache-2.0] #1
+ogg_pager 0.7.2 [Apache-2.0] #2
   Authors: Serial <69764315+Serial-ATA@users.noreply.github.com>
 once_cell 1.21.4 [MIT] #3
 parking 2.2.1 [MIT] #3, #22
@@ -402,9 +399,9 @@ potential_utf 0.1.6 [Unicode-3.0] #17
 ppv-lite86 0.2.21 [MIT] #3
   Copyright (c) 2019 The CryptoCorrosion Contributors
 proc-macro2 1.0.107 [MIT] #3
-profiling 1.0.18 [Apache-2.0] #1
+profiling 1.0.18 [Apache-2.0] #2
   Authors: Philip Degarmo <aclysma@gmail.com>
-profiling-procmacros 1.0.18 [Apache-2.0] #1
+profiling-procmacros 1.0.18 [Apache-2.0] #2
   Authors: Philip Degarmo <aclysma@gmail.com>
 pxfm 0.2.2 [BSD-3-Clause] #20
 qoi 0.4.1 [MIT] #3
@@ -528,7 +525,7 @@ strum_macros 0.28.0 [MIT] #8
   MIT License
 
   Copyright (c) 2019 Peter Glotfelty
-svg_fmt 0.4.5 [Apache-2.0] #1
+svg_fmt 0.4.5 [Apache-2.0] #2
   Authors: Nicolas Silva <nical@fastmail.com>
 svgtypes 0.16.2 [MIT] #4
   Copyright (c) 2018 Yevhenii Reizner
@@ -843,7 +840,7 @@ Apache License
       same "printed page" as the copyright notice for easier
       identification within third-party archives.
 
-   Copyright [yyyy] [name of copyright owner]
+   Copyright 2026 ryry23
 
    Licensed under the Apache License, Version 2.0 (the "License");
    you may not use this file except in compliance with the License.
@@ -1572,6 +1569,9 @@ OR TORT (INCLUDING NEGLIGENCE OR OTHERWISE) ARISING IN ANY WAY OUT OF THE
 USE OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
 
 --- #19 ---
+rust-lang/libm as a whole is available for use under the MIT license:
+
+------------------------------------------------------------------------------
 Permission is hereby granted, free of charge, to any person obtaining a copy
 of this software and associated documentation files (the "Software"), to deal
 in the Software without restriction, including without limitation the rights

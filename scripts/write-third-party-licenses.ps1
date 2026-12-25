@@ -38,8 +38,11 @@ function Add-Text([string]$text) {
 }
 
 $apache = Read-Notice (Join-Path $root 'LICENSE')
-if ($apache -notmatch 'END OF TERMS AND CONDITIONS') { throw 'Incomplete Favum LICENSE' }
+if ($apache -notmatch '(?s)^(.*?END OF TERMS AND CONDITIONS)\b') { throw 'Incomplete Favum LICENSE' }
+# Reuse only the license terms (without Favum's appendix) for reviewed Apache-2.0-only fallbacks.
+$apacheTerms = $Matches[1].Trim()
 $main = Add-Text $apache
+$apacheFallback = Add-Text $apacheTerms
 $rows = [Collections.Generic.List[string]]::new()
 # Reviewed exceptions declaring Apache-2.0 without a separate Apache license file.
 $apacheOnly = @(
@@ -88,7 +91,7 @@ foreach ($key in $keys) {
     $credit = ''
     foreach ($id in $terms) {
         if ($key -in $apacheOnly -and $id -eq 'Apache-2.0') {
-            $refs += $main
+            $refs += $apacheFallback
             $credit = 'Authors: ' + ($p.authors -join ', ')
             continue
         }
@@ -120,7 +123,7 @@ foreach ($key in $keys) {
         }
         if (!$body -or $body -notmatch $patterns[$id] -or $body.Length -lt 500) { throw "Missing $id text for $key" }
         # Keep MIT headers verbatim with each crate and share only identical grant/remainder.
-        if ($id -eq 'MIT' -and $body -cmatch '(?s)^(.{1,400}?)\n(Permission is hereby granted,.*)$') {
+        if ($id -eq 'MIT' -and $body -cmatch '(?s)^(.{1,400}?)\n(Permission is hereby granted,.*)$' -and $Matches[1] -notmatch '----') {
             $credit = $Matches[1].Trim()
             $body = $Matches[2]
         }
