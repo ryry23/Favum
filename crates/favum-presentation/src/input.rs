@@ -116,6 +116,20 @@ impl Viewer {
         } else if self.home.update(cx, |h, _| h.cancel_drag()) {
             cx.notify();
         }
+        if let Some((sx, sy)) = self.window_move_from {
+            if left_pressed {
+                let x = f32::from(e.position.x);
+                let y = f32::from(e.position.y);
+                if window::moved_enough_for_window_move(x - sx, y - sy) {
+                    self.window_move_from = None;
+                    self.image_pane.update(cx, |p, _| p.reset_media_click());
+                    window::start_caption_move(window);
+                    return;
+                }
+            } else {
+                self.window_move_from = None;
+            }
+        }
         if !self.media_pointer(e.position, left_pressed, footer, shown, cx) {
             self.track_seek_pointer(e.position, left_pressed, footer, height, cx);
         }
@@ -128,6 +142,7 @@ impl Viewer {
         footer: layout::FooterRect,
         cx: &mut Context<Self>,
     ) {
+        self.window_move_from = None;
         if self.volume.read(cx).is_dragging() {
             let m = self.controls(footer);
             let y = f32::from(e.position.y);
@@ -219,6 +234,7 @@ impl Viewer {
         fullscreen: bool,
         cx: &mut Context<Self>,
     ) {
+        self.window_move_from = None;
         if frame.shown && self.media_down(event.position, frame.footer, cx) {
             return;
         }
@@ -246,6 +262,17 @@ impl Viewer {
             })
         {
             window::toggle_maximized(window);
+        }
+        let x = f32::from(event.position.x);
+        let y = f32::from(event.position.y);
+        if window::window_move_enabled(
+            self.service.view_model().state().viewing,
+            self.service.view_model().is_picking(),
+            self.menu.is_some(),
+            fullscreen,
+        ) && window::in_window_move_area(x, y, frame.left, frame.top, frame.bottom)
+        {
+            self.window_move_from = Some((x, y));
         }
     }
 
