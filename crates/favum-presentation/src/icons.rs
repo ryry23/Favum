@@ -37,6 +37,30 @@ pub(super) fn media_icon() -> Div {
         )
 }
 
+pub(super) fn executable_icon() -> Div {
+    let ink = rgb(theme::text_icon());
+    div()
+        .relative()
+        .flex_none()
+        .w(px(48.))
+        .h(px(42.))
+        .border_1()
+        .border_color(ink)
+        .rounded(px(theme::RADIUS_SM))
+        .child(div().w_full().h(px(10.)).border_b_1().border_color(ink))
+        .child(
+            div()
+                .w_full()
+                .h(px(30.))
+                .flex()
+                .items_center()
+                .justify_center()
+                .text_xs()
+                .text_color(ink)
+                .child("EXE"),
+        )
+}
+
 pub(super) fn document_icon() -> Div {
     let ink = rgb(theme::text_icon());
     div()

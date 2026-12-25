@@ -109,6 +109,7 @@ fn target_menu(
             list_folder_menu(menu, index, path, bookmarked, cx)
         }
         MenuTarget::ListFile { index, path } => list_file_menu(menu, index, path, cx),
+        MenuTarget::ListExecutable { path } => list_executable_menu(menu, path, cx),
     }
 }
 
@@ -292,6 +293,22 @@ fn list_folder_menu(
         "list-bookmark",
         bookmark,
         bookmarked,
+        cx,
+    ))
+}
+
+fn list_executable_menu(menu: Div, path: PathBuf, cx: &mut Context<Viewer>) -> Div {
+    let launch = path.clone();
+    menu.child(cmd_item(
+        "list-launch",
+        "起動",
+        move || ViewerCommand::LaunchExecutable(launch.clone()),
+        cx,
+    ))
+    .child(explorer_item(
+        "list-explorer",
+        "エクスプローラで表示",
+        path,
         cx,
     ))
 }

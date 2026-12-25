@@ -274,6 +274,12 @@ impl ViewerService {
                     .effects
                     .push(Effect::OpenInExplorer { scope, path });
             }
+            ViewerCommand::LaunchExecutable(path) if self.can_explore(&path) => {
+                let scope = self.root_for(&path).unwrap_or_default();
+                self.model
+                    .effects
+                    .push(Effect::LaunchExecutable { scope, path });
+            }
             ViewerCommand::AddBookmark(path) if self.can_bookmark(&path) => self.add_bookmark(path),
             ViewerCommand::RemoveBookmark(path) => self.remove_bookmark(path),
             ViewerCommand::MoveBookmark(from, to) => self.move_bookmark(from, to),
@@ -320,6 +326,11 @@ impl ViewerService {
             }
             ViewerCommand::BackgroundFolder(path) => self.queue_folder(path),
             ViewerCommand::BackgroundItem(i) if !self.state().viewing => self.open_item(i, true),
+            ViewerCommand::SelectItem(i) if !self.state().viewing => {
+                if self.current_contents().is_some_and(|c| i < c.item_count()) {
+                    self.model.tab.browser.selection = Some(i);
+                }
+            }
             ViewerCommand::OpenItem(i) if !self.state().viewing => self.open_item(i, false),
             ViewerCommand::ShowList if self.state().viewing => self.local_step(Step::Back),
             ViewerCommand::Next if !self.state().viewing => {

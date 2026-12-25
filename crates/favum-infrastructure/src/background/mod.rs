@@ -280,6 +280,15 @@ impl BackgroundPort for WorkerBackend {
             )
         });
     }
+    fn launch_executable(&mut self, scope: PathBuf, path: PathBuf) {
+        self.spawn(move || {
+            BackgroundEvent::ExecutableLaunched(
+                super::filesystem::launch_executable(&scope, &path).map_err(|e| {
+                    favum_application::error::ViewerError::ExecutableUnavailable(Some(e))
+                }),
+            )
+        });
+    }
     fn pick_folder(&mut self) {
         // OS file dialogs can block indefinitely; do not join this thread on drop.
         let tx = self.tx.clone();

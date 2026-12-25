@@ -51,6 +51,26 @@ pub(super) fn open_in_explorer(root: &Path, path: &Path) -> Result<(), String> {
     Err("この環境ではエクスプローラを利用できません".into())
 }
 
+pub(super) fn launch_executable(root: &Path, path: &Path) -> Result<(), String> {
+    if !valid(root, path) || !clean(path) || !super::exe_icon::is_executable(path) {
+        return Err("実行ファイルを起動できません".into());
+    }
+    #[cfg(windows)]
+    {
+        let simplified = dunce::simplified(path);
+        let mut command = std::process::Command::new(simplified);
+        if let Some(parent) = simplified.parent() {
+            command.current_dir(parent);
+        }
+        command
+            .spawn()
+            .map(|_| ())
+            .map_err(|e| format!("実行ファイルを起動できません ({e})"))
+    }
+    #[cfg(not(windows))]
+    Err("この環境では実行ファイルを起動できません".into())
+}
+
 #[cfg(windows)]
 fn explorer_args(path: &Path) -> Result<Vec<std::ffi::OsString>, String> {
     let path = dunce::simplified(path);
@@ -140,6 +160,8 @@ pub(super) fn scan(root: &Path, path: &Path) -> FolderContents {
                     contents.documents.push(path);
                 } else if kind.is_file() && super::playback::is_media(&path) {
                     contents.media.push(path);
+                } else if kind.is_file() && super::exe_icon::is_executable(&path) {
+                    contents.executables.push(path);
                 }
             }
         }
@@ -309,6 +331,9 @@ fn sort_by_name(contents: &mut FolderContents) {
         .documents
         .sort_by_cached_key(|path| name_order(path));
     contents.media.sort_by_cached_key(|path| name_order(path));
+    contents
+        .executables
+        .sort_by_cached_key(|path| name_order(path));
     contents
         .images
         .sort_by_cached_key(|image| name_order(&image.path));
@@ -573,6 +598,41 @@ mod tests {
         assert_eq!(
             explorer_args(&canonical.join("nonexistent.png")),
             Err("エクスプローラを開けません".into())
+        );
+        assert_eq!(
+            launch_executable(&canonical, &base.join("outside.exe")),
+            Err("実行ファイルを起動できません".into())
+        );
+    }
+
+    #[test]
+    fn executables_are_listed_separately_from_images_and_covers() {
+        let base = std::env::temp_dir().join(format!("favum-exe-{}", std::process::id()));
+        let _ = fs::remove_dir_all(&base);
+        let child = base.join("root").join("child");
+        fs::create_dir_all(&child).unwrap();
+        let _cleanup = TempDir(base.clone());
+        fs::write(child.join("z.png"), b"x").unwrap();
+        fs::write(child.join("b.EXE"), b"x").unwrap();
+        fs::write(child.join("a.exe"), b"x").unwrap();
+        fs::write(child.join("c.txt"), b"x").unwrap();
+        let opened = visit(Destination::Root(base.join("root"))).unwrap();
+        let folder = opened.root.join("child");
+        let contents = scan(&opened.root, &folder);
+        assert_eq!(contents.executables.len(), 2);
+        assert_eq!(contents.images.len(), 1);
+        assert_eq!(contents.index_of(&folder.join("a.exe")), Some(0));
+        assert_eq!(contents.index_of(&folder.join("b.EXE")), Some(1));
+        assert_eq!(contents.executable_index(0), Some(0));
+        assert_eq!(contents.executable_index(1), Some(1));
+        assert_eq!(contents.image_index(0), None);
+        assert_eq!(contents.image_index(2), Some(0));
+        assert_eq!(
+            first_image(&opened.root, &folder)
+                .unwrap()
+                .file_name()
+                .unwrap(),
+            "z.png"
         );
     }
 

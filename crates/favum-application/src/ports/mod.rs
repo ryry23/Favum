@@ -73,6 +73,7 @@ pub enum BackgroundEvent {
         result: Result<Visit, ViewerError>,
     },
     ExplorerOpened(Result<(), ViewerError>),
+    ExecutableLaunched(Result<(), ViewerError>),
     Picked(Option<PathBuf>),
     Folder {
         epoch: Epoch,
@@ -114,6 +115,7 @@ pub trait BackgroundPort {
     fn visit(&mut self, id: VisitId, destination: Destination);
     fn set_scope(&mut self, root: PathBuf);
     fn open_in_explorer(&mut self, scope: PathBuf, path: PathBuf);
+    fn launch_executable(&mut self, scope: PathBuf, path: PathBuf);
     fn pick_folder(&mut self);
     fn scan_folder(&mut self, epoch: Epoch, scope: PathBuf, path: PathBuf);
     fn scan_cover(&mut self, epoch: Epoch, scope: PathBuf, path: PathBuf);

@@ -52,6 +52,10 @@ pub enum Effect {
         scope: PathBuf,
         path: PathBuf,
     },
+    LaunchExecutable {
+        scope: PathBuf,
+        path: PathBuf,
+    },
     PickFolder,
     Save(Box<AppSettings>),
 }
