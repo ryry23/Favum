@@ -276,6 +276,38 @@ impl Viewer {
         image_wanted.push(req);
         icon_tile(tile, item.is_selected, icon, &path)
     }
+    fn media_tile(
+        &self,
+        tile: Stateful<Div>,
+        path: PathBuf,
+        item: &TileItem,
+        grid: &GridLayout,
+        image_wanted: &mut Vec<ImageRequest>,
+        cx: &mut Context<Self>,
+    ) -> AnyElement {
+        let icon = if favum_domain::media::is_audio(&path) {
+            let cache = self.image_cache.read(cx);
+            let req = cache.resolve(&self.service.request(
+                path.clone(),
+                grid.request_edge,
+                grid.request_edge,
+            ));
+            let content = if let Some(image) = cache.get(&req) {
+                img(image)
+                    .size_full()
+                    .rounded(px(theme::RADIUS_THUMB))
+                    .object_fit(ObjectFit::Contain)
+                    .into_any_element()
+            } else {
+                icons::media_icon().into_any_element()
+            };
+            image_wanted.push(req);
+            content
+        } else {
+            icons::media_icon().into_any_element()
+        };
+        icon_tile(tile, item.is_selected, icon, &path)
+    }
     pub(super) fn thumbnail_tile(
         &mut self,
         c: &FolderContents,
@@ -318,11 +350,13 @@ impl Viewer {
             ));
         }
         if let Some(index) = c.media_index(i) {
-            return Some(icon_tile(
+            return Some(self.media_tile(
                 tile,
-                is_selected,
-                icons::media_icon().into_any_element(),
-                &c.media[index],
+                c.media[index].clone(),
+                &item,
+                grid,
+                image_wanted,
+                cx,
             ));
         }
         let index = c.image_index(i)?;

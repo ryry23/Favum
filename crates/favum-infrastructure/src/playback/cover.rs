@@ -1,22 +1,30 @@
+use favum_application::loading::{DecodedImage, PixelOrder};
+pub(super) use favum_domain::media::is_audio;
 use lofty::{file::TaggedFileExt, picture::PictureType, probe::Probe};
 use std::path::Path;
 
-pub(super) const AUDIO_EXT: &[&str] = &["mp3", "wav", "wma", "m4a", "aac"];
 const MAX_COVER_EDGE: u32 = 2048;
-
-pub(super) fn is_audio(path: &Path) -> bool {
-    path.extension()
-        .and_then(|ext| ext.to_str())
-        .is_some_and(|ext| {
-            AUDIO_EXT
-                .iter()
-                .any(|known| ext.eq_ignore_ascii_case(known))
-        })
-}
-
 const MAX_COVER_FILE_BYTES: u64 = 256 * 1024 * 1024;
 
+pub(crate) fn decode_cover(path: &Path, width: u32, height: u32) -> Result<DecodedImage, String> {
+    let bytes = read_cover_bytes(path).ok_or_else(|| "カバー画像がありません".to_string())?;
+    decode_cover_bytes(&bytes, width, height).ok_or_else(|| "画像を開けません".to_string())
+}
+
 pub(super) fn extract_cover(path: &Path) -> Option<(u32, u32, Vec<u8>)> {
+    let decoded = decode_cover(path, MAX_COVER_EDGE, MAX_COVER_EDGE)
+        .ok()?
+        .in_order(PixelOrder::Bgra);
+    let [width, height] = decoded.size;
+    if width == 0 || height == 0 {
+        return None;
+    }
+    let width = u32::try_from(width).ok()?;
+    let height = u32::try_from(height).ok()?;
+    Some((width, height, decoded.rgba))
+}
+
+fn read_cover_bytes(path: &Path) -> Option<Vec<u8>> {
     if !is_audio(path) {
         return None;
     }
@@ -33,20 +41,16 @@ pub(super) fn extract_cover(path: &Path) -> Option<(u32, u32, Vec<u8>)> {
         .iter()
         .find(|p| p.pic_type() == PictureType::CoverFront)
         .or_else(|| tag.pictures().first())?;
-    decode_cover_bytes(picture.data())
+    Some(picture.data().to_vec())
 }
 
-fn decode_cover_bytes(bytes: &[u8]) -> Option<(u32, u32, Vec<u8>)> {
-    let decoded = crate::imaging::decode_bytes(bytes, MAX_COVER_EDGE, MAX_COVER_EDGE)
-        .ok()?
-        .in_order(favum_application::loading::PixelOrder::Bgra);
-    let [width, height] = decoded.size;
-    if width == 0 || height == 0 {
+fn decode_cover_bytes(bytes: &[u8], width: u32, height: u32) -> Option<DecodedImage> {
+    let decoded = crate::imaging::decode_bytes(bytes, width, height).ok()?;
+    let [w, h] = decoded.size;
+    if w == 0 || h == 0 {
         return None;
     }
-    let width = u32::try_from(width).ok()?;
-    let height = u32::try_from(height).ok()?;
-    Some((width, height, decoded.rgba))
+    Some(decoded)
 }
 
 #[cfg(test)]
@@ -71,13 +75,21 @@ mod tests {
         let mut png = Vec::new();
         img.write_to(&mut Cursor::new(&mut png), image::ImageFormat::Png)
             .unwrap();
-        let (w, h, bgra) = decode_cover_bytes(&png).unwrap();
-        assert_eq!((w, h), (2, 2));
-        assert_eq!(&bgra[0..4], &[20, 10, 255, 255]);
+        let decoded = decode_cover_bytes(&png, MAX_COVER_EDGE, MAX_COVER_EDGE)
+            .unwrap()
+            .in_order(PixelOrder::Bgra);
+        assert_eq!(decoded.size, [2, 2]);
+        assert_eq!(&decoded.rgba[0..4], &[20, 10, 255, 255]);
     }
 
     #[test]
     fn broken_cover_returns_none() {
-        assert!(decode_cover_bytes(b"not an image").is_none());
+        assert!(decode_cover_bytes(b"not an image", MAX_COVER_EDGE, MAX_COVER_EDGE).is_none());
+    }
+
+    #[test]
+    fn decode_cover_rejects_non_audio_or_missing() {
+        assert!(decode_cover(Path::new("video.mp4"), 224, 224).is_err());
+        assert!(decode_cover(Path::new("missing.mp3"), 224, 224).is_err());
     }
 }
