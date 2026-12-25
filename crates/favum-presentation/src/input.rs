@@ -175,11 +175,15 @@ impl Viewer {
             };
             self.command(cmd, cx);
         }
-        self.track_tab(e.position, window, true, cx);
-        self.seek.update(cx, |s, _| {
-            s.set_pointer(f32::from(e.position.x), f32::from(e.position.y))
-        });
-        self.finish_seek(footer, cx);
+        if self.title_bar.read(cx).is_dragging() {
+            self.track_tab(e.position, window, true, cx);
+        }
+        if self.seek.read(cx).is_dragging() {
+            self.seek.update(cx, |s, _| {
+                s.set_pointer(f32::from(e.position.x), f32::from(e.position.y))
+            });
+            self.finish_seek(footer, cx);
+        }
         let was_media_click = self.image_pane.update(cx, |p, _| p.take_media_click());
         if was_media_click && !handled_volume {
             self.command(ViewerCommand::TogglePlayback, cx);

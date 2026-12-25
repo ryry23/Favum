@@ -245,7 +245,7 @@
   - 対象: `crates/favum-presentation/src/seek_bar/mod.rs:390-405`, `preview.rs:29-31, 88-90`
 - [ ] **D-30 [低] `handle_key_down` の毎キー `current_folder.cloned()` 解消**
   - 対象: `crates/favum-presentation/src/input.rs:208`
-- [ ] **D-31 [低] `handle_mouse_up` の非ドラッグ時 `track_tab` / `seek.update` スキップ**
+- [x] **D-31 [低] `handle_mouse_up` の非ドラッグ時 `track_tab` / `seek.update` スキップ**
   - 対象: `crates/favum-presentation/src/input.rs:163-169`
 - [ ] **D-32 [低] `command()` の no-op 時 `cx.notify()` / 不要な `title_bar` 更新削減**
   - 対象: `crates/favum-presentation/src/lib.rs:206-300`
