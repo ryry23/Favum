@@ -1,5 +1,79 @@
 const MAX_GAP_SECONDS: f64 = 30.;
 
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(super) enum PcmInputFormat {
+    U8,
+    I16,
+    I24,
+    I32,
+    F32,
+}
+
+impl PcmInputFormat {
+    pub(super) fn from_mf(is_float: bool, bits_per_sample: u32) -> Option<Self> {
+        if is_float {
+            (bits_per_sample == 32).then_some(Self::F32)
+        } else {
+            match bits_per_sample {
+                8 => Some(Self::U8),
+                16 => Some(Self::I16),
+                24 => Some(Self::I24),
+                32 => Some(Self::I32),
+                _ => None,
+            }
+        }
+    }
+}
+
+pub(super) fn convert_to_pcm16(format: PcmInputFormat, bytes: &[u8]) -> Vec<u8> {
+    match format {
+        PcmInputFormat::I16 => {
+            let usable = bytes.len() - (bytes.len() % 2);
+            bytes[..usable].to_vec()
+        }
+        PcmInputFormat::U8 => {
+            let mut out = Vec::with_capacity(bytes.len() * 2);
+            for &b in bytes {
+                let sample = (i16::from(b) - 128) << 8;
+                out.extend_from_slice(&sample.to_le_bytes());
+            }
+            out
+        }
+        PcmInputFormat::I24 => {
+            let frames = bytes.len() / 3;
+            let mut out = Vec::with_capacity(frames * 2);
+            for chunk in bytes.as_chunks::<3>().0 {
+                // Keep top 16 bits of little-endian signed 24-bit sample.
+                out.extend_from_slice(&[chunk[1], chunk[2]]);
+            }
+            out
+        }
+        PcmInputFormat::I32 => {
+            let frames = bytes.len() / 4;
+            let mut out = Vec::with_capacity(frames * 2);
+            for chunk in bytes.as_chunks::<4>().0 {
+                // Keep top 16 bits of little-endian signed 32-bit sample.
+                out.extend_from_slice(&[chunk[2], chunk[3]]);
+            }
+            out
+        }
+        PcmInputFormat::F32 => {
+            let frames = bytes.len() / 4;
+            let mut out = Vec::with_capacity(frames * 2);
+            for chunk in bytes.as_chunks::<4>().0 {
+                let value = f32::from_le_bytes(*chunk);
+                let sample = if value.is_finite() {
+                    (value.clamp(-1., 1.) * f32::from(i16::MAX)).round() as i16
+                } else {
+                    0
+                };
+                out.extend_from_slice(&sample.to_le_bytes());
+            }
+            out
+        }
+    }
+}
+
 pub(super) fn pcm_block_align(channels: u16) -> usize {
     usize::from(channels.max(1)).saturating_mul(2)
 }
@@ -139,5 +213,43 @@ mod tests {
     fn audio_clock_maps_from_playback_origin() {
         assert!((media_time_from_audio_clock(0., 0.5) - 0.5).abs() < 1e-9);
         assert!((media_time_from_audio_clock(2.0, 0.25) - 2.25).abs() < 1e-9);
+    }
+
+    #[test]
+    fn convert_to_pcm16_handles_all_supported_input_formats() {
+        assert_eq!(
+            convert_to_pcm16(PcmInputFormat::I16, &[1, 2, 3]),
+            vec![1, 2]
+        );
+        assert_eq!(
+            convert_to_pcm16(PcmInputFormat::U8, &[0, 128, 255]),
+            vec![0, 0x80, 0, 0, 0, 0x7F]
+        );
+        assert_eq!(
+            convert_to_pcm16(PcmInputFormat::I24, &[0xAA, 0x34, 0x12, 0xFF]),
+            vec![0x34, 0x12]
+        );
+        assert_eq!(
+            convert_to_pcm16(PcmInputFormat::I32, &[0x01, 0x02, 0x34, 0x12]),
+            vec![0x34, 0x12]
+        );
+        let mut f32_bytes = Vec::new();
+        f32_bytes.extend_from_slice(&0.0f32.to_le_bytes());
+        f32_bytes.extend_from_slice(&1.5f32.to_le_bytes());
+        f32_bytes.extend_from_slice(&(-1.5f32).to_le_bytes());
+        f32_bytes.extend_from_slice(&f32::NAN.to_le_bytes());
+        assert_eq!(
+            convert_to_pcm16(PcmInputFormat::F32, &f32_bytes),
+            [0i16, i16::MAX, -i16::MAX, 0]
+                .into_iter()
+                .flat_map(i16::to_le_bytes)
+                .collect::<Vec<_>>()
+        );
+        assert_eq!(
+            PcmInputFormat::from_mf(false, 24),
+            Some(PcmInputFormat::I24)
+        );
+        assert_eq!(PcmInputFormat::from_mf(true, 32), Some(PcmInputFormat::F32));
+        assert_eq!(PcmInputFormat::from_mf(false, 12), None);
     }
 }

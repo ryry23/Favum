@@ -4,7 +4,8 @@ use windows::Win32::{
         IMFAttributes, IMFMediaType, IMFSample, MF_MT_AUDIO_BITS_PER_SAMPLE,
         MF_MT_AUDIO_NUM_CHANNELS, MF_MT_AUDIO_SAMPLES_PER_SECOND, MF_MT_MAJOR_TYPE, MF_MT_SUBTYPE,
         MF_SOURCE_READER_CONSTANTS, MF_SOURCE_READER_ENABLE_ADVANCED_VIDEO_PROCESSING,
-        MFAudioFormat_PCM, MFCreateAttributes, MFCreateMediaType, MFMediaType_Audio,
+        MFAudioFormat_Float, MFAudioFormat_PCM, MFCreateAttributes, MFCreateMediaType,
+        MFMediaType_Audio,
     },
     System::{
         Com::StructuredStorage::PROPVARIANT,
@@ -47,6 +48,30 @@ pub(super) fn pcm_type(rate: u32, channels: u16) -> Result<IMFMediaType, Playbac
             .map_err(|_| PlaybackError::OpenFailed)?;
         Ok(media_type)
     }
+}
+
+pub(super) fn audio_subtype_type(
+    subtype: &windows::core::GUID,
+) -> Result<IMFMediaType, PlaybackError> {
+    // SAFETY: media type is created on the playback thread.
+    unsafe {
+        let media_type = MFCreateMediaType().map_err(|_| PlaybackError::OpenFailed)?;
+        media_type
+            .SetGUID(&MF_MT_MAJOR_TYPE, &MFMediaType_Audio)
+            .map_err(|_| PlaybackError::OpenFailed)?;
+        media_type
+            .SetGUID(&MF_MT_SUBTYPE, subtype)
+            .map_err(|_| PlaybackError::OpenFailed)?;
+        Ok(media_type)
+    }
+}
+
+pub(super) fn is_pcm_subtype(subtype: &windows::core::GUID) -> bool {
+    *subtype == MFAudioFormat_PCM
+}
+
+pub(super) fn is_float_subtype(subtype: &windows::core::GUID) -> bool {
+    *subtype == MFAudioFormat_Float
 }
 
 pub(super) fn format_mf_error(step: &str, hresult: i32, message: &str) -> String {
