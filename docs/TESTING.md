@@ -22,7 +22,7 @@
 | --- | --- | --- | --- |
 | 開発用 | `dev` | `debug = "line-tables-only"`、画像4クレート `opt-level = 3` | 日常開発・`./verify.ps1 -Fast`（サイズ・リンク時間を抑制しつつ行番号バックトレースとデコード速度を確保） |
 | ローカル確認用 | `release-fast` | `release` 継承、`lto = false`、`codegen-units = 16` | 最適化動作のローカル確認・`./verify.ps1 -ReleaseFast`・`./scripts/bench.ps1` |
-| リリース配布用 | `release` | `opt-level = 2`、`strip = true`、`lto = "fat"`、`codegen-units = 1`、画像4クレート `opt-level = 3` | 配布用ビルド・リリース前検証（`./verify.ps1 -Scope All`、`./build.ps1`） |
+| リリース配布用 | `release` | `opt-level = "s"`、`strip = true`、`lto = "fat"`、`codegen-units = 1`、画像4クレート `opt-level = 3` | 配布用ビルド・リリース前検証（`./verify.ps1 -Scope All`、`./build.ps1`） |
 
 `panic = "abort"` は使わず、画像処理クレート（`image`、`jpeg-decoder`、`fast_image_resize`、`png`）は全区分で `opt-level = 3` を維持する。
 
