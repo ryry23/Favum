@@ -227,6 +227,7 @@ mod win {
             rgba: bgra,
             order: PixelOrder::Bgra,
             frames: Vec::new(),
+            first_frame_delay_ms: 0,
         })
     }
 }

@@ -10,10 +10,7 @@ impl Viewer {
     fn sync_animations(
         &mut self,
         displayed: &[ImageRequest],
-        displayed_animations: Vec<(
-            ImageRequest,
-            Arc<Vec<favum_application::loading::AnimationFrame>>,
-        )>,
+        displayed_animations: Vec<(ImageRequest, Arc<image_cache::CachedAnimation>)>,
         window: &mut Window,
         cx: &mut Context<Self>,
     ) -> Vec<(ImageRequest, Arc<RenderImage>)> {
@@ -23,48 +20,52 @@ impl Viewer {
             let mut i = 0;
             while i < pane.animations.len() {
                 if !displayed.contains(&pane.animations[i].request) {
-                    let removed = pane.animations.swap_remove(i);
-                    if let Some(image) = removed.current_image {
-                        let _ = window.drop_image(image);
-                    }
+                    let mut removed = pane.animations.swap_remove(i);
+                    removed.release_images(window);
                 } else {
                     i += 1;
                 }
             }
-            for (request, frames) in displayed_animations {
+            for (request, animation) in displayed_animations {
                 if pane.animations.iter().any(|s| s.request == request) {
                     continue;
                 }
-                if frames.len() > 1 {
-                    let delay = Duration::from_millis(frames[0].delay_ms.max(20) as u64);
+                if !animation.frames.is_empty() {
+                    let delay = Duration::from_millis(animation.first_delay_ms.max(20) as u64);
+                    let extra_count = animation.frames.len();
                     pane.animations.push(SlotAnimation {
                         request,
-                        frames,
+                        animation,
                         index: 0,
                         next_at: now + delay,
-                        current_image: None,
+                        images: vec![None; extra_count],
                     });
                 }
             }
             for slot in &mut pane.animations {
                 if now >= slot.next_at {
-                    slot.index = (slot.index + 1) % slot.frames.len();
-                    let frame = &slot.frames[slot.index];
-                    let delay = Duration::from_millis(frame.delay_ms.max(20) as u64);
+                    slot.index = (slot.index + 1) % slot.frame_count();
+                    let delay = Duration::from_millis(slot.delay_ms(slot.index).max(20) as u64);
                     slot.next_at = now + delay;
-                    if let Some(buffer) = image::RgbaImage::from_raw(
-                        frame.size[0] as u32,
-                        frame.size[1] as u32,
-                        frame.rgba.clone(),
-                    ) {
-                        let next_img = Arc::new(RenderImage::new(vec![image::Frame::new(buffer)]));
-                        if let Some(old) = slot.current_image.replace(next_img) {
-                            let _ = window.drop_image(old);
+                    if slot.index >= 1 {
+                        let image_slot = &mut slot.images[slot.index - 1];
+                        if image_slot.is_none() {
+                            let frame = &slot.animation.frames[slot.index - 1];
+                            if let Some(buffer) = image::RgbaImage::from_raw(
+                                frame.size[0] as u32,
+                                frame.size[1] as u32,
+                                frame.rgba.clone(),
+                            ) {
+                                *image_slot =
+                                    Some(Arc::new(RenderImage::new(vec![image::Frame::new(
+                                        buffer,
+                                    )])));
+                            }
                         }
                     }
                 }
-                if let Some(img) = &slot.current_image {
-                    animated_images.push((slot.request.clone(), img.clone()));
+                if let Some(img) = slot.current_image() {
+                    animated_images.push((slot.request.clone(), img));
                 }
             }
             pane.animations.iter().map(|s| s.next_at).min()

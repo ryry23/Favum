@@ -97,6 +97,7 @@ pub(super) fn orient(image: DecodedImage, orientation: Orientation) -> DecodedIm
         rgba,
         order,
         frames,
+        first_frame_delay_ms,
     } = image;
     let Some(buffer) = image::RgbaImage::from_raw(size[0] as u32, size[1] as u32, rgba) else {
         return DecodedImage {
@@ -104,6 +105,7 @@ pub(super) fn orient(image: DecodedImage, orientation: Orientation) -> DecodedIm
             rgba: Vec::new(),
             order,
             frames,
+            first_frame_delay_ms,
         };
     };
     let mut oriented = image::DynamicImage::ImageRgba8(buffer);
@@ -114,6 +116,7 @@ pub(super) fn orient(image: DecodedImage, orientation: Orientation) -> DecodedIm
         rgba: rgba.into_raw(),
         order,
         frames,
+        first_frame_delay_ms,
     }
 }
 
