@@ -168,7 +168,7 @@ impl Viewer {
         let (x, y) = (f32::from(p.x), f32::from(p.y));
         if self.volume_visible(cx) && m.in_popup(x, y) && y < f.top {
             self.volume.update(cx, |v, _| v.begin_drag());
-            self.image_pane.update(cx, |p, _| p.set_media_click(false));
+            self.image_pane.update(cx, |p, _| p.cancel_media_click());
             self.command(ViewerCommand::SetVolume(m.volume_at(y)), cx);
             return true;
         }

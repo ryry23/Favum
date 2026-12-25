@@ -320,8 +320,17 @@ impl Viewer {
             media.height as usize,
             frame.as_ref().clone(),
         )?;
+        let ratio = if media.height > 0 {
+            media.width as f32 / media.height as f32
+        } else {
+            1.
+        };
         if let Some(old) = self.image_pane.update(cx, |p, _| {
-            p.replace_media_frame((media.generation.get(), media.frame_id), image.clone())
+            p.replace_media_frame(
+                (media.generation.get(), media.frame_id),
+                ratio,
+                image.clone(),
+            )
         }) {
             let _ = window.drop_image(old);
         }

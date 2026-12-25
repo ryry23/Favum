@@ -49,7 +49,9 @@ pub(crate) struct ImagePane {
     pub(super) wheel_input: Option<Instant>,
     pub(super) wheel_sum: f32,
     pub(super) media_frame: Option<MediaFrame>,
+    pub(super) media_frame_ratio: Option<f32>,
     pub(super) media_click: bool,
+    pub(super) media_click_toggled: bool,
     pub(super) animations: Vec<SlotAnimation>,
     pub(super) anim_task: Option<Task<()>>,
     pub(super) anim_wake_at: Option<Instant>,
@@ -64,7 +66,9 @@ impl Default for ImagePane {
             wheel_input: None,
             wheel_sum: 0.,
             media_frame: None,
+            media_frame_ratio: None,
             media_click: false,
+            media_click_toggled: false,
             animations: Vec::new(),
             anim_task: None,
             anim_wake_at: None,
@@ -162,6 +166,7 @@ impl ImagePane {
     }
 
     pub fn clear_media_frame(&mut self, window: &mut Window) {
+        self.media_frame_ratio = None;
         if let Some((_, image)) = self.media_frame.take() {
             let _ = window.drop_image(image);
         }
@@ -169,23 +174,38 @@ impl ImagePane {
 
     pub(crate) fn reset_clicks(&mut self) {
         self.clicks = Default::default();
+        self.media_click_toggled = false;
     }
 
     pub(crate) fn reset_media_click(&mut self) {
         self.clicks = Default::default();
         self.media_click = false;
+        self.media_click_toggled = false;
     }
 
     pub(crate) fn set_direction(&mut self, direction: Direction) {
         self.direction = direction;
     }
 
-    pub(crate) fn set_media_click(&mut self, active: bool) {
-        self.media_click = active;
+    pub(crate) fn begin_media_click(&mut self) {
+        self.media_click = true;
+        self.media_click_toggled = false;
+    }
+
+    pub(crate) fn cancel_media_click(&mut self) {
+        self.media_click = false;
     }
 
     pub(crate) fn take_media_click(&mut self) -> bool {
-        std::mem::replace(&mut self.media_click, false)
+        let clicked = std::mem::replace(&mut self.media_click, false);
+        if clicked {
+            self.media_click_toggled = true;
+        }
+        clicked
+    }
+
+    pub(crate) fn take_media_click_toggled(&mut self) -> bool {
+        std::mem::replace(&mut self.media_click_toggled, false)
     }
 
     pub(crate) fn should_toggle_maximize(&mut self, in_band: bool, click_count: usize) -> bool {
@@ -228,11 +248,19 @@ impl ImagePane {
             .map(|(_, image)| image.clone())
     }
 
+    pub(crate) fn retained_media_frame(&self) -> Option<(f32, Arc<RenderImage>)> {
+        let (_, image) = self.media_frame.as_ref()?;
+        let ratio = self.media_frame_ratio.unwrap_or(1.);
+        Some((ratio, image.clone()))
+    }
+
     pub(crate) fn replace_media_frame(
         &mut self,
         key: (u64, u64),
+        ratio: f32,
         image: Arc<RenderImage>,
     ) -> Option<Arc<RenderImage>> {
+        self.media_frame_ratio = Some(ratio);
         self.media_frame.replace((key, image)).map(|(_, old)| old)
     }
 }
@@ -294,5 +322,24 @@ mod input_tests {
         assert_eq!(horizontal_command("right", true), ViewerCommand::Previous);
         assert_eq!(horizontal_command("left", false), ViewerCommand::Previous);
         assert_eq!(horizontal_command("right", false), ViewerCommand::Next);
+    }
+
+    #[test]
+    fn media_double_click_reports_prior_toggle_once() {
+        let mut pane = ImagePane::default();
+        pane.begin_media_click();
+        assert!(pane.take_media_click());
+        assert!(!pane.take_media_click());
+        assert!(pane.take_media_click_toggled());
+        assert!(!pane.take_media_click_toggled());
+    }
+
+    #[test]
+    fn reset_media_click_clears_prior_toggle() {
+        let mut pane = ImagePane::default();
+        pane.begin_media_click();
+        assert!(pane.take_media_click());
+        pane.reset_media_click();
+        assert!(!pane.take_media_click_toggled());
     }
 }
