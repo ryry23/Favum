@@ -250,10 +250,12 @@ impl Viewer {
         if reset.volume {
             self.hide_volume(cx);
         }
-        if reset.tab_hover {
+        if reset.tab_hover && self.title_bar.read(cx).hover_tab.is_some() {
             self.title_bar.update(cx, |t, _| t.clear_tab_hover());
         }
-        self.title_bar.update(cx, |t, _| t.clear_nav_hover());
+        if self.title_bar.read(cx).hover_nav.is_some() {
+            self.title_bar.update(cx, |t, _| t.clear_nav_hover());
+        }
         if reset.clicks {
             self.image_pane.update(cx, |p, _| p.reset_clicks());
         }
