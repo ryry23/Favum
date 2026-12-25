@@ -215,45 +215,49 @@ struct RowBinner {
     dst_w: u32,
     dst_h: u32,
     channels: usize,
-    dx_lut: Vec<usize>,
-    sum: Vec<u64>,
-    count: Vec<u64>,
+    run_lens: Vec<usize>,
+    sum: Vec<[u64; 4]>,
+    rows_in_band: u64,
     rgba: Vec<u8>,
     band: u32,
 }
 
 impl RowBinner {
     fn new(width: u32, height: u32, dst_w: u32, dst_h: u32, channels: usize) -> Self {
-        let dx_lut = (0..width)
-            .map(|x| (u64::from(x) * u64::from(dst_w) / u64::from(width)) as usize)
-            .collect();
+        let mut run_lens = vec![0usize; dst_w as usize];
+        for x in 0..width {
+            let dx = (u64::from(x) * u64::from(dst_w) / u64::from(width)) as usize;
+            run_lens[dx] += 1;
+        }
         Self {
             width,
             height,
             dst_w,
             dst_h,
             channels,
-            dx_lut,
-            sum: vec![0u64; dst_w as usize * 4],
-            count: vec![0u64; dst_w as usize],
+            run_lens,
+            sum: vec![[0u64; 4]; dst_w as usize],
+            rows_in_band: 0,
             rgba: Vec::with_capacity((dst_w * dst_h * 4) as usize),
             band: 0,
         }
     }
 
     fn flush(&mut self) {
-        for x in 0..self.dst_w as usize {
-            let n = self.count[x].max(1);
-            let px = &self.sum[x * 4..x * 4 + 4];
+        let rows = self.rows_in_band;
+        let opaque = self.channels == 1 || self.channels == 3;
+        for (px, &run) in self.sum.iter_mut().zip(self.run_lens.iter()) {
+            let n = (run as u64 * rows).max(1);
+            let a = if opaque { 255u8 } else { (px[3] / n) as u8 };
             self.rgba.extend_from_slice(&[
                 (px[0] / n) as u8,
                 (px[1] / n) as u8,
                 (px[2] / n) as u8,
-                (px[3] / n) as u8,
+                a,
             ]);
+            *px = [0; 4];
         }
-        self.sum.fill(0);
-        self.count.fill(0);
+        self.rows_in_band = 0;
     }
 
     fn begin_row(&mut self, y: u32) {
@@ -266,50 +270,69 @@ impl RowBinner {
 
     fn push_row(&mut self, row: &[u8]) {
         let expected = self.width as usize * self.channels;
-        let pixels = &row[..expected];
-        let sum = &mut self.sum;
-        let count = &mut self.count;
+        let mut pixels = &row[..expected];
+        self.rows_in_band += 1;
         match self.channels {
             1 => {
-                for (&dx, &g) in self.dx_lut.iter().zip(pixels.iter()) {
+                for (slot, &run) in self.sum.iter_mut().zip(self.run_lens.iter()) {
+                    let (chunk, rest) = pixels.split_at(run);
+                    pixels = rest;
+                    let mut g = 0u32;
+                    for &v in chunk {
+                        g += u32::from(v);
+                    }
                     let g = u64::from(g);
-                    let slot = &mut sum[dx * 4..dx * 4 + 4];
                     slot[0] += g;
                     slot[1] += g;
                     slot[2] += g;
-                    slot[3] += 255;
-                    count[dx] += 1;
                 }
             }
             2 => {
-                for (&dx, p) in self.dx_lut.iter().zip(pixels.as_chunks::<2>().0) {
-                    let g = u64::from(p[0]);
-                    let slot = &mut sum[dx * 4..dx * 4 + 4];
+                for (slot, &run) in self.sum.iter_mut().zip(self.run_lens.iter()) {
+                    let (chunk, rest) = pixels.split_at(run * 2);
+                    pixels = rest;
+                    let (mut g, mut a) = (0u32, 0u32);
+                    for p in chunk.as_chunks::<2>().0 {
+                        g += u32::from(p[0]);
+                        a += u32::from(p[1]);
+                    }
+                    let g = u64::from(g);
                     slot[0] += g;
                     slot[1] += g;
                     slot[2] += g;
-                    slot[3] += u64::from(p[1]);
-                    count[dx] += 1;
+                    slot[3] += u64::from(a);
                 }
             }
             3 => {
-                for (&dx, p) in self.dx_lut.iter().zip(pixels.as_chunks::<3>().0) {
-                    let slot = &mut sum[dx * 4..dx * 4 + 4];
-                    slot[0] += u64::from(p[0]);
-                    slot[1] += u64::from(p[1]);
-                    slot[2] += u64::from(p[2]);
-                    slot[3] += 255;
-                    count[dx] += 1;
+                for (slot, &run) in self.sum.iter_mut().zip(self.run_lens.iter()) {
+                    let (chunk, rest) = pixels.split_at(run * 3);
+                    pixels = rest;
+                    let (mut r, mut g, mut b) = (0u32, 0u32, 0u32);
+                    for p in chunk.as_chunks::<3>().0 {
+                        r += u32::from(p[0]);
+                        g += u32::from(p[1]);
+                        b += u32::from(p[2]);
+                    }
+                    slot[0] += u64::from(r);
+                    slot[1] += u64::from(g);
+                    slot[2] += u64::from(b);
                 }
             }
             _ => {
-                for (&dx, p) in self.dx_lut.iter().zip(pixels.as_chunks::<4>().0) {
-                    let slot = &mut sum[dx * 4..dx * 4 + 4];
-                    slot[0] += u64::from(p[0]);
-                    slot[1] += u64::from(p[1]);
-                    slot[2] += u64::from(p[2]);
-                    slot[3] += u64::from(p[3]);
-                    count[dx] += 1;
+                for (slot, &run) in self.sum.iter_mut().zip(self.run_lens.iter()) {
+                    let (chunk, rest) = pixels.split_at(run * 4);
+                    pixels = rest;
+                    let (mut r, mut g, mut b, mut a) = (0u32, 0u32, 0u32, 0u32);
+                    for p in chunk.as_chunks::<4>().0 {
+                        r += u32::from(p[0]);
+                        g += u32::from(p[1]);
+                        b += u32::from(p[2]);
+                        a += u32::from(p[3]);
+                    }
+                    slot[0] += u64::from(r);
+                    slot[1] += u64::from(g);
+                    slot[2] += u64::from(b);
+                    slot[3] += u64::from(a);
                 }
             }
         }
