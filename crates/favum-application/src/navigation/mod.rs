@@ -42,12 +42,42 @@ impl Navigation {
         let entry = self.history.current()?;
         self.offset = entry.offset;
         let selected = entry.selected.as_ref()?;
-        contents
-            .folders
-            .iter()
-            .chain(contents.documents.iter())
-            .chain(contents.media.iter())
-            .chain(contents.images.iter().map(|i| &i.path))
-            .position(|p| p == selected)
+        contents.index_of(selected)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use favum_domain::image::Image;
+
+    #[test]
+    fn arrived_uses_full_folder_contents_order_including_executables() {
+        let contents = FolderContents {
+            folders: vec![PathBuf::from("root/dir")],
+            documents: vec![PathBuf::from("root/book.pdf")],
+            media: vec![PathBuf::from("root/clip.mp4")],
+            executables: vec![PathBuf::from("root/app.exe"), PathBuf::from("root/tool.exe")],
+            images: vec![Image {
+                path: PathBuf::from("root/img.png"),
+            }],
+            error: None,
+        };
+
+        for path in [
+            PathBuf::from("root/app.exe"),
+            PathBuf::from("root/tool.exe"),
+            PathBuf::from("root/img.png"),
+        ] {
+            let mut nav = Navigation::default();
+            nav.history.commit(PathBuf::from("root"), None);
+            nav.history.remember(Some(path.clone()), 12.0);
+            nav.history.commit(PathBuf::from("other"), None);
+            nav.step = Some(Step::Back);
+            assert_eq!(
+                nav.arrived(PathBuf::from("root"), &contents),
+                contents.index_of(&path)
+            );
+        }
     }
 }
