@@ -6,14 +6,8 @@ pub(super) const NAV_ROW: f32 = 28.;
 pub(super) const NAV_STICKY_MAX: usize = 5;
 pub(super) const NAV_STICKY_ELLIPSIS: f32 = 20.;
 
-fn sticky_nav_height(
-    rows: &[NavRow],
-    heights: &[f32],
-    offset: f32,
-    max_rows: usize,
-    active_idx: Option<usize>,
-) -> f32 {
-    sticky_nav_items(rows, heights, offset, max_rows, active_idx)
+fn sticky_nav_height(rows: &[NavRow], heights: &[f32], offset: f32, max_rows: usize) -> f32 {
+    sticky_nav_items(rows, heights, offset, max_rows)
         .iter()
         .map(|item| match item {
             StickyNavItem::Row(idx) => heights.get(*idx).copied().unwrap_or(0.),
@@ -25,21 +19,19 @@ fn sticky_nav_height(
 pub(super) fn reveal_nav_offset(
     rows: &[NavRow],
     heights: &[f32],
-    active_idx: usize,
     y: f32,
     max_sticky_rows: usize,
 ) -> f32 {
     if y <= 0. {
         return 0.;
     }
-    let ideal_sticky = sticky_nav_height(rows, heights, y, max_sticky_rows, Some(active_idx));
+    let ideal_sticky = sticky_nav_height(rows, heights, y, max_sticky_rows);
     let mut offset = (y - ideal_sticky).max(0.);
     for _ in 0..max_sticky_rows.saturating_add(2) {
         if offset <= 0. {
             return 0.;
         }
-        let actual_sticky =
-            sticky_nav_height(rows, heights, offset, max_sticky_rows, Some(active_idx));
+        let actual_sticky = sticky_nav_height(rows, heights, offset, max_sticky_rows);
         if y - offset >= actual_sticky {
             break;
         }
@@ -103,7 +95,6 @@ pub(super) fn sticky_nav_items(
     heights: &[f32],
     offset: f32,
     max_rows: usize,
-    active_idx: Option<usize>,
 ) -> Vec<StickyNavItem> {
     if offset <= 0. || max_rows == 0 || rows.is_empty() {
         return Vec::new();
@@ -111,7 +102,6 @@ pub(super) fn sticky_nav_items(
     let mut y = 0.;
     let mut ancestors: Vec<(usize, usize)> = Vec::new();
     let mut result: Option<Vec<usize>> = None;
-    let mut active_passed = false;
     for (i, (row, height)) in rows.iter().zip(heights.iter()).enumerate() {
         if y + height > offset {
             let Some(level) = row.sticky_level() else {
@@ -120,20 +110,8 @@ pub(super) fn sticky_nav_items(
             while ancestors.last().is_some_and(|(l, _)| *l >= level) {
                 ancestors.pop();
             }
-            let mut pinned: Vec<usize> = ancestors.iter().map(|(_, idx)| *idx).collect();
-            if active_passed
-                && let Some(act) = active_idx
-                && pinned.last() != Some(&act)
-                && !pinned.is_empty()
-                && ancestors.iter().any(|(_, idx)| *idx == act)
-            {
-                pinned.push(act);
-            }
-            result = Some(pinned);
+            result = Some(ancestors.iter().map(|(_, idx)| *idx).collect());
             break;
-        }
-        if active_idx == Some(i) {
-            active_passed = true;
         }
         match row.sticky_level() {
             Some(level) => {
@@ -144,7 +122,6 @@ pub(super) fn sticky_nav_items(
             }
             None => {
                 ancestors.clear();
-                active_passed = false;
             }
         }
         y += height;
@@ -332,12 +309,44 @@ mod tests {
         });
         let heights: Vec<_> = rows.iter().map(NavRow::height).collect();
         let y: f32 = heights.iter().take(active_idx).sum();
-        let offset = super::reveal_nav_offset(&rows, &heights, active_idx, y, 5);
+        let offset = super::reveal_nav_offset(&rows, &heights, y, 5);
         assert_eq!(offset, y - 56.);
-        let sticky_h = super::sticky_nav_height(&rows, &heights, offset, 5, Some(active_idx));
+        let sticky_h = super::sticky_nav_height(&rows, &heights, offset, 5);
         assert_eq!(sticky_h, 56.);
         assert_eq!(y - offset, sticky_h);
-        assert_eq!(super::reveal_nav_offset(&rows, &heights, 1, 28., 5), 0.);
+        assert_eq!(super::reveal_nav_offset(&rows, &heights, 28., 5), 0.);
+    }
+    #[test]
+    fn sticky_nav_pins_ancestors_without_repeating_rows() {
+        let root = PathBuf::from("root");
+        let mut rows = vec![
+            NavRow::Root {
+                index: 0,
+                path: root.clone(),
+            },
+            NavRow::Folder {
+                origin: root.clone(),
+                path: root.join("d1"),
+                depth: 1,
+            },
+        ];
+        for i in 0..10 {
+            rows.push(NavRow::Folder {
+                origin: root.clone(),
+                path: root.join(format!("d1/sib{i}")),
+                depth: 2,
+            });
+        }
+        let heights: Vec<_> = rows.iter().map(NavRow::height).collect();
+        assert!(super::sticky_nav_items(&rows, &heights, 0., 5).is_empty());
+        assert_eq!(
+            super::sticky_nav_items(&rows, &heights, 60., 5),
+            vec![super::StickyNavItem::Row(0), super::StickyNavItem::Row(1)]
+        );
+        assert_eq!(
+            super::sticky_nav_items(&rows, &heights, 90., 5),
+            vec![super::StickyNavItem::Row(0), super::StickyNavItem::Row(1)]
+        );
     }
     #[test]
     fn find_active_nav_index_returns_matching_row() {
