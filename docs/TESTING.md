@@ -4,6 +4,8 @@
 
 開発ツール（Rust、リンカー、`fxc.exe`）は `./scripts/setup-toolchain.ps1` が gitignore 済み `toolchain/` へ置き、PATH は変えない。`verify.ps1` と `build.ps1` は実行中だけそのフォルダを使い、継承した `CARGO_TARGET_DIR` を外す。GitHub Actions ランナーのみワークフロー内の `rustup` を許す。
 
+目次: [通常の手順](#通常の手順) / [画面なしで検証するもの](#画面なしで検証するもの) / [実画面に残す代表シナリオ](#実画面に残す代表シナリオ) / [配布](#配布) / [CI](#ci)
+
 ## 通常の手順
 
 ```powershell

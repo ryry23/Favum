@@ -1,8 +1,7 @@
 ---
 name: favum-bench
 description: >-
-  Favum のミリ秒遅延調査とベンチマーク。scripts/bench.ps1 の実行、#[ignore] ベンチの追加、
-  最適化の前後比較を求められたときに使う。新規依存は入れない。
+  Favum の遅延調査・ベンチ。scripts/bench.ps1、#[ignore] ベンチ追加、最適化比較で使う。
 ---
 
 # ベンチマーク

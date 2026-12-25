@@ -1,24 +1,21 @@
 ---
 name: favum-verify
 description: >-
-  Favum の検証と開発環境。Rust、スクリプト、依存、起動処理を変更したとき、納品前、verify.ps1、テスト、ビルド、整形、toolchain、cargo、リリースの準備を求められたときに使う。PATH へツールを入れない。
+  Favum の検証・開発環境。Rust/スクリプト/依存の変更、verify.ps1、テスト、ビルド、整形、toolchain、cargo、リリース準備で使う。
 ---
 
 # 検証
 
-手順、範囲、画面確認、配布は `docs/TESTING.md`。
+詳細（プロファイル・実画面シナリオ・配布・CI）は `docs/TESTING.md`。
 
-- 開発ツールは PATH に入れない。`cargo` が無いときは `./scripts/setup-toolchain.ps1`。
-- 実行コマンドは用途ごとに使い分ける（正本は `docs/TESTING.md`）：
+- PATH へ入れない。`cargo` が無いときだけ `./scripts/setup-toolchain.ps1`。
+- 用途別コマンド（`-Scope`: `Auto` / `All` / `Presentation` / `Infrastructure` / `Docs`、他: `-PlanOnly` / `-SkipBuild` / `-Fast` / `-ReleaseFast`）：
   | 場面 | コマンド |
   | --- | --- |
-  | 実装中の反復確認 | `cargo test -p <crate> <filter>`（最小実行） |
-  | コミット前・PR 前 | `./verify.ps1 -Fast`（dev プロファイル、release ビルドなし） |
-  | ドキュメントのみ変更時 | `./verify.ps1 -Scope Docs`（`diff --check` と選択テストのみ、Cargo 不使用） |
-  | 最適化動作のローカル確認 | `./verify.ps1 -ReleaseFast` |
-  | リリース前・明示依頼時 | `./verify.ps1 -Scope All` |
-  - `-Scope`: `Auto`（既定）/ `All` / `Presentation` / `Infrastructure` / `Docs`
-  - 主なスイッチ: `-PlanOnly`、`-SkipBuild`、`-Fast`、`-ReleaseFast`
-- UI目視、クリーンPC起動、署名、OS/GPUドライバ依存確認はコミット条件に含めない。未実施なら未検証の項目として報告する。実画面確認の時期と範囲は `docs/TESTING.md`。
-- 検証結果の報告は範囲、Rust テスト件数、ビルドの有無、未検証の項目に絞り、詳細ログは会話へ貼らない（完了報告全体の項目は `AGENTS.md` に従う）。
-- 実行中の `Favum.exe` が実装・ビルドの阻害になる場合はタスクキルしてよい。
+  | 反復確認 | `cargo test -p <crate> <filter>` |
+  | コミット・PR 前 | `./verify.ps1 -Fast` |
+  | 文書のみ | `./verify.ps1 -Scope Docs` |
+  | 最適化確認 | `./verify.ps1 -ReleaseFast` |
+  | リリース前 | `./verify.ps1 -Scope All` |
+- UI目視・実機・署名等はコミット条件外。未実施は報告する。詳細ログは会話へ貼らず、完了報告は `AGENTS.md` に従う。
+- 阻害になる `Favum.exe` はタスクキル可。
