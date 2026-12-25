@@ -75,7 +75,7 @@ impl VideoStream {
         }
     }
 
-    pub(super) fn pack_frame_with(format: VideoFormat, bytes: &[u8]) -> Option<Vec<u8>> {
+    pub(super) fn pack_frame_with(format: VideoFormat, mut bytes: Vec<u8>) -> Option<Vec<u8>> {
         let width = format.width as usize;
         let height = format.height as usize;
         let row_bytes = width.checked_mul(4)?;
@@ -90,12 +90,15 @@ impl VideoStream {
             return None;
         }
         let total = row_bytes.checked_mul(height)?;
-        let mut out = vec![0u8; total];
+        if stride >= 0 && src_stride == row_bytes {
+            bytes.truncate(total);
+            return Some(bytes);
+        }
+        let mut out = Vec::with_capacity(total);
         for y in 0..height {
             let src_y = if stride < 0 { height - 1 - y } else { y };
             let src = src_y * src_stride;
-            let dst = y * row_bytes;
-            out[dst..dst + row_bytes].copy_from_slice(&bytes[src..src + row_bytes]);
+            out.extend_from_slice(&bytes[src..src + row_bytes]);
         }
         Some(out)
     }

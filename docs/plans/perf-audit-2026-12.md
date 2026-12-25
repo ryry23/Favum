@@ -37,7 +37,7 @@
 
 ## バッチ A: 帯域・I/O の本丸（Infrastructure 優先度: 高）
 
-- [ ] **A-1 [高] 動画フレームの毎フレーム二重確保・ゼロ初期化・二重コピー解消**
+- [x] **A-1 [高] 動画フレームの毎フレーム二重確保・ゼロ初期化・二重コピー解消**
   - 対象: `crates/favum-infrastructure/src/playback/reader.rs:514-549`, `mf.rs:116`, `video_stream.rs:92-100`
   - 現象: `sample_bytes` で新規 `Vec<u8>` 確保後、`pack_frame_with` がさらに `vec![0u8; total]` をゼロ初期化して全行コピー（パディング無しの通常ケースでも丸コピー）。
   - 案: `stride > 0 && stride as usize == row_bytes && bytes.len() >= total` のときはそのまま `truncate(total)` して再利用。それ以外もバッファプールで再利用。
