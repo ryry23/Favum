@@ -208,7 +208,7 @@ pub(super) fn header_list(
     token: &Arc<AtomicU64>,
     stopped: &Arc<AtomicBool>,
 ) -> Option<Vec<ImageMetadata>> {
-    if images.len() <= 1 {
+    if images.len() < 16 {
         return read_headers(images, generation, token, stopped);
     }
     let rest = images.split_off(images.len() / 2);

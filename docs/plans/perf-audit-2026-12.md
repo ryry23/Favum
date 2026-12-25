@@ -218,7 +218,7 @@
   - 対象: `crates/favum-infrastructure/src/imaging/mod.rs:42-60`
 - [x] **D-17 [塵積] `WorkerBackend::poll` の空イベント時 `queue` ロック回避**
   - 対象: `crates/favum-infrastructure/src/background/mod.rs:403-419`
-- [ ] **D-18 [塵積] `header_list` の `thread::spawn` しきい値引き上げ（例: 16〜32 枚未満は単一スレッド）**
+- [x] **D-18 [塵積] `header_list` の `thread::spawn` しきい値引き上げ（例: 16〜32 枚未満は単一スレッド）**
   - 対象: `crates/favum-infrastructure/src/background/workers.rs:202-219`
 - [x] **D-19 [塵積] `prefetching = false` 時の `notify_all()` → `notify_one()`**
   - 対象: `crates/favum-infrastructure/src/background/mod.rs:125, 155`

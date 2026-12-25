@@ -103,9 +103,8 @@ pub(super) fn run(rx: mpsc::Receiver<Command>, snapshot: Arc<Mutex<MediaSnapshot
                     playback.set_volume(volume);
                     publish(&snapshot, playback.snapshot(volume), &wake);
                 } else {
-                    let mut current = snapshot.lock().unwrap().clone();
-                    current.volume = volume;
-                    publish(&snapshot, current, &wake);
+                    snapshot.lock().unwrap().volume = volume;
+                    wake();
                 }
             }
             Some(Command::Stop) => {
