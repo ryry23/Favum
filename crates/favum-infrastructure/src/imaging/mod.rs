@@ -419,21 +419,34 @@ mod tests {
     }
     /// Gradient JPEG, optionally tagged with EXIF orientation 6 (rotate 90°).
     fn jpeg(width: u32, height: u32, rotated: bool) -> Vec<u8> {
-        let img = image::RgbImage::from_fn(width, height, |x, y| {
-            image::Rgb([(x * 255 / width) as u8, (y * 255 / height) as u8, 128])
-        });
+        let row_r: Vec<u8> = (0..width).map(|x| (x * 255 / width) as u8).collect();
+        let mut buf = vec![0u8; width as usize * height as usize * 3];
+        let stride = width as usize * 3;
+        for y in 0..height {
+            let g = (y * 255 / height) as u8;
+            let row = &mut buf[y as usize * stride..(y as usize + 1) * stride];
+            for (px, &r) in row.as_chunks_mut::<3>().0.iter_mut().zip(&row_r) {
+                px[0] = r;
+                px[1] = g;
+                px[2] = 128;
+            }
+        }
+        let img = image::RgbImage::from_raw(width, height, buf).unwrap();
         let mut out = Vec::new();
         img.write_to(&mut Cursor::new(&mut out), ImageFormat::Jpeg)
             .unwrap();
         if rotated {
-            let mut exif = b"Exif\0\0II*\0\x08\0\0\0\x01\0".to_vec();
-            exif.extend_from_slice(&[0x12, 0x01, 3, 0, 1, 0, 0, 0, 6, 0, 0, 0, 0, 0, 0, 0]);
-            let mut app1 = vec![0xFF, 0xE1];
-            app1.extend_from_slice(&(exif.len() as u16 + 2).to_be_bytes());
-            app1.extend_from_slice(&exif);
-            out.splice(2..2, app1);
+            add_exif_orientation_6(&mut out);
         }
         out
+    }
+    fn add_exif_orientation_6(out: &mut Vec<u8>) {
+        let mut exif = b"Exif\0\0II*\0\x08\0\0\0\x01\0".to_vec();
+        exif.extend_from_slice(&[0x12, 0x01, 3, 0, 1, 0, 0, 0, 6, 0, 0, 0, 0, 0, 0, 0]);
+        let mut app1 = vec![0xFF, 0xE1];
+        app1.extend_from_slice(&(exif.len() as u16 + 2).to_be_bytes());
+        app1.extend_from_slice(&exif);
+        out.splice(2..2, app1);
     }
     #[test]
     fn formats_ignore_case() {
@@ -461,7 +474,8 @@ mod tests {
         assert_eq!((scaled.width(), scaled.height()), (500, 250));
         assert!(matches!(scaled_jpeg(&bytes, 1024), ScaledJpeg::Full));
 
-        let rotated = jpeg(2000, 1000, true);
+        let mut rotated = bytes;
+        add_exif_orientation_6(&mut rotated);
         let ScaledJpeg::Ready(scaled) = scaled_jpeg(&rotated, 256) else {
             panic!("expected a scaled jpeg");
         };
@@ -518,10 +532,21 @@ mod tests {
         let sos_len = u16::from_be_bytes([file[sos + 2], file[sos + 3]]) as usize;
         file.truncate(sos + 2 + sos_len);
         let blocks = width.div_ceil(8) as usize * height.div_ceil(8) as usize;
+        // Standard luminance tables: DC category 0 is `00`, EOB is `1010`.
+        // Four 6-bit blocks pack exactly into three bytes.
+        let pattern = [0x28u8, 0xA2, 0x8A];
+        let full_groups = blocks / 4;
+        let rem = blocks % 4;
+        let data_len = full_groups * 3 + (rem * 6).div_ceil(8);
+        let start = file.len();
+        file.reserve(data_len + 2);
+        file.resize(start + full_groups * 3, 0);
+        for chunk in file[start..].as_chunks_mut::<3>().0 {
+            chunk.copy_from_slice(&pattern);
+        }
         let mut acc = 0u32;
         let mut bits = 0;
-        for _ in 0..blocks {
-            // Standard luminance tables: DC category 0 is `00`, EOB is `1010`.
+        for _ in 0..rem {
             acc = (acc << 6) | 0b001010;
             bits += 6;
             if bits >= 8 {
@@ -548,10 +573,12 @@ mod tests {
         assert_eq!(view.size.into_iter().max(), Some(4096));
         assert!(thumb.rgba.len() as u64 * 8 < raw);
         assert!(view.rgba.len() as u64 <= 256 * 1024 * 1024);
+        let expected_row = [128u8, 128, 128, 255].repeat(view.size[0]);
+        assert_eq!(view.rgba.len() % expected_row.len(), 0);
         assert!(
             view.rgba
-                .chunks(4)
-                .all(|pixel| pixel == [128, 128, 128, 255])
+                .chunks_exact(expected_row.len())
+                .all(|row| row == expected_row.as_slice())
         );
     }
     #[test]
