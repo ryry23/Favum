@@ -28,6 +28,7 @@ mod tests {
         assert!(!modal.allows(&ViewerCommand::NewHomeTab));
         assert!(!modal.allows(&ViewerCommand::SelectTab(0)));
         assert!(!modal.allows(&ViewerCommand::CloseTab(0)));
+        assert!(!modal.allows(&ViewerCommand::RestoreTab));
         assert!(!modal.allows(&ViewerCommand::CollapseTree));
         assert!(!modal.allows(&ViewerCommand::SetThumbnailEdge(160)));
         assert!(!modal.allows(&ViewerCommand::ShowList));

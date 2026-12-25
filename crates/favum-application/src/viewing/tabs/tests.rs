@@ -1179,3 +1179,75 @@ fn plus_and_background_image_still_open_immediately() {
     assert_eq!(s.active_index(), 2);
     assert_eq!(s.tab_kind(2), TabKind::Home);
 }
+
+#[test]
+fn restore_tab_reopens_closed_tabs_in_lifo_order_and_keeps_state() {
+    use ViewerCommand::*;
+    let (mut s, io, _) = setup();
+    s.execute(OpenRoot("r".into()));
+    s.poll();
+    folder(&io, s.generation(), "r", 4);
+    s.poll();
+    s.execute(BackgroundFolder("r/a".into()));
+    s.execute(BackgroundItem(2));
+    s.poll();
+    // Tab order: [r, r/a, 2.png]
+    assert_eq!(s.tab_count(), 3);
+    assert_eq!(s.tab_folder(1), Some(&PathBuf::from("r/a")));
+    assert_eq!(s.tab_progress(2), Some((3, 4)));
+
+    // Close background tab "r/a" (index 1) and active image tab (index 1 after shift).
+    s.execute(CloseTab(1));
+    s.execute(SelectTab(1));
+    s.execute(Next);
+    assert_eq!(s.tab_progress(1), Some((4, 4)));
+    s.execute(CloseTab(1));
+    assert_eq!(s.tab_count(), 1);
+    assert_eq!(s.tab_folder(0), Some(&PathBuf::from("r")));
+
+    // First restore brings back the image tab at index 1 with its updated position.
+    s.execute(RestoreTab);
+    assert_eq!(s.tab_count(), 2);
+    assert_eq!(s.active_index(), 1);
+    assert_eq!(s.tab_kind(1), crate::viewing::TabKind::Image);
+    assert_eq!(s.tab_progress(1), Some((4, 4)));
+
+    // Second restore brings back "r/a" at its original index 1.
+    s.execute(RestoreTab);
+    assert_eq!(s.tab_count(), 3);
+    assert_eq!(s.active_index(), 1);
+    assert_eq!(s.tab_folder(1), Some(&PathBuf::from("r/a")));
+    assert_eq!(s.tab_kind(2), crate::viewing::TabKind::Image);
+
+    // Extra restore is a no-op when history is empty.
+    s.execute(RestoreTab);
+    assert_eq!(s.tab_count(), 3);
+    assert_eq!(s.active_index(), 1);
+}
+
+#[test]
+fn restore_tab_skips_placeholders_and_replaces_last_reset_home() {
+    use ViewerCommand::*;
+    let (mut s, _io, _) = setup();
+    s.execute(OpenRoot("r".into()));
+    s.poll();
+
+    // Closing a pending placeholder must not push onto closed history.
+    s.execute(BackgroundFolder("r/pending".into()));
+    assert_eq!(s.tab_count(), 2);
+    assert!(s.tab_pending(1));
+    s.execute(CloseTab(1));
+    assert_eq!(s.tab_count(), 1);
+    s.execute(RestoreTab);
+    assert_eq!(s.tab_count(), 1);
+    assert_eq!(s.tab_folder(0), Some(&PathBuf::from("r")));
+
+    // Closing the last non-home tab resets to Home; restoring replaces that single Home tab.
+    s.execute(CloseTab(0));
+    assert_eq!(s.tab_count(), 1);
+    assert_eq!(s.tab_kind(0), crate::viewing::TabKind::Home);
+    s.execute(RestoreTab);
+    assert_eq!(s.tab_count(), 1);
+    assert_eq!(s.tab_kind(0), crate::viewing::TabKind::Folder);
+    assert_eq!(s.tab_folder(0), Some(&PathBuf::from("r")));
+}

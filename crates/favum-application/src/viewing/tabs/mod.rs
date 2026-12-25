@@ -126,20 +126,44 @@ impl ViewerService {
         }
         match self.model.background_tabs.close(index) {
             super::background_tabs::Closed::OutOfRange => return,
-            super::background_tabs::Closed::Background => {}
+            super::background_tabs::Closed::Background(closed) => {
+                self.model
+                    .background_tabs
+                    .push_closed(*closed, index, false);
+            }
             super::background_tabs::Closed::LastOne => {
                 if self.model.tab.content.is_home() {
                     return;
                 }
+                self.suspend();
+                let old = std::mem::take(&mut self.model.tab);
+                self.model.background_tabs.push_closed(old, 0, true);
                 self.model.background_tabs.clear_mru();
                 self.reset_to_home();
             }
             super::background_tabs::Closed::SwitchTo(next) => {
-                self.swap_tab(*next);
+                let old = self.swap_tab(*next);
+                self.model.background_tabs.push_closed(old, index, false);
                 self.reveal_current();
             }
         }
         self.save();
+    }
+    pub(super) fn restore_tab(&mut self) {
+        let Some(closed) = self.model.background_tabs.pop_closed() else {
+            return;
+        };
+        if closed.replaced_last_one && self.tab_count() == 1 && self.model.tab.content.is_home() {
+            self.swap_tab(closed.tab);
+            self.reveal_current();
+            self.save();
+            return;
+        }
+        let index = self
+            .model
+            .background_tabs
+            .insert_at(closed.index, closed.tab);
+        self.select_tab_with(index, true);
     }
     pub(super) fn new_home_tab(&mut self) {
         let tab = super::tab::TabState {

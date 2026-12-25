@@ -41,6 +41,7 @@ pub enum ViewerCommand {
     SelectTab(usize),
     MoveTab(usize, usize),
     CloseTab(usize),
+    RestoreTab,
     OpenItem(usize),
     ShowList,
     Next,
