@@ -128,25 +128,25 @@ impl ViewerState {
         } else {
             (selected, count)
         };
-        let mut result = Vec::new();
-        let mut visited = vec![center];
-        let mut add = |distance: usize, forward: bool| {
-            let offset = if forward { distance } else { len - distance };
-            let i = (center + offset) % len;
-            if !visited.contains(&i) {
-                visited.push(i);
-                result.push(units.map_or(i..i + 1, |u| u[i].images.clone()));
-            }
-        };
-        let forward = matches!(direction, Direction::Next);
         let radius = radius.min(len - 1);
+        let mut result = Vec::with_capacity((radius * 2).min(len - 1));
         if radius > 0 {
+            let max_first = radius;
+            let max_second = radius.min(len.saturating_sub(1 + max_first));
+            let mut add = |distance: usize, forward: bool| {
+                let offset = if forward { distance } else { len - distance };
+                let i = (center + offset) % len;
+                result.push(units.map_or(i..i + 1, |u| u[i].images.clone()));
+            };
+            let forward = matches!(direction, Direction::Next);
             add(1, forward);
-            add(1, !forward);
-            for d in 2..=radius {
+            if max_second >= 1 {
+                add(1, !forward);
+            }
+            for d in 2..=max_first {
                 add(d, forward);
             }
-            for d in 2..=radius {
+            for d in 2..=max_second {
                 add(d, !forward);
             }
         }

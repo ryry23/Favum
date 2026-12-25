@@ -12,7 +12,12 @@ pub fn display_units(
     spread_cover: bool,
     metadata: &[ImageMetadata],
 ) -> Vec<DisplayUnit> {
-    let mut units = Vec::new();
+    let cap = if mode.is_spread() {
+        metadata.len() / 2 + 1
+    } else {
+        metadata.len()
+    };
+    let mut units = Vec::with_capacity(cap);
     let mut i = 0;
     while i < metadata.len() {
         let can_pair = !spread_cover || i > 0;

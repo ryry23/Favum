@@ -136,12 +136,12 @@
 - [ ] **C-11 [中] `tree_folders()` の毎回 `Vec<PathBuf>` クローン解消**
   - 対象: `crates/favum-application/src/viewing/queries.rs:139-148`
   - 案: `&[PathBuf]` を返す。
-- [ ] **C-12 [中] `neighbors()` の不要な `visited: Vec<usize>` と O(radius²) 探索解消**
+- [x] **C-12 [中] `neighbors()` の不要な `visited: Vec<usize>` と O(radius²) 探索解消**
   - 対象: `crates/favum-application/src/viewing/state.rs:106-154`
   - 案: `with_capacity` と円周範囲計算で `visited` を撤廃。
 - [ ] **C-13 [中] `preview_target()` の比較前 `PathBuf` クローン解消**
   - 対象: `crates/favum-application/src/viewing/preview.rs:36-45`, `tab.rs:193-210`
-- [ ] **C-14 [低] `display_units()` の `with_capacity` 欠如**
+- [x] **C-14 [低] `display_units()` の `with_capacity` 欠如**
   - 対象: `crates/favum-domain/src/viewing/display_unit.rs:10-28`
 - [x] **C-15 [低] `settle()` の `metadata.clone()` 解消**
   - 対象: `crates/favum-application/src/viewing/visit/mod.rs:495`
