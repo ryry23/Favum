@@ -9,7 +9,7 @@ pub(super) type KeyCase<'a> = (
     &'a str,
     KeyMods,
     bool,
-    KeyContext,
+    KeyContext<'static>,
     Option<KeyAction>,
 );
 
@@ -20,7 +20,7 @@ pub(super) fn assert_cases(cases: &[KeyCase<'_>]) {
     }
 }
 
-fn base_list() -> KeyContext {
+fn base_list() -> KeyContext<'static> {
     KeyContext {
         viewing: false,
         viewing_media: false,
@@ -28,7 +28,7 @@ fn base_list() -> KeyContext {
         menu_open: false,
         picking: false,
         is_home: false,
-        current_folder: Some(std::path::PathBuf::from("root/sub")),
+        current_folder: Some(std::path::Path::new("root/sub")),
         display_mode: DisplayMode::Single,
         tab_count: 3,
         active_index: 1,
@@ -37,7 +37,7 @@ fn base_list() -> KeyContext {
     }
 }
 
-fn base_image(mode: DisplayMode) -> KeyContext {
+fn base_image(mode: DisplayMode) -> KeyContext<'static> {
     KeyContext {
         viewing: true,
         viewing_media: false,
@@ -46,7 +46,7 @@ fn base_image(mode: DisplayMode) -> KeyContext {
     }
 }
 
-fn base_media() -> KeyContext {
+fn base_media() -> KeyContext<'static> {
     KeyContext {
         viewing: true,
         viewing_media: true,

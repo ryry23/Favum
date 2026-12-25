@@ -32,7 +32,7 @@ type Wake = Arc<dyn Fn() + Send + Sync>;
 pub struct WorkerBackend {
     preview: async_channel::Sender<Option<TabPreviewRequest>>,
     cover_tx: Option<async_channel::Sender<CoverJob>>,
-    scope: Arc<Mutex<PathBuf>>,
+    scope: Arc<Mutex<Arc<std::path::Path>>>,
     images: ImagePool,
     cover_timings: CoverTimings,
     generation: Arc<AtomicU64>,
@@ -46,13 +46,14 @@ pub struct WorkerBackend {
 
 impl WorkerBackend {
     pub fn new(wake: Wake) -> Self {
-        let scope = Arc::new(Mutex::new(PathBuf::new()));
+        let scope: Arc<Mutex<Arc<std::path::Path>>> =
+            Arc::new(Mutex::new(Arc::from(std::path::Path::new(""))));
         let current = scope.clone();
         let mut backend =
             Self::with_loader(wake, PixelOrder::Bgra, decoder_count(), move |request| {
-                let root = match request.scope.as_deref() {
-                    Some(scope) => scope.to_path_buf(),
-                    None => current.lock().unwrap().clone(),
+                let root: Arc<std::path::Path> = match request.scope.as_deref() {
+                    Some(scope) => Arc::from(scope),
+                    None => Arc::clone(&current.lock().unwrap()),
                 };
                 decode_scoped(
                     &root,
@@ -170,7 +171,7 @@ impl WorkerBackend {
         Self {
             preview,
             cover_tx: Some(cover_tx),
-            scope: Default::default(),
+            scope: Arc::new(Mutex::new(Arc::from(std::path::Path::new("")))),
             images: ImagePool {
                 queue,
                 timings: image_timings,
@@ -224,7 +225,7 @@ impl BackgroundPort for WorkerBackend {
         });
     }
     fn set_scope(&mut self, root: PathBuf) {
-        *self.scope.lock().unwrap() = root;
+        *self.scope.lock().unwrap() = Arc::from(root);
         super::document::clear_caches();
     }
     fn open_in_explorer(&mut self, scope: PathBuf, path: PathBuf) {
@@ -384,7 +385,7 @@ impl BackgroundPort for WorkerBackend {
         self.images.replace(display, prefetch);
     }
     fn open_media(&mut self, generation: Generation, path: PathBuf) {
-        let root = self.scope.lock().unwrap().clone();
+        let root = Arc::clone(&self.scope.lock().unwrap()).to_path_buf();
         self.player.open(generation.get(), root, path);
     }
     fn play_media(&mut self) {

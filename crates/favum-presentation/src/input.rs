@@ -219,7 +219,11 @@ impl Viewer {
                 menu_open: self.menu.is_some(),
                 picking: self.service.view_model().is_picking(),
                 is_home: self.service.view_model().is_home(),
-                current_folder: self.service.view_model().folder().cloned(),
+                current_folder: self
+                    .service
+                    .view_model()
+                    .folder()
+                    .map(std::path::PathBuf::as_path),
                 display_mode: self.service.view_model().display_mode(),
                 tab_count: self.service.view_model().tab_count(),
                 active_index: self.service.view_model().active_index(),

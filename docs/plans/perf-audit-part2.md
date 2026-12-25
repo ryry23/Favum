@@ -26,14 +26,14 @@
 - [x] **D-2 [中] BMP 下から上スキャンの `BufReader::seek` スラッシング・二重行バッファ解消**
 - [x] **D-5 [中] `cover_pool` の `Mutex<mpsc::Receiver>` を `async_channel` 化し古い `epoch` をスキップ**
 - [ ] **D-6 [中] `WorkerBackend` のジョブ毎 `thread::spawn` を常駐軽量プール化**
-- [ ] **D-20 [塵積] `WorkerBackend` の `scope` を `Arc<Path>` 化**
+- [x] **D-20 [塵積] `WorkerBackend` の `scope` を `Arc<Path>` 化**
 - [x] **D-22 [塵積] `playback` の `cover::extract_cover` 二重 `metadata` 解消・`native_subtype` 遅延評価・`configure_audio` 逐次生成・`Volume` の不要 `snapshot.clone()`**
 - [ ] **D-25 [塵積] `background/timings.rs` の取りこぼし掃除と `FAVUM_PERF=1` 時キー軽量化**
 
 ## Presentation（8 件）
 
 - [ ] **D-29 [低] `seek_bar/preview.rs` の要求再構築・再 `resolve()`・3 `Vec` スタック配列化**
-- [ ] **D-30 [低] `handle_key_down` の毎キー `current_folder.cloned()` 解消**
+- [x] **D-30 [低] `handle_key_down` の毎キー `current_folder.cloned()` 解消**
 - [ ] **D-32 [低] `command()` の no-op 時 `cx.notify()` / 不要な `title_bar` 更新削減**
 - [ ] **D-33 [低] `menus/` の毎フレーム `target.clone()` / `recent` クローン / `wrapped_path` キャッシュ**
 - [ ] **D-34 [低] `breadcrumb_segments` の `(root, current)` キャッシュ**

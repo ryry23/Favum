@@ -88,14 +88,14 @@ impl KeyMods {
 }
 
 #[derive(Clone, Debug)]
-pub(super) struct KeyContext {
+pub(super) struct KeyContext<'a> {
     pub viewing: bool,
     pub viewing_media: bool,
     pub fullscreen: bool,
     pub menu_open: bool,
     pub picking: bool,
     pub is_home: bool,
-    pub current_folder: Option<std::path::PathBuf>,
+    pub current_folder: Option<&'a std::path::Path>,
     pub display_mode: DisplayMode,
     pub tab_count: usize,
     pub active_index: usize,
@@ -216,9 +216,9 @@ pub(super) fn resolve_key(
     let command = if mods.control_only() {
         match key {
             "o" => Some(ViewerCommand::PickFolder),
-            "d" if !ctx.is_home && !ctx.viewing && !ctx.fullscreen => {
-                ctx.current_folder.map(ViewerCommand::ToggleBookmark)
-            }
+            "d" if !ctx.is_home && !ctx.viewing && !ctx.fullscreen => ctx
+                .current_folder
+                .map(|p| ViewerCommand::ToggleBookmark(p.to_path_buf())),
             _ => None,
         }
     } else if mods.is_none() {
