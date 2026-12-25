@@ -27,13 +27,16 @@ pub(super) fn shrink(src: image::RgbaImage, edge: u32) -> DecodedImage {
         let size = [src.width() as usize, src.height() as usize];
         return DecodedImage::rgba(size, src.into_raw());
     };
-    use fast_image_resize::{IntoImageView, Resizer, images::Image};
+    use fast_image_resize::{
+        FilterType, IntoImageView, ResizeAlg, ResizeOptions, Resizer, images::Image,
+    };
     let pixel = src
         .pixel_type()
         .unwrap_or(fast_image_resize::PixelType::U8x4);
     let mut dest = Image::new(dst_w, dst_h, pixel);
     let mut resizer = Resizer::new();
-    if resizer.resize(&src, &mut dest, None).is_ok() {
+    let options = ResizeOptions::new().resize_alg(ResizeAlg::Convolution(FilterType::Bilinear));
+    if resizer.resize(&src, &mut dest, &options).is_ok() {
         return DecodedImage::rgba([dst_w as usize, dst_h as usize], dest.into_vec());
     }
     nearest(&src, dst_w, dst_h)

@@ -186,7 +186,67 @@ fn decode_jpeg_file(path: &Path, frame_w: u32, frame_h: u32) -> Result<DecodedIm
             "size of image file exceeds maximum allowed size".into(),
         ));
     }
+    if let Some(decoded) = decode_jpeg_bytes_fast(&bytes, frame_w, frame_h) {
+        return decoded;
+    }
     decode_bytes(&bytes, frame_w, frame_h)
+}
+
+/// Fast single-pass JPEG decoder using `jpeg_decoder` directly so we avoid
+/// re-parsing the header through `image::ImageReader` and `guess_format`.
+/// Returns `None` when the file should fall back to the generic `decode_bytes` path.
+fn decode_jpeg_bytes_fast(
+    bytes: &[u8],
+    frame_w: u32,
+    frame_h: u32,
+) -> Option<Result<DecodedImage, ImagingError>> {
+    use jpeg_decoder::PixelFormat;
+    let mut decoder = jpeg_decoder::Decoder::new(bytes);
+    if decoder.read_info().is_err() {
+        return None;
+    }
+    let info = decoder.info()?;
+    let (mut width, mut height) = (u32::from(info.width), u32::from(info.height));
+    if !matches!(info.pixel_format, PixelFormat::L8 | PixelFormat::RGB24) {
+        return None;
+    }
+    if width == 0 || height == 0 || width > MAX_SIDE || height > MAX_SIDE {
+        return None;
+    }
+    let orientation = decoder
+        .exif_data()
+        .and_then(Orientation::from_exif_chunk)
+        .unwrap_or(Orientation::NoTransforms);
+    if swaps_axes(orientation) {
+        std::mem::swap(&mut width, &mut height);
+    }
+    let edge = fit_long_side(width, height, frame_w, frame_h);
+    let (orig_w, orig_h) = (u32::from(info.width), u32::from(info.height));
+    let mut scaled_w = orig_w;
+    let mut scaled_h = orig_h;
+    if orig_w.max(orig_h) >= edge.saturating_mul(2)
+        && let Ok(request) = u16::try_from(edge)
+        && let Ok((sw, sh)) = decoder.scale(request, request)
+    {
+        scaled_w = u32::from(sw);
+        scaled_h = u32::from(sh);
+    }
+    if exceeds_alloc(scaled_w, scaled_h, 4) {
+        return Some(Err(ImagingError::Message(
+            "size of decoded image exceeds maximum allowed size".into(),
+        )));
+    }
+    decoder.set_max_decoding_buffer_size(MAX_ALLOC as usize);
+    let pixels = decoder.decode().ok()?;
+    let img = match info.pixel_format {
+        PixelFormat::RGB24 => {
+            DynamicImage::ImageRgb8(image::RgbImage::from_raw(scaled_w, scaled_h, pixels)?)
+        }
+        _ => DynamicImage::ImageLuma8(image::GrayImage::from_raw(scaled_w, scaled_h, pixels)?),
+    };
+    let mut decoded = fit(img, edge);
+    decoded = raster::orient(decoded, orientation);
+    Some(Ok(decoded))
 }
 fn normalize_gif_delay_ms(numer: u32, denom: u32) -> u32 {
     let ms = numer.checked_div(denom).unwrap_or(0);
