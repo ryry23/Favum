@@ -13,31 +13,45 @@ try {
         exit 0
     }
 
-    if ($cmd -match '\bgit(\.exe)?\b.*\btag\b') {
-        $out = @{
-            decision = 'deny'
-            reason   = 'タグ作成・削除は禁止です（AGENTS.md）。'
-        } | ConvertTo-Json -Compress
-        Write-Output $out
-        exit 0
-    }
-
-    if ($cmd -match '\bgit(\.exe)?\b.*\bpush\b') {
-        $denyReason = $null
-        if ($cmd -match '(--force-with-lease|--force|(^|\s)-f(\s|$))') {
-            $denyReason = 'force push は禁止です（AGENTS.md）。'
-        } elseif ($cmd -match '(--tags|--follow-tags|refs/tags/)') {
-            $denyReason = 'タグの push は禁止です（AGENTS.md）。'
-        } elseif ($cmd -match '(^|[\s:/])main(\s|:|$)') {
-            $denyReason = 'main への push は禁止です（AGENTS.md）。'
-        }
-        if ($denyReason) {
+    # 複合コマンドを区切りで分割し、各コマンドの git サブコマンドを判定する
+    $segments = $cmd -split '(?:;|&&|\|\||\r?\n)'
+    foreach ($seg in $segments) {
+        if ($seg -match '(?i)(?:^|\s|&)\s*[''"]?(?:[^\s''"]*[/\\])?git(?:\.exe)?[''"]?(?:\s+(?:-[Cc]\s+\S+|-[^\s]+|--[^\s=]+=\S+))*\s+tag(?:\s|$)') {
             $out = @{
                 decision = 'deny'
-                reason   = $denyReason
+                reason   = 'タグ作成・削除は禁止です（AGENTS.md）。'
             } | ConvertTo-Json -Compress
             Write-Output $out
             exit 0
+        }
+
+        if ($seg -match '(?i)(?:^|\s|&)\s*[''"]?(?:[^\s''"]*[/\\])?git(?:\.exe)?[''"]?(?:\s+(?:-[Cc]\s+\S+|-[^\s]+|--[^\s=]+=\S+))*\s+push(?:\s+(?<rest>.*))?$') {
+            $rest = [string]$Matches['rest']
+            # 引用符内を除外してオプションや refspec を判定する
+            $unquoted = $rest -replace '"[^"]*"|''[^'']*''', ''
+            $denyReason = $null
+            if ($unquoted -match '(?:^|\s)(--force-with-lease|--force|-f)(?:\s|$)') {
+                $denyReason = 'force push は禁止です（AGENTS.md）。'
+            } elseif ($unquoted -match '(?:^|\s)(--tags|--follow-tags)(?:\s|$)' -or $unquoted -match 'refs/tags/') {
+                $denyReason = 'タグの push は禁止です（AGENTS.md）。'
+            } else {
+                foreach ($token in ($unquoted -split '\s+')) {
+                    if ([string]::IsNullOrWhiteSpace($token) -or $token.StartsWith('-')) { continue }
+                    $dest = if ($token.Contains(':')) { ($token -split ':')[-1] } else { $token }
+                    if ($dest -match '^(refs/heads/)?main$') {
+                        $denyReason = 'main への push は禁止です（AGENTS.md）。'
+                        break
+                    }
+                }
+            }
+            if ($denyReason) {
+                $out = @{
+                    decision = 'deny'
+                    reason   = $denyReason
+                } | ConvertTo-Json -Compress
+                Write-Output $out
+                exit 0
+            }
         }
     }
 

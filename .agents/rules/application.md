@@ -1,6 +1,6 @@
 ---
 trigger: glob
-description: Application のポート、コマンド、#[path] 分割。crates/favum-application を編集するときに使う。
+description: Application のポート、コマンド、モジュール分割。crates/favum-application を編集するときに使う。
 globs: "**/crates/favum-application/src/**/*.rs"
 ---
 
@@ -17,4 +17,4 @@ globs: "**/crates/favum-application/src/**/*.rs"
 - 新しい状態は `Model` に直接足さず、関係する集約（`Tabs`、`MediaState`、`PreviewState`、`TreeCache` など）に入れる。集約のフィールドは非公開にし、メソッドで操作する。添字の計算のような純粋な処理は集約のメソッドにして、単体テストを付ける。
 - `ViewerService` に `Deref` を付けない。
 
-`tabs.rs`、`visit.rs`、`restore.rs`、`background_tabs.rs` は `viewing/mod.rs` 配下の通常モジュール（`#[path]` 不使用）。`Model` のフィールドは `pub(super)` にして同じ `viewing` モジュール内から参照し、`pub` にはしない。
+`tabs/`、`visit/`、`restore.rs`、`background_tabs.rs` は `viewing/mod.rs` 配下の通常モジュール（`#[path]` 不使用）。`Model` のフィールドは `pub(super)` にして同じ `viewing` モジュール内から参照し、`pub` にはしない。
