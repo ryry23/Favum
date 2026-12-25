@@ -140,19 +140,16 @@ impl Viewer {
         cx: &mut Context<Self>,
     ) -> AnyElement {
         let label = ui::file_name_label(&folder);
-        let cover = self.service.view_model().cover_image(&folder).map(|path| {
-            self.image_cache.read(cx).resolve(&self.service.request(
-                path,
-                request_edge,
-                request_edge,
-            ))
-        });
+        let cache = self.image_cache.read(cx);
+        let cover = self
+            .service
+            .view_model()
+            .cover_image(&folder)
+            .map(|path| cache.resolve(&self.service.request(path, request_edge, request_edge)));
         if cover.is_none() {
             self.service.request_cover(folder);
         }
-        let image = cover
-            .as_ref()
-            .and_then(|req| self.image_cache.read(cx).get(req));
+        let image = cover.as_ref().and_then(|req| cache.get(req));
         let body = folder_card::decorate(
             card_tile(tile, item.is_selected),
             folder_card::FolderCard {
@@ -194,17 +191,20 @@ impl Viewer {
             }));
         if let Some(image) = cache.get(&r) {
             let image_edge = (grid.drawn - 2.).max(1.);
-            let rect = layout::rects(image_edge, image_edge, &[cache.ratio(&r).unwrap_or(1.)])[0];
-            tile = tile.child(
-                img(image)
-                    .absolute()
-                    .left(px(rect[0]))
-                    .top(px(rect[1]))
-                    .w(px(rect[2]))
-                    .h(px(rect[3]))
-                    .rounded(px(theme::RADIUS_THUMB))
-                    .object_fit(ObjectFit::Contain),
-            );
+            if let Some(rect) =
+                layout::fit_rect(image_edge, image_edge, cache.ratio(&r).unwrap_or(1.))
+            {
+                tile = tile.child(
+                    img(image)
+                        .absolute()
+                        .left(px(rect[0]))
+                        .top(px(rect[1]))
+                        .w(px(rect[2]))
+                        .h(px(rect[3]))
+                        .rounded(px(theme::RADIUS_THUMB))
+                        .object_fit(ObjectFit::Contain),
+                );
+            }
         } else if cache.failed(&r) {
             tile = tile.child(
                 div()

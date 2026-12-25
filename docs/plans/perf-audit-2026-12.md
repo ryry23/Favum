@@ -89,7 +89,7 @@
 - [ ] **B-7 [中] `browser/mod.rs` の O(M×W) `missing.retain` と不要な `cx.notify()`**
   - 対象: `crates/favum-presentation/src/browser/mod.rs:70-78, 175-176, 199, 292-294`
   - 案: `HashSet` 化、`steps != 0` のみ `cx.notify()`、`with_capacity` 付与、`remember_offset` の変化時呼び出し。
-- [ ] **B-8 [中] `browser/tile.rs` & `layout/mod.rs` の毎タイル 1 要素 `Vec` 確保解消**
+- [x] **B-8 [中] `browser/tile.rs` & `layout/mod.rs` の毎タイル 1 要素 `Vec` 確保解消**
   - 対象: `crates/favum-presentation/src/browser/tile.rs:144, 149-153, 182-194, 232-254, 281-318`, `layout/mod.rs:5-30`
   - 案: `layout::fit_rect(w, h, ratio) -> [f32; 4]` を追加。`folder_tile` の `image_cache.read(cx)` 二重取得と毎フレーム `request_cover` / `PathBuf` クローンを削減。
 - [x] **B-9 [中] `image_pane/media.rs` & `lib.rs` の動画再生中クローン・空キャッシュ `prepare`・フレーム複製**
