@@ -113,7 +113,7 @@ impl<'a> ViewModel<'a> {
         self.service.tree_folders(folder)
     }
 
-    pub fn cover_image(&self, folder: &Path) -> Option<PathBuf> {
+    pub fn cover_image(&self, folder: &Path) -> Option<&Path> {
         self.service.cover_image(folder)
     }
 

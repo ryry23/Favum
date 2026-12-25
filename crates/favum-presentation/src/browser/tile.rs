@@ -141,11 +141,13 @@ impl Viewer {
     ) -> AnyElement {
         let label = ui::file_name_label(&folder);
         let cache = self.image_cache.read(cx);
-        let cover = self
-            .service
-            .view_model()
-            .cover_image(&folder)
-            .map(|path| cache.resolve(&self.service.request(path, request_edge, request_edge)));
+        let cover = self.service.view_model().cover_image(&folder).map(|path| {
+            cache.resolve(
+                &self
+                    .service
+                    .request(path.to_path_buf(), request_edge, request_edge),
+            )
+        });
         if cover.is_none() {
             self.service.request_cover(folder);
         }
