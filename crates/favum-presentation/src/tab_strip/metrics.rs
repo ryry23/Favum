@@ -5,7 +5,32 @@ use std::time::Duration;
 pub(super) const TAB_PAD: f32 = 9.;
 pub(super) const TAB_ICON: f32 = 14.;
 pub(super) const TAB_GAP: f32 = 6.;
+pub(super) const TAB_CLOSE: f32 = 22.;
+pub(super) const TAB_CLOSE_COMPACT: f32 = 16.;
+pub(super) const TAB_CLOSE_RIGHT: f32 = 3.;
+pub(super) const TAB_CLOSE_RIGHT_COMPACT: f32 = 1.;
 const TAB_MARGIN: f32 = 4.;
+
+pub(super) fn tab_close_right(compact: bool) -> f32 {
+    if compact {
+        TAB_CLOSE_RIGHT_COMPACT
+    } else {
+        TAB_CLOSE_RIGHT
+    }
+}
+
+pub(super) fn tab_close_width(compact: bool) -> f32 {
+    if compact {
+        TAB_CLOSE_COMPACT
+    } else {
+        TAB_CLOSE
+    }
+}
+
+pub(super) fn tab_close_slot(compact: bool) -> f32 {
+    tab_close_width(compact) + tab_close_right(compact)
+}
+
 pub(super) const PREVIEW_WIDTH: f32 = 200.;
 pub(super) const PREVIEW_HEIGHT: f32 = 150.;
 pub(super) const TAB_TIP_DELAY: Duration = Duration::from_millis(400);
@@ -170,6 +195,11 @@ mod tests {
             }
         }
         assert_eq!(split_width(900., 280.), 280.);
+    }
+    #[test]
+    fn close_slot_covers_button_and_the_right_inset() {
+        assert_eq!(super::tab_close_slot(false), 25.);
+        assert_eq!(super::tab_close_slot(true), 17.);
     }
     #[test]
     fn destination_returns_none_when_dragging_onto_self() {
