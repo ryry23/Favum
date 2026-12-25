@@ -173,24 +173,3 @@ pub(super) fn bin_rows_png<R: BufRead + Seek>(
     }
     binner.finish()
 }
-
-/// Assign every source pixel to one destination pixel. Only one output row of sums is kept.
-pub(super) fn bin_rows(
-    width: u32,
-    height: u32,
-    dst_w: u32,
-    dst_h: u32,
-    channels: usize,
-    mut read: impl FnMut(&mut [u8]) -> Result<bool, ImagingError>,
-) -> Result<Vec<u8>, ImagingError> {
-    let mut row = vec![0u8; width as usize * channels];
-    let mut binner = RowBinner::new(width, height, dst_w, dst_h, channels);
-    for y in 0..height {
-        binner.begin_row(y);
-        if !read(&mut row)? {
-            break;
-        }
-        binner.push_row(&row);
-    }
-    binner.finish()
-}

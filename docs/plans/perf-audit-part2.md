@@ -23,11 +23,11 @@
 
 ## Infrastructure（6 件）
 
-- [ ] **D-2 [中] BMP 下から上スキャンの `BufReader::seek` スラッシング・二重行バッファ解消**
+- [x] **D-2 [中] BMP 下から上スキャンの `BufReader::seek` スラッシング・二重行バッファ解消**
 - [x] **D-5 [中] `cover_pool` の `Mutex<mpsc::Receiver>` を `async_channel` 化し古い `epoch` をスキップ**
 - [ ] **D-6 [中] `WorkerBackend` のジョブ毎 `thread::spawn` を常駐軽量プール化**
 - [ ] **D-20 [塵積] `WorkerBackend` の `scope` を `Arc<Path>` 化**
-- [ ] **D-22 [塵積] `playback` の `cover::extract_cover` 二重 `metadata` 解消・`native_subtype` 遅延評価・`configure_audio` 逐次生成・`Volume` の不要 `snapshot.clone()`**
+- [x] **D-22 [塵積] `playback` の `cover::extract_cover` 二重 `metadata` 解消・`native_subtype` 遅延評価・`configure_audio` 逐次生成・`Volume` の不要 `snapshot.clone()`**
 - [ ] **D-25 [塵積] `background/timings.rs` の取りこぼし掃除と `FAVUM_PERF=1` 時キー軽量化**
 
 ## Presentation（8 件）

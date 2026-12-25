@@ -211,21 +211,21 @@ impl Opened {
             let channels =
                 parse_audio_channels(native.GetUINT32(&MF_MT_AUDIO_NUM_CHANNELS).unwrap_or(2))?;
 
-            let candidates = [
-                ("PCM16", mf::pcm_type(rate, channels)?),
-                ("PCM", mf::audio_subtype_type(&MFAudioFormat_PCM)?),
-                ("Float", mf::audio_subtype_type(&MFAudioFormat_Float)?),
-            ];
             let mut negotiated = false;
             let mut last_err = None;
-            for (kind, candidate) in &candidates {
-                match self.reader.SetCurrentMediaType(audio_idx, None, candidate) {
+            for step in 0..3 {
+                let (kind, candidate) = match step {
+                    0 => ("PCM16", mf::pcm_type(rate, channels)?),
+                    1 => ("PCM", mf::audio_subtype_type(&MFAudioFormat_PCM)?),
+                    _ => ("Float", mf::audio_subtype_type(&MFAudioFormat_Float)?),
+                };
+                match self.reader.SetCurrentMediaType(audio_idx, None, &candidate) {
                     Ok(()) => {
                         negotiated = true;
                         break;
                     }
                     Err(err) => {
-                        last_err = Some((*kind, err));
+                        last_err = Some((kind, err));
                     }
                 }
             }
