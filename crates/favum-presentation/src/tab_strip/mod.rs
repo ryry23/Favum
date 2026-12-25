@@ -49,21 +49,15 @@ impl Viewer {
         let x = f32::from(p.x);
         let y = f32::from(p.y);
         let outcome = self.title_bar.update(cx, |t, _| {
-            let drag = t.drag.as_mut()?;
-            drag.update(x, y, width, split, count);
-            drag.clamp_home_pinned(home_pinned);
-            if release {
-                let drag = t.drag.take().unwrap();
-                Some(if let Some(to) = drag.destination() {
-                    Some(ViewerCommand::MoveTab(drag.from, to))
-                } else if !drag.moving {
-                    Some(ViewerCommand::SelectTab(drag.from))
-                } else {
-                    None
-                })
-            } else {
-                Some(None)
-            }
+            t.update_tab_drag(title_bar::TabDragUpdate {
+                x,
+                y,
+                width,
+                split,
+                count,
+                home_pinned,
+                release,
+            })
         });
         let Some(command) = outcome else {
             return;
@@ -82,33 +76,19 @@ impl Viewer {
     ) {
         let menu_open = self.menu.is_some();
         let is_picking = self.service.view_model().is_picking();
-        let index = self.title_bar.update(cx, |t, _| {
-            if fullscreen || menu_open || t.drag.is_some() || is_picking {
-                t.hover_tab = None;
-                t.tip_at = None;
-            }
-            t.hover_tab
-                .filter(|_| tab_tip_ready(t.tip_at, Instant::now()))
-        });
+        let blocked = fullscreen || menu_open || is_picking;
+        let index = self.title_bar.update(cx, |t, _| t.ready_hover_tab(blocked));
         let edge = layout::view_bound(PREVIEW_WIDTH, window.scale_factor()).min(512);
         let id = self.service.update_tab_preview(index, edge);
-        self.title_bar.update(cx, |t, _| {
-            if t.preview.id != id {
-                t.preview.clear(window);
-                t.preview.id = id;
-            }
-        });
+        self.title_bar
+            .update(cx, |t, _| t.sync_preview_id(id, window));
         if let Some(image) = self.service.take_tab_preview()
             && image.size.iter().all(|&n| n > 0 && n <= edge as usize)
             && let Some(render_image) =
                 crate::ui::render_image(image.size[0], image.size[1], image.rgba)
         {
-            self.title_bar.update(cx, |t, _| {
-                if let Some(old) = t.preview.image.take() {
-                    let _ = window.drop_image(old);
-                }
-                t.preview.image = Some(render_image);
-            });
+            self.title_bar
+                .update(cx, |t, _| t.replace_preview_image(render_image, window));
         }
     }
 }
@@ -296,15 +276,7 @@ impl Viewer {
             && self.menu.is_none()
             && !self.service.view_model().is_picking()
         {
-            let started = self.title_bar.update(cx, |t, _| {
-                if t.hover_tab != Some(index) {
-                    t.hover_tab = Some(index);
-                    t.tip_at = Some(Instant::now());
-                    true
-                } else {
-                    false
-                }
-            });
+            let started = self.title_bar.update(cx, |t, _| t.begin_tab_hover(index));
             if started {
                 cx.spawn(async move |view, cx| {
                     cx.background_executor().timer(TAB_TIP_DELAY).await;
@@ -319,12 +291,7 @@ impl Viewer {
                 .detach();
             }
         } else {
-            self.title_bar.update(cx, |t, _| {
-                if t.hover_tab == Some(index) {
-                    t.hover_tab = None;
-                    t.tip_at = None;
-                }
-            });
+            self.title_bar.update(cx, |t, _| t.end_tab_hover(index));
         }
         cx.notify();
     }
@@ -361,14 +328,7 @@ impl Viewer {
                             v.command(ViewerCommand::SelectTab(index), cx);
                         } else {
                             v.title_bar.update(cx, |t, _| {
-                                t.drag = Some(TabDrag {
-                                    from: index,
-                                    start: f32::from(event.position.x),
-                                    moving: false,
-                                    slot: None,
-                                });
-                                t.hover_tab = None;
-                                t.tip_at = None;
+                                t.begin_tab_drag(index, f32::from(event.position.x));
                             });
                             cx.notify();
                         }
@@ -439,10 +399,7 @@ impl Viewer {
                             v.service.view_model().tab_kind(index),
                             TabKind::Home | TabKind::Folder
                         );
-                        v.title_bar.update(cx, |t, _| {
-                            t.hover_tab = None;
-                            t.tip_at = None;
-                        });
+                        v.title_bar.update(cx, |t, _| t.clear_tab_hover());
                         v.submenu_open = false;
                         v.menu = Some(menus::Popup::tab(event.position, index, path, file));
                         cx.stop_propagation();
