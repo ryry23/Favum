@@ -165,7 +165,7 @@ impl Viewer {
                 self.image_cache
                     .read(cx)
                     .resolve(&self.service.request_scoped(
-                        img_path,
+                        img_path.to_path_buf(),
                         path.clone(),
                         request_edge,
                         request_edge,

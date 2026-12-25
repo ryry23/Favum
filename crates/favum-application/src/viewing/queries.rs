@@ -128,13 +128,18 @@ impl ViewerService {
             .then(|| self.model.tab.image())
             .flatten()
     }
-    pub fn cover_image(&self, folder: &Path) -> Option<PathBuf> {
-        if let Some(contents) = self.contents(folder)
+    pub fn cover_image(&self, folder: &Path) -> Option<&Path> {
+        if let Some(contents) = self.model.tab.browser.contents.get(folder)
             && let Some(image) = contents.images.first()
         {
-            return Some(image.path.clone());
+            return Some(image.path.as_path());
         }
-        self.model.tab.browser.covers.get(folder).cloned().flatten()
+        self.model
+            .tab
+            .browser
+            .covers
+            .get(folder)
+            .and_then(Option::as_deref)
     }
     pub fn tree_folders(&self, folder: &Path) -> &[PathBuf] {
         if let Some(contents) = self.model.tab.browser.contents.get(folder) {

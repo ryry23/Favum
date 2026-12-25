@@ -141,7 +141,7 @@ fn cover_scan_runs_up_to_eight_in_flight_without_duplicates() {
     assert!(s.contents(&PathBuf::from("r/a")).is_none());
     assert_eq!(
         s.cover_image(&PathBuf::from("r/a")),
-        Some(PathBuf::from("r/a/2.png"))
+        Some(std::path::Path::new("r/a/2.png"))
     );
     s.request_cover("r/a".into());
     s.request_cover("r/f7".into());
@@ -215,7 +215,7 @@ fn full_folder_contents_still_supply_the_cover_and_tree() {
     );
     assert_eq!(
         s.cover_image(&PathBuf::from("r/a")),
-        Some(PathBuf::from("r/a/z.png"))
+        Some(std::path::Path::new("r/a/z.png"))
     );
 }
 
