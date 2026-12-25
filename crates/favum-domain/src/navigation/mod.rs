@@ -22,6 +22,8 @@ pub struct HistoryEntry {
     pub selected: Option<PathBuf>,
     pub offset: f32,
 }
+const MAX_HISTORY: usize = 256;
+
 #[derive(Default)]
 pub struct NavigationHistory {
     entries: Vec<HistoryEntry>,
@@ -115,6 +117,10 @@ impl NavigationHistory {
                     image: None,
                     offset: 0.,
                 });
+                if self.entries.len() > MAX_HISTORY {
+                    let extra = self.entries.len() - MAX_HISTORY;
+                    self.entries.drain(0..extra);
+                }
                 self.cursor = self.entries.len() - 1;
             }
         }

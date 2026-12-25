@@ -124,10 +124,10 @@
 - [ ] **C-7 [中] `ClosedTab` の `BrowserState` / `metadata` / `units` 丸ごと保持**
   - 対象: `crates/favum-application/src/viewing/background_tabs/mod.rs:29, 212-222`
   - 案: 閉じる際に最小復元情報へ縮約。
-- [ ] **C-8 [中] `NavigationHistory.entries` の上限導入**
+- [x] **C-8 [中] `NavigationHistory.entries` の上限導入**
   - 対象: `crates/favum-domain/src/navigation/mod.rs:25-29`
   - 案: `MAX_HISTORY` 上限と `VecDeque` 化。
-- [ ] **C-9 [中] `TreeCache.branches` の上限とライブラリ削除時の掃除**
+- [x] **C-9 [中] `TreeCache.branches` の上限とライブラリ削除時の掃除**
   - 対象: `crates/favum-application/src/viewing/tree.rs:7-10`, `service.rs:219-239`
   - 案: `remove_library` で該当ルート配下を削除し、必要なら上限設定。
 - [ ] **C-10 [中] `FolderContents::index_of()` の毎回全件線形スキャン**
@@ -169,7 +169,7 @@
   - 対象: `crates/favum-application/src/viewing/model.rs:133-143`
 - [x] **C-27 [塵積] `NavExpand::expand_root()` / `reveal()` の不要 clone**
   - 対象: `crates/favum-application/src/settings/nav.rs:43-50, 64-72`
-- [ ] **C-28 [塵積] `request_cover()` の `pending_covers.contains` + `insert` 二重検索**
+- [x] **C-28 [塵積] `request_cover()` の `pending_covers.contains` + `insert` 二重検索**（既に `insert` のみで判定済み）
   - 対象: `crates/favum-application/src/viewing/update.rs:171-180`
 - [ ] **C-29 [塵積] `push_closed()` の `Vec::remove(0)` を `VecDeque` 化**
   - 対象: `crates/favum-application/src/viewing/background_tabs/mod.rs:256-267`

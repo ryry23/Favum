@@ -224,6 +224,7 @@ impl ViewerService {
             return;
         }
         self.model.nav.forget_origin(&path);
+        self.model.tree.forget_origin(&path);
         let mut tab = self.tab_count();
         while tab > 0 {
             tab -= 1;
