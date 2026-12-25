@@ -1,13 +1,15 @@
 // 閲覧タブの切り替え・開閉・並べ替え・引き継ぎの段取り（ViewerService 側）を1ファイルにまとめている。
 // 添字計算と背面待ち行列は background_tabs.rs の Tabs へ分離済み。
+// フォルダ系の仮タブと背面オープンは open.rs。
+mod open;
+
 use super::ViewerService;
 use crate::{
     browsing::FolderContents,
     loading::DecodedImage,
-    navigation::{Destination, Visit},
     viewing::{TabKind, ViewerState, tab::TabState},
 };
-use favum_domain::navigation::{Step, contains};
+use favum_domain::navigation::Step;
 use std::{path::PathBuf, sync::Arc};
 
 impl ViewerService {
@@ -27,6 +29,9 @@ impl ViewerService {
     pub fn tab_label(&self, i: usize) -> String {
         self.tab_at(i)
             .map_or_else(|| "一覧".into(), TabState::label)
+    }
+    pub fn tab_pending(&self, i: usize) -> bool {
+        self.tab_at(i).is_some_and(TabState::is_placeholder)
     }
     pub(super) fn tab_preview_target(&self, i: usize) -> Option<crate::ports::TabPreviewTarget> {
         self.tab_at(i)?.preview_target()
@@ -53,6 +58,16 @@ impl ViewerService {
             Some(&self.model.tab)
         } else {
             self.model.background_tabs.get(i)
+        }
+    }
+    pub(super) fn tab_at_mut(&mut self, i: usize) -> Option<&mut TabState> {
+        if i >= self.tab_count() {
+            return None;
+        }
+        if i == self.model.background_tabs.active() {
+            Some(&mut self.model.tab)
+        } else {
+            self.model.background_tabs.get_mut(i)
         }
     }
     pub fn tab_folder(&self, i: usize) -> Option<&PathBuf> {
@@ -102,6 +117,9 @@ impl ViewerService {
     pub(super) fn close_tab(&mut self, index: usize) {
         if index >= self.tab_count() {
             return;
+        }
+        if let Some(id) = self.tab_at(index).and_then(|tab| tab.pending_open) {
+            self.model.background_tabs.cancel_pending(id);
         }
         match self.model.background_tabs.close(index) {
             super::background_tabs::Closed::OutOfRange => return,
@@ -309,112 +327,6 @@ impl ViewerService {
         }
         self.activate();
         self.save();
-    }
-    pub(super) fn queue_folder(&mut self, path: PathBuf) {
-        let Some(root) = self.root_for(&path) else {
-            return;
-        };
-        self.enqueue(path.clone(), Destination::Folder(root, path), false, false);
-    }
-    pub(super) fn queue_bookmark(&mut self, path: PathBuf) {
-        if let Some(origin) = self
-            .model
-            .shelf
-            .root_origin(&path)
-            .map(std::path::Path::to_path_buf)
-            && origin != path
-        {
-            self.enqueue(
-                path.clone(),
-                Destination::Folder(origin, path),
-                false,
-                false,
-            );
-        } else {
-            self.queue_own_root(path, false);
-        }
-    }
-    pub(super) fn queue_own_root(&mut self, path: PathBuf, foreground: bool) {
-        let requested = path.clone();
-        self.enqueue(requested, Destination::Root(path), foreground, true);
-    }
-    fn enqueue(
-        &mut self,
-        requested: PathBuf,
-        destination: Destination,
-        foreground: bool,
-        own_root: bool,
-    ) {
-        let id = self
-            .model
-            .background_tabs
-            .enqueue(requested, foreground, own_root);
-        self.model.effects.push(crate::effect::Effect::Visit {
-            id: crate::ids::VisitId::new(id.get()),
-            destination,
-        });
-        self.flush_effects();
-    }
-    pub(super) fn background_visit(
-        &mut self,
-        id: crate::ids::OpenId,
-        result: Result<Visit, crate::error::ViewerError>,
-    ) {
-        if !self.model.background_tabs.complete_pending(id, result) {
-            return;
-        }
-        while let Some(pending) = self.model.background_tabs.pop_ready() {
-            let visit = match pending.result.unwrap() {
-                Ok(v) => v,
-                Err(e) => {
-                    self.model.error = Some(e);
-                    continue;
-                }
-            };
-            if !contains(&visit.root, &visit.folder) {
-                continue;
-            }
-            let accepted = if pending.own_root {
-                visit.root == visit.folder
-            } else {
-                let known_root = self.root() == Some(&visit.root)
-                    || self
-                        .model
-                        .background_tabs
-                        .iter_background()
-                        .any(|tab| tab.root.as_ref() == Some(&visit.root))
-                    || self
-                        .model
-                        .shelf
-                        .root_origin(&visit.folder)
-                        .is_some_and(|origin| origin == visit.root.as_path());
-                known_root && pending.requested == visit.folder
-            };
-            if !accepted {
-                continue;
-            }
-            if pending.own_root {
-                self.align_root(&pending.requested, &visit.root);
-            }
-            let opened = visit.folder.clone();
-            let mut tab = TabState::default();
-            tab.reset_root(visit.root);
-            tab.arrive(visit.folder, visit.contents);
-            self.remember_recent(opened);
-            self.insert_beside(tab, pending.foreground);
-        }
-    }
-    pub(super) fn insert_beside(&mut self, tab: TabState, foreground: bool) {
-        if self.tab_count() == 0 {
-            self.swap_tab(tab);
-            return;
-        }
-        let index = self.model.background_tabs.insert_beside(tab);
-        if foreground {
-            self.select_tab_with(index, false);
-        } else {
-            self.save();
-        }
     }
 }
 

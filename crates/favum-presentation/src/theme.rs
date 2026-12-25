@@ -20,6 +20,7 @@ pub(super) struct Palette {
     pub(super) bg_volume_active: u32,
     pub(super) bg_icon_hover: u32,
     pub(super) bg_title_button_hover: u32,
+    pub(super) bg_title_button_pressed: u32,
     pub(super) bg_error: u32,
     pub(super) bg_tab_close_hover: u32,
     pub(super) bg_close_hover: u32,
@@ -74,6 +75,7 @@ const SLATE: Palette = Palette {
     bg_volume_active: 0x282e37,
     bg_icon_hover: 0x1f242b,
     bg_title_button_hover: 0x2a303a,
+    bg_title_button_pressed: 0x343c47,
     bg_error: 0x422020,
     bg_tab_close_hover: 0x343c47,
     bg_close_hover: 0xc42b1c,
@@ -128,6 +130,7 @@ const CHARCOAL: Palette = Palette {
     bg_volume_active: 0x2b2a28,
     bg_icon_hover: 0x222220,
     bg_title_button_hover: 0x2e2d2b,
+    bg_title_button_pressed: 0x3a3835,
     bg_error: 0x422020,
     bg_tab_close_hover: 0x3a3835,
     bg_close_hover: 0xc42b1c,
@@ -182,6 +185,7 @@ const NAVY: Palette = Palette {
     bg_volume_active: 0x242c3b,
     bg_icon_hover: 0x1c222e,
     bg_title_button_hover: 0x262f3f,
+    bg_title_button_pressed: 0x313c4f,
     bg_error: 0x422020,
     bg_tab_close_hover: 0x313c4f,
     bg_close_hover: 0xc42b1c,
@@ -236,6 +240,7 @@ const MOSS: Palette = Palette {
     bg_volume_active: 0x262e28,
     bg_icon_hover: 0x1d231f,
     bg_title_button_hover: 0x28302a,
+    bg_title_button_pressed: 0x333d35,
     bg_error: 0x422020,
     bg_tab_close_hover: 0x333d35,
     bg_close_hover: 0xc42b1c,
@@ -290,6 +295,7 @@ const CURRENT: Palette = Palette {
     bg_volume_active: 0x39342f,
     bg_icon_hover: 0x2c2a28,
     bg_title_button_hover: 0x3f3a35,
+    bg_title_button_pressed: 0x47423d,
     bg_error: 0x422020,
     bg_tab_close_hover: 0x47423d,
     bg_close_hover: 0xc42b1c,
@@ -414,6 +420,9 @@ pub(super) fn bg_icon_hover() -> u32 {
 }
 pub(super) fn bg_title_button_hover() -> u32 {
     active_palette().bg_title_button_hover
+}
+pub(super) fn bg_title_button_pressed() -> u32 {
+    active_palette().bg_title_button_pressed
 }
 pub(super) fn bg_error() -> u32 {
     active_palette().bg_error

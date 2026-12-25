@@ -35,6 +35,7 @@ pub(super) fn tab_close_slot(compact: bool) -> f32 {
 pub(super) const PREVIEW_WIDTH: f32 = 200.;
 pub(super) const PREVIEW_HEIGHT: f32 = 150.;
 pub(super) const TAB_TIP_DELAY: Duration = Duration::from_millis(400);
+pub(crate) const TAB_HIGHLIGHT: Duration = Duration::from_millis(600);
 
 #[derive(Default)]
 pub(crate) struct TabPreview {
@@ -58,6 +59,50 @@ pub(super) fn tip_bounds(width: f32, origin: f32) -> (f32, f32) {
 
 pub(crate) fn tab_tip_ready(since: Option<Instant>, now: Instant) -> bool {
     since.is_some_and(|start| now.saturating_duration_since(start) >= TAB_TIP_DELAY)
+}
+
+pub(crate) fn tab_highlight_active(since: Option<Instant>, now: Instant) -> bool {
+    since.is_some_and(|start| now.saturating_duration_since(start) < TAB_HIGHLIGHT)
+}
+
+pub(crate) fn added_tab_index(
+    before_count: usize,
+    before_active: usize,
+    after_count: usize,
+    after_active: usize,
+) -> Option<usize> {
+    if after_count <= before_count {
+        return None;
+    }
+    if after_active != before_active {
+        Some(after_active)
+    } else if before_count == 0 {
+        Some(0)
+    } else {
+        Some(before_active + 1)
+    }
+}
+
+pub(crate) fn highlight_after_move(highlight: usize, from: usize, to: usize) -> usize {
+    if highlight == from {
+        to
+    } else if from < highlight && highlight <= to {
+        highlight - 1
+    } else if to <= highlight && highlight < from {
+        highlight + 1
+    } else {
+        highlight
+    }
+}
+
+pub(crate) fn highlight_after_close(highlight: usize, closed: usize) -> Option<usize> {
+    if highlight == closed {
+        None
+    } else if highlight > closed {
+        Some(highlight - 1)
+    } else {
+        Some(highlight)
+    }
 }
 
 pub(crate) fn tab_margin(width: f32, split: f32, count: usize) -> f32 {
@@ -131,8 +176,8 @@ impl TabDrag {
 #[cfg(test)]
 mod tests {
     use super::{
-        CONTROLS, DRAG, TAB_NEW, should_show_tab_tip, tab_margin, tab_step, tab_tip_ready,
-        tab_width,
+        CONTROLS, DRAG, TAB_NEW, added_tab_index, highlight_after_close, highlight_after_move,
+        should_show_tab_tip, tab_highlight_active, tab_margin, tab_step, tab_tip_ready, tab_width,
     };
     use crate::title_bar::split_width;
     use std::time::{Duration, Instant};
@@ -150,6 +195,27 @@ mod tests {
             Some(start),
             start + Duration::from_millis(400)
         ));
+    }
+    #[test]
+    fn new_tab_highlight_lasts_until_the_deadline() {
+        let start = Instant::now();
+        assert!(!tab_highlight_active(None, start));
+        assert!(tab_highlight_active(Some(start), start));
+        assert!(tab_highlight_active(
+            Some(start),
+            start + Duration::from_millis(599)
+        ));
+        assert!(!tab_highlight_active(
+            Some(start),
+            start + Duration::from_millis(600)
+        ));
+        assert_eq!(added_tab_index(1, 0, 2, 1), Some(1));
+        assert_eq!(added_tab_index(2, 0, 3, 0), Some(1));
+        assert_eq!(added_tab_index(2, 1, 2, 1), None);
+        assert_eq!(highlight_after_move(1, 1, 3), 3);
+        assert_eq!(highlight_after_move(2, 0, 3), 1);
+        assert_eq!(highlight_after_close(2, 1), Some(1));
+        assert_eq!(highlight_after_close(1, 1), None);
     }
     #[test]
     fn tab_tip_shows_card_for_non_home_tabs() {

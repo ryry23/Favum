@@ -1,6 +1,7 @@
 use super::{TabKind, ViewerState, tab_content::TabContent};
 use crate::{
     browsing::{BrowserState, FolderContents},
+    ids::OpenId,
     navigation::Navigation,
     ports::TabPreviewTarget,
 };
@@ -23,11 +24,24 @@ pub(super) struct TabState {
     pub from_home: bool,
     pub pending_from_home: Option<bool>,
     pub home_trail: HomeTrail,
+    pub pending_open: Option<OpenId>,
 }
 
 impl TabState {
     pub fn folder(&self) -> Option<&PathBuf> {
         self.nav.history.current().map(|entry| &entry.folder)
+    }
+    pub(super) fn is_placeholder(&self) -> bool {
+        self.pending_open.is_some()
+    }
+    pub(super) fn placeholder(root: PathBuf, folder: PathBuf, id: OpenId) -> Self {
+        let mut tab = Self {
+            root: Some(root),
+            pending_open: Some(id),
+            ..Default::default()
+        };
+        tab.nav.history.commit(folder, None);
+        tab
     }
     pub fn reset_root(&mut self, root: PathBuf) {
         self.content = TabContent::Folder;

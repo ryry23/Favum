@@ -5,7 +5,6 @@ pub(super) struct PendingOpen {
     pub(super) id: OpenId,
     pub(super) requested: PathBuf,
     pub(super) result: Option<Result<Visit, ViewerError>>,
-    pub(super) foreground: bool,
     pub(super) own_root: bool,
 }
 
@@ -42,6 +41,17 @@ impl Tabs {
             return None;
         }
         self.tabs.get(index - usize::from(index > self.active))
+    }
+
+    pub(super) fn get_mut(&mut self, index: usize) -> Option<&mut TabState> {
+        if index == self.active || index >= self.count() {
+            return None;
+        }
+        self.tabs.get_mut(index - usize::from(index > self.active))
+    }
+
+    pub(super) fn mru(&self) -> &[usize] {
+        &self.mru
     }
 
     pub(super) fn iter_background(&self) -> impl Iterator<Item = &TabState> {
@@ -155,12 +165,7 @@ impl Tabs {
         index
     }
 
-    pub(super) fn enqueue(
-        &mut self,
-        requested: PathBuf,
-        foreground: bool,
-        own_root: bool,
-    ) -> OpenId {
+    pub(super) fn enqueue(&mut self, requested: PathBuf, own_root: bool) -> OpenId {
         self.sequence = self.sequence.next();
         // Open requests share BackgroundEvent::Visited with VisitId; count down from u64::MAX to avoid collisions.
         let id = OpenId::new(u64::MAX - self.sequence.get());
@@ -168,7 +173,6 @@ impl Tabs {
             id,
             requested,
             result: None,
-            foreground,
             own_root,
         });
         id
@@ -186,11 +190,13 @@ impl Tabs {
         true
     }
 
-    pub(super) fn pop_ready(&mut self) -> Option<PendingOpen> {
-        self.queue
-            .front()
-            .is_some_and(|e| e.result.is_some())
-            .then(|| self.queue.pop_front().unwrap())
+    pub(super) fn cancel_pending(&mut self, id: OpenId) {
+        self.queue.retain(|entry| entry.id != id);
+    }
+
+    pub(super) fn take_ready(&mut self) -> Option<PendingOpen> {
+        let index = self.queue.iter().position(|entry| entry.result.is_some())?;
+        self.queue.remove(index)
     }
 }
 

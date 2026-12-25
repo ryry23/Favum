@@ -57,6 +57,10 @@ impl<'a> ViewModel<'a> {
         self.service.tab_progress(index)
     }
 
+    pub fn tab_pending(&self, index: usize) -> bool {
+        self.service.tab_pending(index)
+    }
+
     pub fn folder(&self) -> Option<&'a PathBuf> {
         self.service.folder()
     }

@@ -45,6 +45,9 @@ impl ViewerService {
         (0..self.tab_count())
             .filter_map(|i| {
                 let tab = self.tab_at(i)?;
+                if tab.is_placeholder() {
+                    return None;
+                }
                 if tab.content.is_home() {
                     return Some(SavedTab {
                         home: true,
@@ -73,6 +76,23 @@ impl ViewerService {
                 })
             })
             .collect()
+    }
+    pub(super) fn snapshot_active(&self) -> usize {
+        let persistable = |i: usize| self.tab_at(i).is_some_and(|tab| !tab.is_placeholder());
+        let chosen = if persistable(self.active_index()) {
+            self.active_index()
+        } else {
+            self.model
+                .background_tabs
+                .mru()
+                .iter()
+                .rev()
+                .copied()
+                .find(|&i| persistable(i))
+                .or_else(|| (0..self.tab_count()).rev().find(|&i| persistable(i)))
+                .unwrap_or(0)
+        };
+        (0..chosen).filter(|&i| persistable(i)).count()
     }
     // Reuse the validated folder visitor. Scan each distinct directory once,
     // with just one outstanding request even for many saved tabs.
