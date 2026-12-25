@@ -68,17 +68,13 @@ impl Playback {
     }
 
     pub(super) fn ended(&self) -> bool {
-        if self.duration > 0. {
-            self.position >= self.duration - 0.05
-        } else {
-            #[cfg(windows)]
-            {
-                self.inner.ended
-            }
-            #[cfg(not(windows))]
-            {
-                false
-            }
+        #[cfg(windows)]
+        {
+            self.inner.ended
+        }
+        #[cfg(not(windows))]
+        {
+            false
         }
     }
 
