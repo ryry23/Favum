@@ -109,7 +109,7 @@
 - [x] **C-2 [高] `settle()` の毎 `poll()` `folder` / `media_path` 無条件クローン解消**
   - 対象: `crates/favum-application/src/viewing/visit/mod.rs:450-467`
   - 案: キャッシュ存在・`needs_open` を `&Path` で事前判定。
-- [ ] **C-3 [高] `apply_media_snapshot()` の不要な `snapshot.path.clone()`**
+- [x] **C-3 [高] `apply_media_snapshot()` の不要な `snapshot.path.clone()`**
   - 対象: `crates/favum-application/src/viewing/media.rs:254-260`
   - 案: `Accepted::Ended` 時だけ取得する。
 - [ ] **C-4 [高] `Effect::ReadMetadata` の `ImageList` 全件ディープクローン解消**
@@ -159,11 +159,11 @@
   - 対象: `crates/favum-domain/src/shelf.rs:94-101`
 - [ ] **C-22 [塵積] `TabState` の `remember` + `record_image` 二重 clone と `nav.arrived` 借用化**
   - 対象: `crates/favum-application/src/viewing/tab.rs:56-60, 76-82, 104-145`
-- [ ] **C-23 [塵積] `record_position()` の二重 `retain()` 統合**
+- [x] **C-23 [塵積] `record_position()` の二重 `retain()` 統合**
   - 対象: `crates/favum-application/src/viewing/media.rs:58-63`
 - [ ] **C-24 [塵積] `media_neighbor()` の選択位置キャッシュ**
   - 対象: `crates/favum-application/src/viewing/media.rs:181-189`
-- [ ] **C-25 [塵積] `MediaState::accept()` の不要な `error.clone()`**
+- [x] **C-25 [塵積] `MediaState::accept()` の不要な `error.clone()`**
   - 対象: `crates/favum-application/src/viewing/media.rs:132-136`
 - [ ] **C-26 [塵積] `reveal_current()` の事前 clone 解消**
   - 対象: `crates/favum-application/src/viewing/model.rs:133-143`

@@ -60,7 +60,10 @@ impl MediaState {
         self.positions.retain(|(p, _)| p != &path);
         if position.is_finite() && position > 0.0 {
             self.positions.push((path, position));
-            trim_media_positions(&mut self.positions);
+            if self.positions.len() > crate::settings::MEDIA_POSITION_LIMIT {
+                let extra = self.positions.len() - crate::settings::MEDIA_POSITION_LIMIT;
+                self.positions.drain(0..extra);
+            }
         }
     }
 
@@ -135,14 +138,14 @@ impl MediaState {
 
     pub(super) fn accept(&mut self, mut snapshot: MediaSnapshot) -> Accepted {
         let was_playing = self.snapshot.playing;
-        let error = snapshot.error.clone();
-        if error.is_some() {
+        let has_error = snapshot.error.is_some();
+        if has_error {
             self.autoplay = false;
         }
-        let ended = error.is_none() && was_playing && snapshot.ended;
+        let ended = !has_error && was_playing && snapshot.ended;
         snapshot.volume = self.snapshot.volume;
         self.snapshot = snapshot;
-        if let Some(err) = error {
+        if let Some(err) = self.snapshot.error.clone() {
             return Accepted::Error(err);
         }
         if ended {
@@ -264,12 +267,12 @@ pub(super) fn apply_media_snapshot(
     {
         return;
     }
-    let ended_path = snapshot.path.clone();
     match model.media_state.accept(snapshot) {
         Accepted::Error(error) => {
             model.error = Some(error);
         }
         Accepted::Ended => {
+            let ended_path = model.media_state.snapshot().path.clone();
             model.media_state.remove_position(&ended_path);
             if !step_media_inner(model, store, Direction::Next, true, false) {
                 save_settings(model, store);
