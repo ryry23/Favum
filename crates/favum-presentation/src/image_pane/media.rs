@@ -26,7 +26,9 @@ impl Viewer {
             }
         });
         self.service.request_images(&[], &[], Vec::new());
-        let media = self.service.view_model().media().clone();
+        let mut media = self.service.view_model().media().clone();
+        // Release this local Arc reference before media_image consumes the frame via Arc::try_unwrap.
+        media.bgra = None;
         let media_error = media.error.as_ref().map(|e| e.to_string());
         if let Some(error) = media_error.or_else(|| self.service.view_model().error()) {
             self.image_pane

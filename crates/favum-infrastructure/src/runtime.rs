@@ -109,7 +109,9 @@ impl EffectRunner for Runtime {
         events.extend(self.backend.poll());
         let snapshot = self.backend.media_snapshot();
         if media_changed(self.last_media.as_ref(), &snapshot) {
-            self.last_media = Some(snapshot.clone());
+            let mut tracked = snapshot.clone();
+            tracked.bgra = None;
+            self.last_media = Some(tracked);
             events.push(BackgroundEvent::Media(snapshot));
         }
         events

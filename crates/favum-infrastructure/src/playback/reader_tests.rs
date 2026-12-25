@@ -338,7 +338,7 @@ fn delayed_starts_keep_audio_and_video_within_one_frame() {
 
     let aligned = write_temp_avi("aligned.avi", &test_avi(0, 0));
     let mut opened = Opened::open(&aligned).expect("aligned avi");
-    assert!(opened.video_info().2.is_some());
+    assert!(opened.take_video_info().2.is_some());
     opened.fill_audio().unwrap();
     let audio = opened.audio.as_ref().expect("aligned audio");
     let pending = pending_bytes(&opened);
@@ -350,7 +350,7 @@ fn delayed_starts_keep_audio_and_video_within_one_frame() {
 
     let audio_delay = write_temp_avi("audio-delay.avi", &test_avi(0, 11_025));
     let mut opened = Opened::open(&audio_delay).expect("audio delay avi");
-    assert!(opened.video_info().2.is_some());
+    assert!(opened.take_video_info().2.is_some());
     opened.fill_audio().unwrap();
     let audio = opened.audio.as_ref().expect("delayed audio");
     let pending = pending_bytes(&opened);
@@ -362,9 +362,9 @@ fn delayed_starts_keep_audio_and_video_within_one_frame() {
 
     let video_delay = write_temp_avi("video-delay.avi", &test_avi(5, 0));
     let mut opened = Opened::open(&video_delay).expect("video delay avi");
-    assert!(opened.video_info().2.is_none());
+    assert!(opened.take_video_info().2.is_none());
     opened.present_due_video(0.5, 32).unwrap();
-    assert!(opened.video_info().2.is_some());
+    assert!(opened.take_video_info().2.is_some());
     opened.fill_audio().unwrap();
     let audio = opened.audio.as_ref().expect("video delay audio");
     let pending = pending_bytes(&opened);

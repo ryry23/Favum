@@ -131,7 +131,11 @@ impl MediaPlayer {
         let _ = self.tx.send(Command::Volume(volume));
     }
     pub fn snapshot(&self) -> MediaSnapshot {
-        self.snapshot.lock().unwrap().clone()
+        let mut guard = self.snapshot.lock().unwrap();
+        let bgra = guard.bgra.take();
+        let mut snap = guard.clone();
+        snap.bgra = bgra;
+        snap
     }
 }
 
