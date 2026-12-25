@@ -53,6 +53,7 @@ pub struct Viewer {
     home: Entity<home::HomeState>,
     seek: Entity<seek_bar::SeekBar>,
     volume: Entity<volume::VolumePopup>,
+    window_move_from: Option<(f32, f32)>,
     _wake: Task<()>,
 }
 
@@ -114,6 +115,7 @@ impl Viewer {
             home: cx.new(|_| home::HomeState::default()),
             seek,
             volume,
+            window_move_from: None,
             _wake: wake,
         }
     }
