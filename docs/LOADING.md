@@ -2,7 +2,7 @@
 
 現行のフォルダ取得、デコード、先読み、キャッシュ、ドキュメント・再生エンジン。入口は [SPEC.md](SPEC.md)、責務・モジュール配置は [ARCHITECTURE.md](ARCHITECTURE.md)。
 
-目次: [フォルダ取得・並列制御](#フォルダ取得並列制御) / [デコード・縮小・上限値](#デコード縮小上限値) / [先読み・CPU 画像キャッシュ](#先読みcpu-画像キャッシュ) / [書籍（ドキュメント）](#書籍ドキュメント) / [動画・音声再生エンジン](#動画音声再生エンジン)
+目次: [フォルダ取得・並列制御](#フォルダ取得並列制御) / [デコード・縮小・上限値](#デコード縮小上限値) / [先読み・CPU 画像キャッシュ](#先読みcpu-画像キャッシュ) / [書籍（ドキュメント）](#書籍ドキュメント) / [動画・音声再生エンジン](#動画音声再生エンジン) / [検討済み・不採用とした最適化案](#検討済み不採用とした最適化案)
 
 ## フォルダ取得・並列制御
 
@@ -60,3 +60,13 @@
 - 準備と再生は UI スレッドで行わない。再生中の展開はいま見ている 1 件のみで、前後の動画・音声は先読みしない。映像フレームは画像の先読み経路や 1 GiB 画像キャッシュへ載せない。
 - Windows の Media Foundation と WASAPI を使用し、デコーダの DLL は配布物に入れない。音声はサンプル時刻に合わせて出力し、開始遅れ・隙間は無音にする（最大ギャップ補正 `MAX_GAP_SECONDS = 30.0`）。映像は再生位置に達してから出す。
 - **音声カバー画像**：`.mp3` `.wav` `.wma` `.m4a` `.aac` の埋め込み画像のみ対象。上限 `MAX_COVER_EDGE = 2048px`、`MAX_COVER_FILE_BYTES = 256 MiB`。
+
+## 検討済み・不採用とした最適化案
+
+2026-12-26 に `scripts/bench.ps1`（`release-fast` / `--test-threads=1`）で実測・検証し、不採用とした案の記録。同じ検証を繰り返さないための参照用。
+
+| 検討した案 | 対象 | 不採用の理由（実測値・制約） | 再検討の条件 |
+| --- | --- | --- | --- |
+| **JPEG の `zune-jpeg` 一本化（`jpeg-decoder` DCT 縮小の撤廃）** | `imaging/jpeg.rs` | `orig_long >= edge * 2` でも `zune-jpeg` でフルデコード＋`fast_image_resize` 縮小へ寄せたところ、`infra.decode_4k_jpeg_display` が **+62.9% 劣化**（22.154ms → 36.084ms）、`infra.decode_4k_jpeg_thumb` のピークメモリが **12 倍増**（2.3MB → 27.6MB）。`jpeg-decoder` の DCT 縮小（1/2, 1/4, 1/8）が速度・メモリともに優位。 | `zune-jpeg`（または純 Rust 後継デコーダー）に DCT 縮小展開 API が追加されたとき。 |
+| **リサイズフィルタの `CatmullRom` 化** | `imaging/raster.rs` | `FilterType::Bilinear` を `CatmullRom` へ変更したところ、`infra.decode_1080p_jpeg_thumb` が **+13.5%**、`infra.decode_4k_jpeg_thumb` が **+10.3%**、`infra.decode_4k_jpeg_display` が **+19.2% 劣化**（22.154ms → 26.404ms）。応答性優先の方針に合わないため `Bilinear` を維持。 | 画質設定を切り替える仕様を入れる場合、または SIMD 最適化等でコスト差が無視できるようになったとき。 |
+| **PDF（`hayro`）の `RenderCache` 静的キャッシュ共有** | `document/pdf.rs` | `hayro::RenderCache<'a>` が `&'a Pdf` へのライフタイムを持つ設計のため、`static` の `PDF_CACHE` 内で `Arc<Pdf>` と安全な Rust のまま同居できない（自己参照構造体が必要になる）。 | `hayro` の API が所有型または `'static` な `RenderCache` へ変更されたとき。 |
