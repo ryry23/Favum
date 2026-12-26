@@ -210,3 +210,32 @@ fn spread_cover_defaults_to_true_and_round_trips_false() {
     drop(store);
     std::fs::remove_dir_all(&dir).unwrap();
 }
+
+#[test]
+fn aborted_store_rejects_save_and_drops_pending_write() {
+    use favum_application::ports::SettingsStore;
+    let dir = std::env::temp_dir().join(format!("favum-abort-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&dir);
+    let mut store = FileSettingsStore::new(dir.clone());
+    store
+        .save(&AppSettings {
+            folder: Some("pending".into()),
+            ..Default::default()
+        })
+        .unwrap();
+    store.abort();
+    assert!(
+        store
+            .save(&AppSettings {
+                folder: Some("after".into()),
+                ..Default::default()
+            })
+            .is_err()
+    );
+    store.flush();
+    let writes = lock_unpoisoned(&store.0.slot.0).writes;
+    drop(store);
+    assert_eq!(writes, 0);
+    assert!(!dir.join("app-settings.ron").exists());
+    let _ = std::fs::remove_dir_all(&dir);
+}
