@@ -26,7 +26,7 @@ src/main.rs：具体的な実装を生成して接続する Composition Root
 
 - `src/main.rs` が `ViewerService`、`WorkerBackend`、`FileSettingsStore` を接続し、`WindowStateStore`（`infrastructure/window_state.rs`）経由でウィンドウ状態を復元・保存する。
 - `build.rs` は Windows の配布 EXE へ `assets/favum.ico` と Common Controls 6.0 マニフェストを埋め込む。
-- ビルドプロファイルは `dev`（`debug = "line-tables-only"`）、`release-fast`（`release` 継承、`lto = false`、`codegen-units = 16`）、`release`（`opt-level = "s"`、`strip = true`、`lto = "fat"`、`codegen-units = 1`）の 3 区分。`image` / `jpeg-decoder` / `zune-jpeg` / `zune-core` / `fast_image_resize` / `png` / `fdeflate` / `simd-adler32` / `crc32fast` / `image-webp` / `gif` / `weezl` / `tiff` / `hayro`（`hayro-interpret`・`hayro-syntax`・`vello_cpu`） / `flate2` / `miniz_oxide` / `zip` は全区分で `opt-level = 3`。`panic = "abort"` は使わない。
+- ビルドプロファイルは `dev` / `release-fast` / `release` の 3 区分（詳細設定と `opt-level = 3` 対象クレートは [TESTING.md](TESTING.md) を正本とする）。
 
 ## モジュール配置
 
@@ -47,9 +47,9 @@ src/main.rs：具体的な実装を生成して接続する Composition Root
 | `ids.rs` | `Epoch` / `VisitId` / `PreviewId` / `OpenId` の newtype |
 | `effect.rs`, `error.rs`, `ports/mod.rs`, `view_model.rs` | `Effect`、`ViewerError`、`BackgroundPort` 等、`ViewModel` |
 | `browsing/mod.rs`, `loading/mod.rs`, `navigation/mod.rs` | `BrowserState`（`hand_over`）、読み込み制御、`Navigation` |
-| `settings/mod.rs`, `settings/nav.rs` | `AppSettings`（`MEDIA_POSITION_LIMIT = 200`）、`NavExpand` |
+| `settings/mod.rs`, `settings/nav.rs` | `AppSettings`、`NavExpand` |
 | `viewing/service.rs` | `ViewerService`（生成・保存・選択中タブ参照・コマンド振り分け。`Deref` なし） |
-| `viewing/model.rs`, `viewing/state.rs`, `viewing/modal.rs`, `viewing/queries.rs`, `viewing/update.rs` | `Model`、`ViewerState`、`Modal`、参照ヘルパ、状態更新（`MAX_PENDING_COVERS = 8`） |
+| `viewing/model.rs`, `viewing/state.rs`, `viewing/modal.rs`, `viewing/queries.rs`, `viewing/update.rs` | `Model`、`ViewerState`、`Modal`、参照ヘルパ、状態更新 |
 | `viewing/tab.rs`, `viewing/tab_content.rs`, `viewing/media.rs`, `viewing/tree.rs`, `viewing/preview.rs` | `TabState`（`label` / `record_image`）、`TabContent`、`MediaState`、ツリー状態、`PreviewState` |
 | `viewing/background_tabs/{mod,tests}.rs` | `Tabs`（非選択タブ配列・`active`・`mru`・背面オープン待ち行列） |
 | `viewing/tabs/{mod,open}.rs`, `viewing/tabs/tests/` | `suspend → Tabs 操作 → activate / reveal_current / save` の段取り、新規タブ処理 |
@@ -62,7 +62,7 @@ src/main.rs：具体的な実装を生成して接続する Composition Root
 | パス | 責務 |
 | --- | --- |
 | `runtime.rs`, `window_state.rs`, `exe_icon.rs`, `bench.rs`, `perf.rs` | 実行補助、`window.ron` 読み書き、`.exe` 埋め込みアイコン取得、計測 |
-| `background/{mod,workers,image_pool,priority,timings,tests}.rs` | `WorkerBackend`、デコードワーカー（2〜4 本）・`COVER_WORKERS`（2 本）・独立プレビューワーカー（1 本）、重複排除キュー、バックグラウンド低優先度化 |
+| `background/{mod,workers,image_pool,priority,timings,tests}.rs` | `WorkerBackend`、デコード・カバー・独立プレビューワーカー、重複排除キュー、バックグラウンド低優先度化 |
 | `filesystem/{mod,natural,os,tests}.rs` | フォルダ走査、自然順比較、Explorer 起動・OS 連携 |
 | `imaging/{mod,header,jpeg,raster,row_binner,exif_thumb,gif,raw_preview,tests}.rs` | 画像ヘッダー解析・デコード・縮小（`fast_image_resize`）・JPEG 縮小展開・行縮小・EXIF サムネイル・GIF アニメ・RAW プレビュー・BGRA 変換 |
 | `document/{mod,epub,archive,pdf,cache,tests}.rs` | EPUB / ZIP・CBZ / PDF（`hayro`）フレーム取得、`PDF_CACHE` / `ZIP_CACHE` / `EpubIndex` キャッシュ |

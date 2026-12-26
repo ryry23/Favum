@@ -13,7 +13,7 @@
 | 閲覧タブ | `TabState` | 一覧・ホーム・画像・書籍・動画・音声を切り替え、履歴と閲覧位置を保持する単位 |
 | 仮の閲覧タブ | `pending_open` | フォルダ取得完了前にタブ列へ出す閲覧タブ。フォルダ種別、表示名は末尾フォルダ名。保存しない |
 | タブの中身 | `TabContent` | フォルダ一覧（`Folder`）、ホーム（`Home`）、画像（`Image`）、書籍（`Document`）、動画・音声（`Media`） |
-| タブ列 | `Tabs` | `background_tabs/mod.rs` の非選択タブ配列、`active`、`mru`、背面で開く待ち行列を保持する型 |
+| タブ列 | `Tabs` | 非選択タブ配列、`active`、`mru`、背面で開く待ち行列を保持する型 |
 | タブの選択履歴 | `Tabs.mru` | タブを閉じたときの戻り先を決める履歴。セッション内のみ保持 |
 | 起点フォルダ | `TabState.root` | タブの閲覧範囲の最上位 |
 | 一時起点 | `TabState.root`（ライブラリ外） | ライブラリ外のフォルダを開いたときの起点。サイドバーに追加・表示しない |
@@ -28,7 +28,7 @@
 | フォルダ内容 | `FolderContents` | 直下の子フォルダ、書籍、動画・音声、実行ファイル、順序付き画像一覧、取得エラー |
 | 書籍 | `documents` / `Document` | フォルダ内の EPUB・ZIP・CBZ・PDF。画像の送り順には含めない |
 | 動画・音声 | `media` / `Media` | フォルダ内の対応動画・音声。画像の送り順・書籍とは別 |
-| ジャケット画像 | `cover.rs` | 音声ファイルに埋め込まれたカバーアート画像 |
+| ジャケット画像 | `cover` | 音声ファイルに埋め込まれたカバーアート画像 |
 | 再生 | `playback` | 動画・音声の再生・停止・シーク処理 |
 | 再生状態 | `Playback` | 1 件の動画・音声の再生位置・時計・終了判定を保持する型（旧 `Session`） |
 | 再生位置履歴 | `media_positions` | 動画・音声の続きから再開するための記録（最大 200 件、`app-settings.ron` に保存） |
@@ -46,7 +46,7 @@
 | トラック | `TrackRect` | 横位置を閲覧位置・再生位置へ変換する範囲 |
 | 表示モード | `DisplayMode` | `Single`（1枚表示）、`ToLeft`（見開き・右開き）、`ToRight`（見開き・左開き） |
 | 一覧表示スタイル | `ListViewStyle` / `list_view_style` | フォルダ一覧の表示形式。`Tile`（正方形タイル、初期値）と `List`（ヘッダー付き行リスト） |
-| 列スタイルサイズ | `list_row_edge` | 列スタイル専用のサイズ段（96, 128, 160, 224, 320, 448, 560。初期値 224）。`thumbnail_edge` とは別管理 |
+| 列スタイルサイズ | `list_row_edge` | 列スタイル専用のサイズ段（段は `thumbnail_edge` と同じ、初期値 224）。`thumbnail_edge` とは別管理 |
 | 一覧行メタデータ | `ListItemMeta` | 列スタイルで非同期取得するサイズ・更新日時・音声タグ（アーティスト・アルバム・長さ） |
 | サムネイル枠 | `thumbnail_edge` | 一覧・ホームの 1 枠の一辺（96, 128, 160, 224, 320, 448, 560。初期値 224、間隔 6） |
 | 表紙を単独表示 | `spread_cover` | 見開きで先頭 1 枚を単独表示するか（初期値 `true`） |
@@ -56,23 +56,23 @@
 | 一覧取得状態 | `BrowserState` | フォルダ内容の取得結果、処理中要求、一覧世代 |
 | 一覧の引き継ぎ | `hand_over` | タブ切替時に走査済み内容・代表画像・ツリー分岐を旧タブから新タブへ移す操作 |
 | 代表画像 | `cover_image` | 子フォルダカードの先頭画像（書籍の「表紙」とは別） |
-| フォルダカード | `FolderCard` / `folder_card.rs` | 一覧・ホーム共用の代表画像／輪郭アイコン付きカード UI |
+| フォルダカード | `FolderCard` | 一覧・ホーム共用の代表画像／輪郭アイコン付きカード UI |
 | 次へ／前へ | `Direction::Next / Previous` | 現在の表示モードに沿った画像の移動 |
 | 選択中のタブ | `Model.tab` | いま操作している閲覧タブ |
 | タブ位置 | `active` | 表示順の中での選択中タブ番号 |
 | 保存するタブ | `SavedTab` | 再起動用のフォルダ、画像パス、一覧選択パス、スクロール量、戻り元、起点、ホーム判定 |
-| 本棚 | `Shelf` / `shelf.rs` | `bookmarks` / `roots` / `recent` の 3 つをまとめて保持するドメイン型（旧 `Library`） |
+| 本棚 | `Shelf` | `bookmarks` / `roots` / `recent` の 3 つをまとめて保持するドメイン型（旧 `Library`） |
 | ブックマーク | `bookmarks` | ショートカットフォルダ。ホーム上でドラッグ並び替え可 |
 | ライブラリ | `roots` | 「フォルダを開く…」/`Ctrl+O` で追加した起点フォルダ群 |
 | 最近開いたフォルダ | `recent` | 三本線メニュー「最近のフォルダ ▶」の新しい順最大 10 件 |
-| ホーム | `Home` / `HomeState` / `home/` | ブックマークとライブラリを一覧するトップ画面 |
+| ホーム | `Home` / `HomeState` | ブックマークとライブラリを一覧するトップ画面 |
 | サイドバー | `sidebar` | アクションバーとライブラリのフォルダツリー（幅はタブ間共有） |
-| アクションバー | `nav_tree/chrome.rs` | サイドバー最上端 36px の帯（「現在のフォルダへ移動」「すべて閉じる」「サイドバーをたたむ」） |
-| 上部固定表示 | `nav_tree/mod.rs` + `nav_tree/model.rs` | スクロールで外れた見出し・祖先フォルダを上部へ最大 5 行固定（Sticky Scroll） |
+| アクションバー | `NAV_ACTION_BAR` | サイドバー最上端 36px の帯（「現在のフォルダへ移動」「すべて閉じる」「サイドバーをたたむ」） |
+| 上部固定表示 | Sticky Scroll | スクロールで外れた見出し・祖先フォルダを上部へ最大 5 行固定 |
 | 新しいタブ | `NewHomeTab` | タブ列右端の「＋」ボタン |
 | ナビ開閉 | `NavExpand` | ライブラリで展開中の起点と起点ごとのサブフォルダ展開（タブ間共有） |
 | ツリー展開 | `expanded` | 起点内で開いているフォルダ |
-| パンくずバー | `breadcrumb.rs` | フォルダ一覧上部の 28px 相対パスバー（左端に栞トグル） |
+| パンくずバー | `breadcrumb` | フォルダ一覧上部の 36px 相対パスバー（左端に栞トグル） |
 | パンくず項目 | `Segment` | パンくずバーの各階層要素 |
 | シークバー | `seek_bar` | 画像表示領域下部の閲覧位置／再生位置バー |
 | 全画面 | fullscreen | OS の全画面状態（タブには保存せず最大化とも別） |
@@ -98,16 +98,16 @@
 | 画面用の値 | `ViewModel` | Presentation が読む読み取り専用の窓 |
 | 一時状態のリセット判定 | `Reset` / `reset_for` | `ViewerCommand` ごとにシーク・音量・タブホバーを消す判定 |
 | コマンド転送 | `forward` | 子 Entity の `ViewerCommand` を `Viewer::command` へ転送する補助関数 |
-| 画面の枠 | `Frame` | `layout/mod.rs` の GPUI 非依存な矩形構造体 |
-| 画像配置 | `Placement` | `image_pane/state.rs` のペイン配置範囲構造体 |
-| タブストリップ | `tab_strip/` | タブ幅計算・ドラッグ・ツールチップ・プレビュー・描画モジュール |
+| 画面の枠 | `Frame` | GPUI 非依存な矩形構造体 |
+| 画像配置 | `Placement` | ペイン配置範囲構造体 |
+| タブストリップ | `tab_strip` | タブ幅計算・ドラッグ・ツールチップ・プレビュー・描画モジュール |
 
 ## 命名規則
 
 - 型は `ViewerState` / `ViewerService` / `ViewerCommand`、機能フォルダは `viewing/` を使用する。
 - 設定は `Settings` に統一し、`Preferences` は使用しない。
 - 見開き組は `DisplayUnit` / `display_units` で扱う（`ToLeft`＝右開き、`ToRight`＝左開き）。
-- ドメインの型に `Page`・`Book`・`Pagination` を導入しない。「表紙」は書籍/先頭画像、「代表画像」は子フォルダカードの先頭画像と呼び分ける。
+- ドメインの型に `Page`・`Book`・`Pagination`・`Session` を導入しない。「表紙」は書籍/先頭画像、「代表画像」は子フォルダカードの先頭画像と呼び分ける。
 - `FolderContents` と `ImageList` を区別し、曖昧な `Listing`・`files` を業務モデル名にしない。
 - 旧保存形式キー（`favorites`、`opened`、`opened_root`、`opened_branches`、`favorites_list`、`opened_list`、`spread_folders`、`spread`）と `MouseWheelUnit::Page` は互換性のため `persistence/dto.rs` 等にのみ残す。
 - **ブックマーク**＝`bookmarks`、**ライブラリ**＝`roots`、**最近開いたフォルダ**＝`recent`、集合＝`Shelf`。「お気に入り」「指定フォルダ」は現行仕様では使わない。

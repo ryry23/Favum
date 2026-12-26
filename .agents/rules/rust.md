@@ -13,6 +13,6 @@ globs: "**/*.rs"
 - 世代、要求 ID、閲覧世代は `ids.rs` の newtype で受け渡す。`u64` に戻すのは保存形式と表示の直前だけ。
 - クレートをまたぐエラーに `String` を使わない。境界では `ViewerError` を使う。Infrastructure の内部ではモジュールごとのエラー enum を使ってよい。
 - 同じ事実を 2 つのフィールドに持たない。
-- 名前は `docs/GLOSSARY.md` に合わせる。設定は `Settings`。見開きの組は `DisplayUnit`。タブは `TabState`、選択中は `tab`、背面は `BackgroundTabs`。`Page`、`Book`、`Session`、`Listing`、`Preferences` は使わない。
+- 名前は `docs/GLOSSARY.md` に合わせる。設定は `Settings`。見開きの組は `DisplayUnit`。タブは `TabState`、選択中は `tab`、背面は `BackgroundTabs`。`Page`、`Book`、`Pagination`、`Session`、`Listing`、`Preferences`、`files`（業務モデル名として）は使わない。
 - `unsafe` は OS のウィンドウ操作（`presentation/window.rs`）、`.exe` アイコン取得（`infrastructure/exe_icon.rs`）、スレッド優先度設定（`infrastructure/background/priority.rs`）、`infrastructure/playback` の Media Foundation・音声出力・動画サムネイル取得、およびテスト用のアロケーション計測（`alloc_counter.rs`）に限る。ブロックの直前に、ハンドルの出どころとスレッドまたは不変条件を書いた `SAFETY` コメントを置く。
 - テストは対象の実装の隣に置く。複数ファイルにまたがる操作だけ `viewing/tests/` に残す。
