@@ -46,6 +46,7 @@ pub struct Model {
     pub(super) spread_cover: bool,
     pub(super) sidebar_visible: bool,
     pub(super) thumbnail_edge: u32,
+    pub(super) list_row_edge: u32,
     pub(super) picking: bool,
     pub(super) error: Option<ViewerError>,
     pub(super) loading: LoadingCoordinator,

@@ -189,6 +189,10 @@ impl<'a> ViewModel<'a> {
         self.service.thumbnail_edge()
     }
 
+    pub fn list_row_edge(&self) -> u32 {
+        self.service.list_row_edge()
+    }
+
     pub fn error(&self) -> Option<String> {
         self.service.error()
     }

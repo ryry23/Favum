@@ -62,6 +62,40 @@ impl ScrollbarMetrics {
     }
 }
 
+pub(crate) const MIN_COL_WIDTH: f32 = 56.;
+pub(crate) const MAX_COL_WIDTH: f32 = 220.;
+
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub(crate) struct ListColWidths {
+    pub(crate) extra: f32,
+    pub(crate) size: f32,
+    pub(crate) date: f32,
+}
+
+impl Default for ListColWidths {
+    fn default() -> Self {
+        // Keep right-side metadata columns compact so the left name/tag column gets maximum space.
+        Self {
+            extra: 76.,
+            size: 76.,
+            date: 92.,
+        }
+    }
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum ListColKind {
+    Extra,
+    Size,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq)]
+struct ColDrag {
+    kind: ListColKind,
+    start_x: f32,
+    start_width: f32,
+}
+
 pub(crate) struct Browser {
     columns: usize,
     page_rows: usize,
@@ -77,6 +111,8 @@ pub(crate) struct Browser {
     hovered: Option<usize>,
     scrollbar: Option<ScrollbarMetrics>,
     scrollbar_drag: Option<f32>,
+    col_widths: ListColWidths,
+    col_drag: Option<ColDrag>,
 }
 impl Browser {
     pub(crate) fn columns(&self) -> usize {
@@ -238,6 +274,48 @@ impl Browser {
     pub(crate) fn thumbnail_wheel_steps(&mut self, y: f32, precise: bool) -> i32 {
         layout::thumbnail_scroll_steps(&mut self.thumbnail_wheel, y, precise)
     }
+    pub(crate) fn col_widths(&self) -> ListColWidths {
+        self.col_widths
+    }
+    pub(crate) fn is_dragging_col(&self) -> bool {
+        self.col_drag.is_some()
+    }
+    pub(crate) fn start_col_drag(&mut self, kind: ListColKind, x: f32) {
+        let start_width = match kind {
+            ListColKind::Extra => self.col_widths.extra,
+            ListColKind::Size => self.col_widths.size,
+        };
+        self.col_drag = Some(ColDrag {
+            kind,
+            start_x: x,
+            start_width,
+        });
+    }
+    pub(crate) fn drag_col(&mut self, x: f32) -> bool {
+        let Some(drag) = self.col_drag else {
+            return false;
+        };
+        // Right-aligned columns widen when dragged left and narrow when dragged right.
+        let next = (drag.start_width - (x - drag.start_x)).clamp(MIN_COL_WIDTH, MAX_COL_WIDTH);
+        match drag.kind {
+            ListColKind::Extra => {
+                if (self.col_widths.extra - next).abs() < 0.5 {
+                    return false;
+                }
+                self.col_widths.extra = next;
+            }
+            ListColKind::Size => {
+                if (self.col_widths.size - next).abs() < 0.5 {
+                    return false;
+                }
+                self.col_widths.size = next;
+            }
+        }
+        true
+    }
+    pub(crate) fn stop_col_drag(&mut self) -> bool {
+        self.col_drag.take().is_some()
+    }
 }
 impl Default for Browser {
     fn default() -> Self {
@@ -256,6 +334,8 @@ impl Default for Browser {
             hovered: None,
             scrollbar: None,
             scrollbar_drag: None,
+            col_widths: ListColWidths::default(),
+            col_drag: None,
         }
     }
 }

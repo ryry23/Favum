@@ -1,5 +1,6 @@
 use crate::{Viewer, icons, text, theme, ui};
 use favum_application::viewing::{ViewerCommand, ViewerService};
+use favum_domain::viewing::ListViewStyle;
 use gpui::{
     App, Context, Div, InteractiveElement, MouseButton, ParentElement, StatefulInteractiveElement,
     Styled, Window, div, px, rgb,
@@ -199,7 +200,8 @@ pub(super) fn render_breadcrumb_view(
         disabled,
     } = props;
     const TOGGLE_WIDTH: f32 = 24.;
-    let (hidden, shown) = split_segments(segments, (width - TOGGLE_WIDTH).max(0.));
+    const SWITCHER_WIDTH: f32 = 64.;
+    let (hidden, shown) = split_segments(segments, (width - TOGGLE_WIDTH - SWITCHER_WIDTH).max(0.));
     let current_path = segments.last().map(|s| s.path.clone());
     let mut row = div()
         .h(px(HEIGHT))
@@ -315,7 +317,11 @@ pub(super) fn render_breadcrumb_view(
     row
 }
 
-pub(super) fn render_breadcrumb(props: BreadcrumbProps<'_>, cx: &mut Context<Viewer>) -> Div {
+pub(super) fn render_breadcrumb(
+    props: BreadcrumbProps<'_>,
+    view_style: ListViewStyle,
+    cx: &mut Context<Viewer>,
+) -> Div {
     let view = cx.entity().downgrade();
     let toggle_view = view.clone();
     let ellipsis_view = view.clone();
@@ -324,7 +330,8 @@ pub(super) fn render_breadcrumb(props: BreadcrumbProps<'_>, cx: &mut Context<Vie
     let can_act = |v: &Viewer, window: &Window| {
         v.menu.is_none() && !v.service.view_model().is_picking() && !window.is_fullscreen()
     };
-    render_breadcrumb_view(
+    let disabled = props.disabled;
+    let bar = render_breadcrumb_view(
         props,
         move |target, window, cx| {
             let _ = toggle_view.update(cx, |v, cx| {
@@ -365,7 +372,81 @@ pub(super) fn render_breadcrumb(props: BreadcrumbProps<'_>, cx: &mut Context<Vie
                 v.command(ViewerCommand::BackgroundFolder(target), cx);
             });
         },
-    )
+    );
+    bar.child(div().flex_1().min_w_0())
+        .child(view_style_switcher(view_style, disabled, cx))
+}
+
+fn view_style_switcher(current: ListViewStyle, disabled: bool, cx: &mut Context<Viewer>) -> Div {
+    let button =
+        |id: &'static str, icon: &'static str, label: &'static str, style: ListViewStyle| {
+            let active = current == style;
+            let mut btn = div()
+                .id(id)
+                .w(px(24.))
+                .h_full()
+                .rounded(px(3.))
+                .flex()
+                .items_center()
+                .justify_center()
+                .font_family(theme::FONT_ICON)
+                .text_size(px(11.))
+                .bg(rgb(if active {
+                    theme::bg_active()
+                } else {
+                    theme::bg_sidebar()
+                }))
+                .text_color(rgb(if active {
+                    theme::text_white()
+                } else {
+                    theme::text_muted()
+                }))
+                .child(icon);
+            if !disabled {
+                btn = btn
+                    .cursor_pointer()
+                    .hover(move |s| {
+                        s.bg(rgb(if active {
+                            theme::bg_active()
+                        } else {
+                            theme::bg_hover()
+                        }))
+                        .text_color(rgb(theme::text_primary()))
+                    })
+                    .tooltip(move |_, cx| ui::tip_view(label, cx))
+                    .on_mouse_down(
+                        MouseButton::Left,
+                        cx.listener(move |v, _, _, cx| {
+                            cx.stop_propagation();
+                            v.command(ViewerCommand::SetListViewStyle(style), cx);
+                        }),
+                    );
+            }
+            btn
+        };
+    div()
+        .flex_none()
+        .flex()
+        .items_center()
+        .h(px(20.))
+        .p(px(2.))
+        .gap(px(2.))
+        .rounded(px(5.))
+        .bg(rgb(theme::bg_sidebar()))
+        .border_1()
+        .border_color(rgb(theme::border_subtle()))
+        .child(button(
+            "breadcrumb-view-tile",
+            "\u{f0e2}",
+            text::VIEW_TILE,
+            ListViewStyle::Tile,
+        ))
+        .child(button(
+            "breadcrumb-view-list",
+            "\u{e8fd}",
+            text::VIEW_LIST,
+            ListViewStyle::List,
+        ))
 }
 
 #[cfg(test)]

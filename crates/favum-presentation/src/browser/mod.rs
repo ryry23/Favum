@@ -1,4 +1,4 @@
-mod list_row;
+pub(crate) mod list_row;
 mod state;
 mod tile;
 
@@ -30,6 +30,7 @@ impl Viewer {
         let bookmarked = segments
             .last()
             .is_some_and(|s| self.service.view_model().is_bookmarked(&s.path));
+        let view_style = self.service.view_model().list_view_style();
         let bar = div()
             .absolute()
             .left(px(split))
@@ -43,6 +44,7 @@ impl Viewer {
                     bookmarked,
                     disabled: self.service.view_model().is_picking(),
                 },
+                view_style,
                 cx,
             ));
         (title_bar::HEIGHT + breadcrumb::HEIGHT, Some(bar))
@@ -106,6 +108,25 @@ impl Viewer {
         })
         .detach();
     }
+    fn browse_home_frame(
+        &mut self,
+        split: f32,
+        width: f32,
+        h: f32,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) -> Div {
+        let height = (h - title_bar::HEIGHT).max(0.);
+        div()
+            .absolute()
+            .left(px(split))
+            .top(px(title_bar::HEIGHT))
+            .right_0()
+            .bottom_0()
+            .overflow_hidden()
+            .child(self.render_home(split, width, height, window, cx))
+    }
+
     pub(super) fn browse(
         &mut self,
         w: f32,
@@ -128,26 +149,28 @@ impl Viewer {
         }
         let width = (w - split).max(1.);
         if self.service.view_model().is_home() {
-            let height = (h - title_bar::HEIGHT).max(0.);
-            return pane.child(
-                div()
-                    .absolute()
-                    .left(px(split))
-                    .top(px(title_bar::HEIGHT))
-                    .right_0()
-                    .bottom_0()
-                    .overflow_hidden()
-                    .child(self.render_home(split, width, height, window, cx)),
-            );
+            return pane.child(self.browse_home_frame(split, width, h, window, cx));
         }
-        let (top, crumb) = self.browser_breadcrumb(split, width, cx);
+        let (crumb_top, crumb) = self.browser_breadcrumb(split, width, cx);
         pane = pane.children(crumb);
-        let height = (h - top).max(0.);
         let style = self.service.view_model().list_view_style();
         let is_list = style == favum_domain::viewing::ListViewStyle::List;
-        let edge = self.service.view_model().thumbnail_edge();
+        let top = if is_list {
+            let cols = self.browser.read(cx).col_widths();
+            pane = pane.child(self.list_header(split, crumb_top, cols, cx));
+            crumb_top + list_row::HEADER_HEIGHT
+        } else {
+            crumb_top
+        };
+        let height = (h - top).max(0.);
+        let edge = if is_list {
+            self.service.view_model().list_row_edge()
+        } else {
+            self.service.view_model().thumbnail_edge()
+        };
+        let (list_thumb, list_row_height, list_pitch) = list_row::row_metrics(edge);
         let (pitch, columns) = if is_list {
-            (list_row::ROW_PITCH, 1)
+            (list_pitch, 1)
         } else {
             let pitch = favum_application::settings::thumbnail_pitch(edge);
             (pitch, ((width / pitch).floor() as usize).max(1))
@@ -163,7 +186,7 @@ impl Viewer {
             .browser
             .update(cx, |b, _| b.update_scrollbar(total_height, height, top));
         let request_edge = if is_list {
-            layout::thumbnail_request(96., window.scale_factor())
+            layout::thumbnail_request(list_thumb.max(96.), window.scale_factor())
         } else {
             layout::thumbnail_request(edge as f32, window.scale_factor())
         };
@@ -187,20 +210,23 @@ impl Viewer {
             if count == 0 {
                 grid = grid.child(empty_list_message(c.error.clone()));
             }
+            let row_layout = is_list.then(|| list_row::ListRowLayout {
+                width,
+                offset: grid_layout.offset,
+                thumb: list_thumb,
+                row_height: list_row_height,
+                pitch: list_pitch,
+                request_edge,
+                cols: self.browser.read(cx).col_widths(),
+            });
             for i in range {
                 let item = TileItem {
                     index: i,
                     is_selected: selected == Some(i),
                 };
-                let element = if is_list {
-                    let row_layout = list_row::ListRowLayout {
-                        width,
-                        offset: grid_layout.offset,
-                        request_edge,
-                    };
-                    self.list_row_item(&c, item, &row_layout, &mut image_wanted, cx)
-                } else {
-                    self.thumbnail_tile(&c, item, &grid_layout, &mut image_wanted, cx)
+                let element = match &row_layout {
+                    Some(layout) => self.list_row_item(&c, item, layout, &mut image_wanted, cx),
+                    None => self.thumbnail_tile(&c, item, &grid_layout, &mut image_wanted, cx),
                 };
                 if let Some(el) = element {
                     grid = grid.child(el);

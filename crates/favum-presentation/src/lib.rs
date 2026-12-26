@@ -191,20 +191,38 @@ impl Viewer {
         {
             return;
         }
-        let old = self.service.view_model().thumbnail_edge();
-        if edge == old {
-            return;
+        let is_list = self.service.view_model().list_view_style()
+            == favum_domain::viewing::ListViewStyle::List;
+        if is_list {
+            let old = self.service.view_model().list_row_edge();
+            if edge == old {
+                return;
+            }
+            let (_, _, old_pitch) = browser::list_row::row_metrics(old);
+            let (_, _, new_pitch) = browser::list_row::row_metrics(edge);
+            self.browser
+                .update(cx, |b, _| b.anchor_offset(old_pitch, new_pitch));
+            self.command(ViewerCommand::SetListRowEdge(edge), cx);
+        } else {
+            let old = self.service.view_model().thumbnail_edge();
+            if edge == old {
+                return;
+            }
+            self.browser.update(cx, |b, _| {
+                b.anchor_offset(thumbnail_pitch(old), thumbnail_pitch(edge))
+            });
+            self.command(ViewerCommand::SetThumbnailEdge(edge), cx);
         }
-        self.browser.update(cx, |b, _| {
-            b.anchor_offset(thumbnail_pitch(old), thumbnail_pitch(edge))
-        });
-        self.command(ViewerCommand::SetThumbnailEdge(edge), cx);
     }
     fn step_thumbnails(&mut self, delta: i32, cx: &mut Context<Self>) {
-        self.apply_thumbnail_edge(
-            step_thumbnail_edge(self.service.view_model().thumbnail_edge(), delta),
-            cx,
-        );
+        let current = if self.service.view_model().list_view_style()
+            == favum_domain::viewing::ListViewStyle::List
+        {
+            self.service.view_model().list_row_edge()
+        } else {
+            self.service.view_model().thumbnail_edge()
+        };
+        self.apply_thumbnail_edge(step_thumbnail_edge(current, delta), cx);
     }
     /// `Some` consumes the scroll so the list does not move. `None` leaves it alone.
     fn thumbnail_wheel_steps(
