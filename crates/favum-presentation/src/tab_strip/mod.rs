@@ -12,6 +12,7 @@ use metrics::{
 pub(crate) use metrics::{
     TAB_HIGHLIGHT, TAB_NEW, TabDrag, TabPreview, added_tab_index, highlight_after_close,
     highlight_after_move, tab_highlight_active, tab_margin, tab_tip_ready, tab_width,
+    visual_tab_order,
 };
 
 fn tab_icon(kind: TabKind, active: bool, icon_size: f32) -> Div {
@@ -237,7 +238,10 @@ impl Viewer {
                 }),
             );
         if dragging {
-            tab = tab.opacity(0.45);
+            tab = tab
+                .opacity(0.6)
+                .border_t_2()
+                .border_color(rgb(theme::sand()));
         }
         tab = if active {
             tab.bg(rgb(theme::bg_list()))

@@ -346,7 +346,8 @@ pub(super) fn title_bar(viewer: &Viewer, window: &Window, cx: &mut Context<Viewe
             (tb.drag.is_none(), tb.hover_tab, tb.tip_at)
         };
         let now = Instant::now();
-        for index in 0..count {
+        let order = tab_strip::visual_tab_order(count, viewer.title_bar.read(cx).drag.as_ref());
+        for index in order {
             if drag_none
                 && hover_tab == Some(index)
                 && tab_tip_ready(tip_at, now)
@@ -363,20 +364,6 @@ pub(super) fn title_bar(viewer: &Viewer, window: &Window, cx: &mut Context<Viewe
                 tip = Some(card);
             }
             bar = bar.child(viewer.tab_button(index, size, margin, cx));
-        }
-        if let Some(drag) = &viewer.title_bar.read(cx).drag
-            && let Some(slot) = drag.slot
-            && drag.destination().is_some()
-        {
-            bar = bar.child(
-                div()
-                    .absolute()
-                    .left(px(split + step * slot as f32 - margin / 2. - 1.))
-                    .top(px(3.))
-                    .w(px(2.))
-                    .h(px(HEIGHT - 6.))
-                    .bg(rgb(theme::sand())),
-            );
         }
     }
     bar = bar.child(new_home_tab_button(

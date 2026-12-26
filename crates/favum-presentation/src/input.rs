@@ -119,6 +119,21 @@ impl Viewer {
                 cx.notify();
             }
         }
+        if self.sidebar.read(cx).is_dragging_root() {
+            if left_pressed {
+                let y = f32::from(e.position.y);
+                let count = self.service.view_model().roots().count();
+                let list_top = title_bar::HEIGHT + 28.;
+                if self
+                    .sidebar
+                    .update(cx, |s, _| s.update_root_drag(y, list_top, 28., count))
+                {
+                    cx.notify();
+                }
+            } else if self.sidebar.update(cx, |s, _| s.cancel_root_drag()) {
+                cx.notify();
+            }
+        }
         if left_pressed {
             if self.home.update(cx, |h, _| {
                 h.handle_mouse_move(f32::from(e.position.x), f32::from(e.position.y))
@@ -167,6 +182,12 @@ impl Viewer {
         };
         self.browser.update(cx, |b, _| b.stop_scrollbar_drag());
         self.sidebar.update(cx, |s, _| s.stop_resizing());
+        if let Some(cmd) = self.sidebar.update(cx, |s, _| s.finish_root_drag()) {
+            if let Some(cmd) = cmd {
+                self.command(cmd, cx);
+            }
+            cx.notify();
+        }
         if let Some((is_bookmark, from, to)) = self.home.update(cx, |h, _| h.handle_mouse_up()) {
             let cmd = if is_bookmark {
                 ViewerCommand::MoveBookmark(from, to)
@@ -198,6 +219,10 @@ impl Viewer {
             return;
         }
         if self.title_bar.update(cx, |t, _| t.cancel_drag()) {
+            cx.notify();
+            return;
+        }
+        if self.sidebar.update(cx, |s, _| s.cancel_root_drag()) {
             cx.notify();
             return;
         }
