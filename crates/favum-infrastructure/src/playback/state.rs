@@ -1,6 +1,6 @@
-use super::{PlaybackError, engine, is_media};
 #[cfg(windows)]
-use super::{cover, reader};
+use super::cover;
+use super::{PlaybackError, engine, is_media};
 use favum_application::{ids::Generation, ports::MediaSnapshot};
 use std::{
     path::{Path, PathBuf},
@@ -24,7 +24,7 @@ pub(super) struct Playback {
     artist: Option<String>,
     album: Option<String>,
     #[cfg(windows)]
-    inner: reader::Opened,
+    inner: engine::OpenedSession,
     clock: Option<Instant>,
     clock_origin: f64,
     #[cfg(windows)]
@@ -87,7 +87,7 @@ impl Playback {
     pub(super) fn ended(&self) -> bool {
         #[cfg(windows)]
         {
-            self.inner.ended
+            self.inner.ended()
         }
         #[cfg(not(windows))]
         {
@@ -97,7 +97,7 @@ impl Playback {
 
     pub(super) fn play(&mut self) -> Result<(), PlaybackError> {
         #[cfg(windows)]
-        self.inner.start_audio()?;
+        self.inner.start()?;
         self.playing = true;
         self.clock = Some(Instant::now());
         self.clock_origin = self.position;
@@ -115,7 +115,7 @@ impl Playback {
         #[cfg(windows)]
         {
             self.audio_clock_origin = None;
-            self.inner.pause_audio();
+            self.inner.pause();
         }
     }
 
@@ -151,7 +151,11 @@ impl Playback {
                 &mut self.width,
                 &mut self.height,
             )?;
-            if self.inner.ended {
+            let d = self.inner.duration();
+            if d > 0. {
+                self.duration = d;
+            }
+            if self.inner.ended() {
                 if self.duration > 0. {
                     self.position = self.duration;
                 }
@@ -226,7 +230,7 @@ pub(super) fn open_playback(
         let mut playback = Playback {
             generation,
             path: path.to_path_buf(),
-            duration: opened.duration,
+            duration: opened.duration(),
             position: 0.,
             playing: false,
             has_video,

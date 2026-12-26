@@ -14,6 +14,8 @@ mod engine;
 #[cfg(windows)]
 mod mf;
 #[cfg(windows)]
+mod mpv_engine;
+#[cfg(windows)]
 mod reader;
 mod state;
 #[cfg(windows)]
