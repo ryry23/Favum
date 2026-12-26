@@ -48,10 +48,10 @@ pub(crate) fn with_zip<T>(
     let cached = {
         let mut pool = ZIP_CACHE.lock().unwrap();
         pool.iter()
-            .position(|(cached_path, cached_stamp, _)| {
+            .rposition(|(cached_path, cached_stamp, _)| {
                 cached_path == path && *cached_stamp == stamp
             })
-            .map(|idx| pool.swap_remove(idx))
+            .map(|idx| pool.remove(idx))
     };
     let mut archive = match cached {
         Some((_, _, archive)) => archive,
@@ -62,11 +62,12 @@ pub(crate) fn with_zip<T>(
         let mut pool = ZIP_CACHE.lock().unwrap();
         if ZIP_CACHE_GEN.load(Ordering::Acquire) == generation {
             pool.retain(|(cached_path, cached_stamp, _)| {
-                cached_path == path && *cached_stamp == stamp
+                cached_path != path || *cached_stamp == stamp
             });
-            if pool.len() < MAX_ZIP_POOL {
-                pool.push((path.to_path_buf(), stamp, archive));
+            if pool.len() >= MAX_ZIP_POOL {
+                pool.remove(0);
             }
+            pool.push((path.to_path_buf(), stamp, archive));
         }
     }
     result

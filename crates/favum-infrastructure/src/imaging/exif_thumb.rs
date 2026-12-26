@@ -25,37 +25,56 @@ fn read_u32(bytes: &[u8], offset: usize, le: bool) -> Option<u32> {
     })
 }
 
-/// Finds the first APP1 `Exif\0\0` payload inside a JPEG byte slice.
-fn find_exif_tiff(jpeg: &[u8]) -> Option<&[u8]> {
+type ExifProbe<T> = (T, Option<(u32, u32)>);
+
+fn is_sof_marker(marker: u8) -> bool {
+    matches!(
+        marker,
+        0xC0..=0xC3 | 0xC5..=0xC7 | 0xC9..=0xCB | 0xCD..=0xCF
+    )
+}
+
+/// Finds the first APP1 `Exif\0\0` payload and main SOF dimensions inside a JPEG byte slice.
+fn find_exif_tiff(jpeg: &[u8]) -> Option<ExifProbe<&[u8]>> {
     if jpeg.get(0..2)? != [0xFF, 0xD8] {
         return None;
     }
     let mut pos = 2;
+    let mut tiff: Option<&[u8]> = None;
+    let mut dims: Option<(u32, u32)> = None;
     while pos + 4 <= jpeg.len() {
         if jpeg[pos] != 0xFF {
-            return None;
+            break;
         }
         let marker = jpeg[pos + 1];
         if marker == 0xDA || marker == 0xD9 {
-            return None;
+            break;
         }
         let len = usize::from(u16::from_be_bytes([jpeg[pos + 2], jpeg[pos + 3]]));
         if len < 2 || pos + 2 + len > jpeg.len() {
-            return None;
+            break;
         }
-        if marker == 0xE1 {
-            let payload = &jpeg[pos + 4..pos + 2 + len];
-            if payload.starts_with(b"Exif\0\0") {
-                return payload.get(6..);
+        let payload = &jpeg[pos + 4..pos + 2 + len];
+        if marker == 0xE1 && tiff.is_none() && payload.starts_with(b"Exif\0\0") {
+            tiff = payload.get(6..);
+        } else if is_sof_marker(marker) && dims.is_none() && payload.len() >= 5 {
+            let height = u32::from(u16::from_be_bytes([payload[1], payload[2]]));
+            let width = u32::from(u16::from_be_bytes([payload[3], payload[4]]));
+            if width > 0 && height > 0 {
+                dims = Some((width, height));
             }
+        }
+        if tiff.is_some() && dims.is_some() {
+            break;
         }
         pos += 2 + len;
     }
-    None
+    Some((tiff?, dims))
 }
 
-/// Finds the first APP1 `Exif\0\0` payload inside a JPEG file without reading the whole file.
-fn read_exif_tiff_file(path: &Path) -> Option<Vec<u8>> {
+/// Finds the first APP1 `Exif\0\0` payload and main SOF dimensions inside a JPEG file
+/// without reading the whole file.
+fn read_exif_tiff_file(path: &Path) -> Option<ExifProbe<Vec<u8>>> {
     let mut file = std::io::BufReader::with_capacity(8192, File::open(path).ok()?);
     let mut soi = [0u8; 2];
     file.read_exact(&mut soi).ok()?;
@@ -63,40 +82,63 @@ fn read_exif_tiff_file(path: &Path) -> Option<Vec<u8>> {
         return None;
     }
     let mut header = [0u8; 4];
+    let mut tiff: Option<Vec<u8>> = None;
+    let mut dims: Option<(u32, u32)> = None;
     loop {
         if file.read_exact(&mut header).is_err() {
-            return None;
+            break;
         }
         if header[0] != 0xFF {
-            return None;
+            break;
         }
         let marker = header[1];
         if marker == 0xDA || marker == 0xD9 {
-            return None;
+            break;
         }
         let len = usize::from(u16::from_be_bytes([header[2], header[3]]));
         if len < 2 {
-            return None;
+            break;
         }
         let payload_len = len - 2;
-        if marker == 0xE1 && payload_len >= 6 {
+        if marker == 0xE1 && tiff.is_none() && payload_len >= 6 {
             let mut prefix = [0u8; 6];
-            file.read_exact(&mut prefix).ok()?;
+            if file.read_exact(&mut prefix).is_err() {
+                break;
+            }
             if &prefix == b"Exif\0\0" {
-                let mut tiff = vec![0u8; payload_len - 6];
-                file.read_exact(&mut tiff).ok()?;
-                return Some(tiff);
+                let mut buf = vec![0u8; payload_len - 6];
+                if file.read_exact(&mut buf).is_err() {
+                    break;
+                }
+                tiff = Some(buf);
+            } else {
+                let skip = (payload_len - 6) as i64;
+                if file.seek(SeekFrom::Current(skip)).is_err() {
+                    break;
+                }
             }
-            let skip = (payload_len - 6) as i64;
-            if file.seek(SeekFrom::Current(skip)).is_err() {
-                return None;
+        } else if is_sof_marker(marker) && dims.is_none() && payload_len >= 5 {
+            let mut sof = [0u8; 5];
+            if file.read_exact(&mut sof).is_err() {
+                break;
             }
-            continue;
+            let height = u32::from(u16::from_be_bytes([sof[1], sof[2]]));
+            let width = u32::from(u16::from_be_bytes([sof[3], sof[4]]));
+            if width > 0 && height > 0 {
+                dims = Some((width, height));
+            }
+            let rem = (payload_len - 5) as i64;
+            if rem > 0 && file.seek(SeekFrom::Current(rem)).is_err() {
+                break;
+            }
+        } else if file.seek(SeekFrom::Current(payload_len as i64)).is_err() {
+            break;
         }
-        if file.seek(SeekFrom::Current(payload_len as i64)).is_err() {
-            return None;
+        if tiff.is_some() && dims.is_some() {
+            break;
         }
     }
+    Some((tiff?, dims))
 }
 
 /// Extracts `(thumbnail_jpeg_bytes, ifd0_orientation)` from an EXIF TIFF payload.
@@ -163,9 +205,17 @@ fn extract_exif_thumb_tiff(tiff: &[u8]) -> Option<(&[u8], Orientation)> {
     Some((thumb, orientation))
 }
 
+fn aspect_matches(main_w: u32, main_h: u32, thumb_w: u32, thumb_h: u32) -> bool {
+    let lhs = u64::from(main_w).saturating_mul(u64::from(thumb_h));
+    let rhs = u64::from(main_h).saturating_mul(u64::from(thumb_w));
+    let (hi, lo) = if lhs >= rhs { (lhs, rhs) } else { (rhs, lhs) };
+    lo > 0 && hi.saturating_mul(10) <= lo.saturating_mul(11)
+}
+
 fn decode_exif_thumb_bytes(
     thumb: &[u8],
     orientation: Orientation,
+    main_dims: Option<(u32, u32)>,
     edge: u32,
 ) -> Option<DynamicImage> {
     let mut limits = Limits::default();
@@ -179,28 +229,33 @@ fn decode_exif_thumb_bytes(
     if long < edge / 2 {
         return None;
     }
+    if let Some((mw, mh)) = main_dims
+        && !aspect_matches(mw, mh, img.width(), img.height())
+    {
+        return None;
+    }
     img.apply_orientation(orientation);
     Some(img)
 }
 
-/// Decodes an embedded EXIF thumbnail when it is large enough for `edge`.
+/// Decodes an embedded EXIF thumbnail when it is large enough for `edge` and matches aspect ratio.
 pub(super) fn decode_exif_thumbnail(jpeg: &[u8], edge: u32) -> Option<DynamicImage> {
     if edge > 320 {
         return None;
     }
-    let tiff = find_exif_tiff(jpeg)?;
+    let (tiff, main_dims) = find_exif_tiff(jpeg)?;
     let (thumb, orientation) = extract_exif_thumb_tiff(tiff)?;
-    decode_exif_thumb_bytes(thumb, orientation, edge)
+    decode_exif_thumb_bytes(thumb, orientation, main_dims, edge)
 }
 
-/// Reads only the JPEG APP1 EXIF segment and decodes its embedded thumbnail if large enough.
+/// Reads only the JPEG APP1 EXIF segment and SOF header and decodes its embedded thumbnail if valid.
 pub(super) fn decode_exif_thumbnail_file(path: &Path, edge: u32) -> Option<DynamicImage> {
     if edge > 320 {
         return None;
     }
-    let tiff = read_exif_tiff_file(path)?;
+    let (tiff, main_dims) = read_exif_tiff_file(path)?;
     let (thumb, orientation) = extract_exif_thumb_tiff(&tiff)?;
-    decode_exif_thumb_bytes(thumb, orientation, edge)
+    decode_exif_thumb_bytes(thumb, orientation, main_dims, edge)
 }
 
 #[cfg(test)]
@@ -284,6 +339,14 @@ mod tests {
         jpeg.extend_from_slice(&32769u16.to_be_bytes());
         jpeg.extend_from_slice(&[0x01, 0x01, 0x11, 0x00]);
         jpeg.extend_from_slice(&[0xFF, 0xD9]);
-        assert!(decode_exif_thumb_bytes(&jpeg, Orientation::NoTransforms, 256).is_none());
+        assert!(decode_exif_thumb_bytes(&jpeg, Orientation::NoTransforms, None, 256).is_none());
+    }
+
+    #[test]
+    fn aspect_matches_rejects_letterboxed_thumbnail() {
+        assert!(aspect_matches(3840, 2160, 320, 180));
+        assert!(aspect_matches(4000, 3000, 160, 120));
+        assert!(!aspect_matches(3840, 2160, 160, 120));
+        assert!(!aspect_matches(3000, 2000, 160, 120));
     }
 }

@@ -428,6 +428,21 @@ mod tests {
     }
 
     #[test]
+    fn row_binner_premultiplies_alpha_to_avoid_dark_fringing() {
+        let mut binner = crate::imaging::row_binner::RowBinner::new(2, 2, 1, 1, 4);
+        // One opaque red pixel + three fully transparent black pixels.
+        let row0 = [255u8, 0, 0, 255, 0, 0, 0, 0];
+        let row1 = [0u8, 0, 0, 0, 0, 0, 0, 0];
+        binner.begin_row(0);
+        binner.push_row(&row0);
+        binner.begin_row(1);
+        binner.push_row(&row1);
+        let out = binner.finish().unwrap();
+        // BGRA: pure red (B=0, G=0, R=255) with averaged alpha (255 / 4 = 63), not darkened red.
+        assert_eq!(out, vec![0, 0, 255, 63]);
+    }
+
+    #[test]
     fn orient_matches_dynamic_image_for_all_orientations() {
         let (w, h) = (37u32, 23u32);
         let src = image::RgbaImage::from_fn(w, h, |x, y| {

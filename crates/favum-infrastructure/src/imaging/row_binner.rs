@@ -63,11 +63,33 @@ impl RowBinner {
         let opaque = self.force_opaque || self.channels == 1 || self.channels == 3;
         for (px, &run) in self.sum.iter_mut().zip(self.run_lens.iter()) {
             let n = (run as u64 * rows).max(1);
-            let a = if opaque { 255u8 } else { (px[3] / n) as u8 };
-            let (b, g, r) = if self.input_bgr {
-                ((px[0] / n) as u8, (px[1] / n) as u8, (px[2] / n) as u8)
+            let (b, g, r, a) = if opaque {
+                let (b, g, r) = if self.input_bgr {
+                    ((px[0] / n) as u8, (px[1] / n) as u8, (px[2] / n) as u8)
+                } else {
+                    ((px[2] / n) as u8, (px[1] / n) as u8, (px[0] / n) as u8)
+                };
+                (b, g, r, 255u8)
             } else {
-                ((px[2] / n) as u8, (px[1] / n) as u8, (px[0] / n) as u8)
+                let sum_a = px[3];
+                let a = (sum_a / n) as u8;
+                if sum_a == 0 {
+                    (0, 0, 0, 0)
+                } else if self.input_bgr {
+                    (
+                        (px[0] / sum_a) as u8,
+                        (px[1] / sum_a) as u8,
+                        (px[2] / sum_a) as u8,
+                        a,
+                    )
+                } else {
+                    (
+                        (px[2] / sum_a) as u8,
+                        (px[1] / sum_a) as u8,
+                        (px[0] / sum_a) as u8,
+                        a,
+                    )
+                }
             };
             self.bgra.extend_from_slice(&[b, g, r, a]);
             *px = [0; 4];
@@ -107,9 +129,16 @@ impl RowBinner {
                     let (chunk, rest) = pixels.split_at(run * 2);
                     pixels = rest;
                     let (mut g, mut a) = (0u32, 0u32);
-                    for p in chunk.as_chunks::<2>().0 {
-                        g += u32::from(p[0]);
-                        a += u32::from(p[1]);
+                    if self.force_opaque {
+                        for p in chunk.as_chunks::<2>().0 {
+                            g += u32::from(p[0]);
+                        }
+                    } else {
+                        for p in chunk.as_chunks::<2>().0 {
+                            let pa = u32::from(p[1]);
+                            g += u32::from(p[0]) * pa;
+                            a += pa;
+                        }
                     }
                     let g = u64::from(g);
                     slot[0] += g;
@@ -134,20 +163,37 @@ impl RowBinner {
                 }
             }
             _ => {
-                for (slot, &run) in self.sum.iter_mut().zip(self.run_lens.iter()) {
-                    let (chunk, rest) = pixels.split_at(run * 4);
-                    pixels = rest;
-                    let (mut r, mut g, mut b, mut a) = (0u32, 0u32, 0u32, 0u32);
-                    for p in chunk.as_chunks::<4>().0 {
-                        r += u32::from(p[0]);
-                        g += u32::from(p[1]);
-                        b += u32::from(p[2]);
-                        a += u32::from(p[3]);
+                if self.force_opaque {
+                    for (slot, &run) in self.sum.iter_mut().zip(self.run_lens.iter()) {
+                        let (chunk, rest) = pixels.split_at(run * 4);
+                        pixels = rest;
+                        let (mut r, mut g, mut b) = (0u32, 0u32, 0u32);
+                        for p in chunk.as_chunks::<4>().0 {
+                            r += u32::from(p[0]);
+                            g += u32::from(p[1]);
+                            b += u32::from(p[2]);
+                        }
+                        slot[0] += u64::from(r);
+                        slot[1] += u64::from(g);
+                        slot[2] += u64::from(b);
                     }
-                    slot[0] += u64::from(r);
-                    slot[1] += u64::from(g);
-                    slot[2] += u64::from(b);
-                    slot[3] += u64::from(a);
+                } else {
+                    for (slot, &run) in self.sum.iter_mut().zip(self.run_lens.iter()) {
+                        let (chunk, rest) = pixels.split_at(run * 4);
+                        pixels = rest;
+                        let (mut r, mut g, mut b, mut a) = (0u32, 0u32, 0u32, 0u32);
+                        for p in chunk.as_chunks::<4>().0 {
+                            let pa = u32::from(p[3]);
+                            r += u32::from(p[0]) * pa;
+                            g += u32::from(p[1]) * pa;
+                            b += u32::from(p[2]) * pa;
+                            a += pa;
+                        }
+                        slot[0] += u64::from(r);
+                        slot[1] += u64::from(g);
+                        slot[2] += u64::from(b);
+                        slot[3] += u64::from(a);
+                    }
                 }
             }
         }
