@@ -19,7 +19,7 @@ pub(super) fn reader_attributes() -> windows::core::Result<IMFAttributes> {
     unsafe {
         MFCreateAttributes(&mut attributes, 2)?;
     }
-    let attributes = attributes.ok_or_else(windows::core::Error::from_win32)?;
+    let attributes = attributes.ok_or_else(windows::core::Error::from_thread)?;
     // SAFETY: attributes were just created on this thread.
     unsafe {
         attributes.SetUINT32(&MF_SOURCE_READER_ENABLE_ADVANCED_VIDEO_PROCESSING, 1)?;
