@@ -298,7 +298,7 @@ pub(super) const TEXT_SIZE_LG: f32 = 16.;
 
 pub(super) const ICON_CLOSE: &str = "\u{e8bb}";
 pub(super) const ICON_WARNING: &str = "\u{e783}";
-pub(super) const ICON_FOLDER: &str = "\u{e8b7}";
+pub(super) const ICON_FOLDER: &str = "\u{f12b}";
 pub(super) const ELLIPSIS: &str = "…";
 
 #[cfg(test)]
