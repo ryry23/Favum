@@ -20,7 +20,7 @@
 アプリの表示名・ウィンドウタイトルはリポジトリと同じ「Favum」。配布EXEは `Favum.exe`、Cargoパッケージ名は `favum`、ライセンスは Apache-2.0。
 
 - 配布は [GitHub Releases](https://github.com/ryry23/Favum/releases) の各タグから `Favum.zip`（Windows x64）を取得する。
-- ZIP には `Favum.exe` と空の `viewer-data/` を入れる。本体と依存ライブラリのライセンスは EXE に埋め込み、三本線メニューの「ライセンス」で表示する。設定ファイルは入れない。
+- ZIP には `Favum.exe` と空の `viewer-data/` を入れる。本体と依存ライブラリのライセンスは EXE に埋め込み、ハンバーガーメニューの「ライセンス」で表示する。設定ファイルは入れない。
 - Rust で軽量な Windows 用画像ビューアーを作る。フォルダをツリーで移動し、見やすいサムネイルから画像を開く。機能や装飾より、操作の少なさと応答性を優先する。
 - 日本語フォントは Windows の Meiryo を使用する。
 

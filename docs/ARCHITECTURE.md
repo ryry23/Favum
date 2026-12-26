@@ -84,7 +84,7 @@ src/main.rs：具体的な実装を生成して接続する Composition Root
 | `image_pane/{mod,state,media}.rs` | 画像ペイン要求枠・配置（`Placement`）・先読み要求・描画・メディア表示 |
 | `seek_bar/{mod,preview}.rs` | 共用フッター・シークバー入力/描画・プレビュー描画 |
 | `image_cache/{mod,tests}.rs` | `ImageCache`（1 GiB 上限、`current` / `displayed` 分離、`resolve` 再利用、GPU アトラス解放） |
-| `menus/{mod,parts,submenus,target,target_menus,tests}.rs` | 三本線メニュー、右クリックメニュー群、サブメニュー、ターゲット判定 |
+| `menus/{mod,parts,submenus,target,target_menus,tests}.rs` | ハンバーガーメニュー、右クリックメニュー群、サブメニュー、ターゲット判定 |
 
 ## 主要な処理フロー
 
