@@ -2,6 +2,7 @@ use favum_application::viewing::{ViewerCommand, ViewerService};
 use std::path::{Path, PathBuf};
 
 pub(super) const NAV_ACTION_BAR: f32 = 28.;
+pub(super) const NAV_RAIL_WIDTH: f32 = 38.;
 pub(super) const NAV_ROW: f32 = 28.;
 pub(super) const NAV_STICKY_MAX: usize = 5;
 pub(super) const NAV_STICKY_ELLIPSIS: f32 = 20.;

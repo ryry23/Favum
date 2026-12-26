@@ -2,12 +2,12 @@ mod chrome;
 mod model;
 
 use super::*;
-use chrome::nav_action_bar;
+use chrome::{nav_action_bar, nav_rail};
 pub(super) use model::should_toggle_on_tree_click;
 use model::{
-    NAV_ACTION_BAR, NAV_ROW, NAV_STICKY_ELLIPSIS, NAV_STICKY_MAX, NavRow, StickyNavItem,
-    estimate_nav_row_width, find_active_nav_index, nav_rows, reveal_nav_offset, sticky_nav_items,
-    tree_name_command, tree_toggle_command, visible_uniform_nav,
+    NAV_ACTION_BAR, NAV_RAIL_WIDTH, NAV_ROW, NAV_STICKY_ELLIPSIS, NAV_STICKY_MAX, NavRow,
+    StickyNavItem, estimate_nav_row_width, find_active_nav_index, nav_rows, reveal_nav_offset,
+    sticky_nav_items, tree_name_command, tree_toggle_command, visible_uniform_nav,
 };
 use std::path::{Path, PathBuf};
 
@@ -237,9 +237,30 @@ impl Viewer {
         (range, self.browser.read(cx).tree_offset())
     }
 
-    pub(super) fn sidebar_shown(&self) -> bool {
+    pub(super) fn sidebar_available(&self) -> bool {
         let vm = self.service.view_model();
-        vm.sidebar_visible() && (vm.roots().next().is_some() || vm.bookmarks().next().is_some())
+        vm.roots().next().is_some() || vm.bookmarks().next().is_some()
+    }
+
+    pub(super) fn sidebar_shown(&self) -> bool {
+        self.service.view_model().sidebar_visible() && self.sidebar_available()
+    }
+
+    fn rail_folder_tooltip(&self) -> String {
+        let root_name = self
+            .active_nav_target()
+            .map(|(origin, _)| ui::file_name_label(&origin))
+            .or_else(|| {
+                self.service
+                    .view_model()
+                    .roots()
+                    .next()
+                    .map(|path| ui::file_name_label(path))
+            });
+        match root_name {
+            Some(name) if !name.is_empty() => format!("{name}（{}）", text::SIDEBAR_SHOW),
+            _ => text::SIDEBAR_SHOW.into(),
+        }
     }
 
     pub(super) fn sidebar_split(&self, width: f32, cx: &Context<Self>) -> f32 {
@@ -251,14 +272,36 @@ impl Viewer {
         title_bar::split_width(width, desired)
     }
 
+    fn nav_rail_panel(&self, cx: &mut Context<Self>) -> (AnyElement, AnyElement, f32) {
+        let rail = nav_rail(
+            self.active_nav_target().is_some(),
+            self.service.view_model().is_picking(),
+            self.rail_folder_tooltip(),
+            cx,
+        );
+        let divider = div()
+            .id("nav-rail-divider")
+            .absolute()
+            .left(px(NAV_RAIL_WIDTH))
+            .top(px(title_bar::HEIGHT))
+            .bottom_0()
+            .w(px(1.))
+            .bg(rgb(theme::border_subtle()))
+            .into_any_element();
+        (rail, divider, NAV_RAIL_WIDTH + 1.)
+    }
+
     pub(super) fn nav_tree_panel(
         &mut self,
         w: f32,
         h: f32,
         cx: &mut Context<Self>,
     ) -> Option<(AnyElement, AnyElement, f32)> {
-        if !self.sidebar_shown() {
+        if !self.sidebar_available() {
             return None;
+        }
+        if !self.service.view_model().sidebar_visible() {
+            return Some(self.nav_rail_panel(cx));
         }
         let root_drag = self.sidebar.read(cx).root_drag().filter(|d| d.moving);
         let nav = if root_drag.is_some() {
