@@ -30,23 +30,17 @@ pub(super) fn shrink_dynamic(img: DynamicImage, edge: u32) -> DecodedImage {
 
 fn shrink_rgb_to_bgra(src: image::RgbImage, edge: u32) -> DecodedImage {
     let (w, h) = (src.width(), src.height());
-    let (dst_w, dst_h, rgb) = if let Some((dst_w, dst_h)) = fitted_size(w, h, edge) {
-        if let Some(resized) = resize_raw(
-            w,
-            h,
-            src.into_raw(),
-            dst_w,
-            dst_h,
-            fast_image_resize::PixelType::U8x3,
-        ) {
-            (dst_w, dst_h, resized)
-        } else {
-            return DecodedImage::rgba([0, 0], Vec::new());
-        }
-    } else {
-        (w, h, src.into_raw())
-    };
-    let pixels = dst_w as usize * dst_h as usize;
+    if let Some((dst_w, dst_h)) = fitted_size(w, h, edge) {
+        return resize_rgb_to_bgra_bilinear(
+            w as usize,
+            h as usize,
+            src.as_raw(),
+            dst_w as usize,
+            dst_h as usize,
+        );
+    }
+    let rgb = src.into_raw();
+    let pixels = w as usize * h as usize;
     let mut bgra = vec![0u8; pixels * 4];
     for (dst, src_px) in bgra
         .as_chunks_mut::<4>()
@@ -59,7 +53,80 @@ fn shrink_rgb_to_bgra(src: image::RgbImage, edge: u32) -> DecodedImage {
         dst[2] = src_px[0];
         dst[3] = 255;
     }
-    DecodedImage::bgra([dst_w as usize, dst_h as usize], bgra)
+    DecodedImage::bgra([w as usize, h as usize], bgra)
+}
+
+/// Fused bilinear RGB8 -> BGRA8 resize in a single output allocation (plus 1-D x LUT).
+/// Avoids `fast_image_resize`'s `dst_w + dst_h` small Vec<i16> allocations and intermediate RGB buffer.
+fn resize_rgb_to_bgra_bilinear(
+    src_w: usize,
+    src_h: usize,
+    src: &[u8],
+    dst_w: usize,
+    dst_h: usize,
+) -> DecodedImage {
+    if src_w == 0 || src_h == 0 || dst_w == 0 || dst_h == 0 {
+        return DecodedImage::bgra([0, 0], Vec::new());
+    }
+    // Precompute horizontal source indices and fixed-point (0..=256) weights once.
+    let mut x_lut: Vec<(usize, usize, u32)> = Vec::with_capacity(dst_w);
+    let x_scale = src_w as f64 / dst_w as f64;
+    let x_max = src_w - 1;
+    for dx in 0..dst_w {
+        let sx = ((dx as f64 + 0.5) * x_scale - 0.5).clamp(0.0, x_max as f64);
+        let x0 = sx.floor() as usize;
+        let x1 = (x0 + 1).min(x_max);
+        let fx = ((sx - x0 as f64) * 256.0).round() as u32;
+        x_lut.push((x0 * 3, x1 * 3, fx));
+    }
+
+    let y_scale = src_h as f64 / dst_h as f64;
+    let y_max = src_h - 1;
+    let stride = src_w * 3;
+    let mut bgra = vec![0u8; dst_w * dst_h * 4];
+
+    for dy in 0..dst_h {
+        let sy = ((dy as f64 + 0.5) * y_scale - 0.5).clamp(0.0, y_max as f64);
+        let y0 = sy.floor() as usize;
+        let y1 = (y0 + 1).min(y_max);
+        let fy = ((sy - y0 as f64) * 256.0).round() as u32;
+        let ify = 256 - fy;
+
+        let row0 = &src[y0 * stride..y0 * stride + stride];
+        let row1 = &src[y1 * stride..y1 * stride + stride];
+        let dst_row = &mut bgra[dy * dst_w * 4..(dy + 1) * dst_w * 4];
+
+        for (dst_px, &(o0, o1, fx)) in dst_row.as_chunks_mut::<4>().0.iter_mut().zip(&x_lut) {
+            let ifx = 256 - fx;
+            let w00 = ifx * ify;
+            let w01 = fx * ify;
+            let w10 = ifx * fy;
+            let w11 = fx * fy;
+            let r = (u32::from(row0[o0]) * w00
+                + u32::from(row0[o1]) * w01
+                + u32::from(row1[o0]) * w10
+                + u32::from(row1[o1]) * w11
+                + 32768)
+                >> 16;
+            let g = (u32::from(row0[o0 + 1]) * w00
+                + u32::from(row0[o1 + 1]) * w01
+                + u32::from(row1[o0 + 1]) * w10
+                + u32::from(row1[o1 + 1]) * w11
+                + 32768)
+                >> 16;
+            let b = (u32::from(row0[o0 + 2]) * w00
+                + u32::from(row0[o1 + 2]) * w01
+                + u32::from(row1[o0 + 2]) * w10
+                + u32::from(row1[o1 + 2]) * w11
+                + 32768)
+                >> 16;
+            dst_px[0] = b as u8;
+            dst_px[1] = g as u8;
+            dst_px[2] = r as u8;
+            dst_px[3] = 255;
+        }
+    }
+    DecodedImage::bgra([dst_w, dst_h], bgra)
 }
 
 fn shrink_luma_to_bgra(src: image::GrayImage, edge: u32) -> DecodedImage {
