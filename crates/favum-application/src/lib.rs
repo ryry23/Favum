@@ -1,3 +1,5 @@
+#[cfg(test)]
+mod alloc_counter;
 pub mod browsing;
 pub mod effect;
 pub mod error;
