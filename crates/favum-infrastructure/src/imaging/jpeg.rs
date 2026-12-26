@@ -125,12 +125,19 @@ pub(super) fn decode_jpeg_file(
     if let Some(decoded) = decode_jpeg_bytes_fast(&bytes, frame_w, frame_h) {
         return decoded;
     }
-    super::decode_bytes(&bytes, frame_w, frame_h)
+    let edge = header::parse_bytes_header(&bytes)
+        .map(|(meta, _, _)| fit_long_side(meta.width, meta.height, frame_w, frame_h))
+        .unwrap_or_else(|| frame_w.max(frame_h));
+    super::full(
+        ImageReader::with_format(Cursor::new(&bytes), ImageFormat::Jpeg),
+        edge,
+    )
+    .map_err(|e| ImagingError::Message(e.to_string()))
 }
 
 /// Fast single-pass JPEG decoder: uses `zune-jpeg` (via `image`) when full-resolution
 /// decoding is needed, and `jpeg-decoder` DCT scaling when the image is >= 2x the target edge.
-/// Returns `None` when the file should fall back to the generic `decode_bytes` path.
+/// Returns `None` when the file should fall back to the generic full decoder path.
 pub(super) fn decode_jpeg_bytes_fast(
     bytes: &[u8],
     frame_w: u32,
