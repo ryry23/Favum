@@ -167,7 +167,7 @@ fn failed_or_closed_placeholder_does_not_leave_a_tab() {
     assert_eq!(s.tab_count(), 1);
     assert_eq!(
         s.error().as_deref(),
-        Some("フォルダを開けません。"),
+        Some("folder unavailable"),
         "background visit error"
     );
 

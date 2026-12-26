@@ -632,25 +632,34 @@ fn find_japanese_string_literals(source: &str) -> Vec<String> {
     found
 }
 
+fn is_test_file(path: &Path) -> bool {
+    path.file_name().is_some_and(|n| n == "tests.rs")
+        || path.components().any(|c| c.as_os_str() == "tests")
+}
+
 #[test]
-fn presentation_uses_text_constants_for_ui_strings() {
+fn all_crates_centralize_japanese_ui_strings_in_text_rs() {
     let manifest_dir = workspace_root();
-    let pres_src = manifest_dir
-        .join("crates")
-        .join("favum-presentation")
-        .join("src");
-    for path in sources(&pres_src) {
-        if path.file_name().is_some_and(|n| n == "text.rs") {
-            continue;
+    for layer in ["domain", "application", "infrastructure", "presentation"] {
+        let src_root = manifest_dir
+            .join("crates")
+            .join(format!("favum-{layer}"))
+            .join("src");
+        for path in sources(&src_root) {
+            if is_test_file(&path)
+                || (layer == "presentation" && path.file_name().is_some_and(|n| n == "text.rs"))
+            {
+                continue;
+            }
+            let source = std::fs::read_to_string(&path).unwrap();
+            let body = strip_test_mod(&source);
+            let literals = find_japanese_string_literals(body);
+            assert!(
+                literals.is_empty(),
+                "{} must not hardcode Japanese string literals outside presentation/src/text.rs: {:?}",
+                path.display(),
+                literals
+            );
         }
-        let source = std::fs::read_to_string(&path).unwrap();
-        let body = strip_test_mod(&source);
-        let literals = find_japanese_string_literals(body);
-        assert!(
-            literals.is_empty(),
-            "{} must use text.rs constants instead of hardcoded Japanese UI strings: {:?}",
-            path.display(),
-            literals
-        );
     }
 }

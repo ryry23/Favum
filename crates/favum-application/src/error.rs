@@ -23,33 +23,35 @@ pub enum ViewerError {
 impl fmt::Display for ViewerError {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self {
-            Self::FolderUnavailable => f.write_str("フォルダを開けません。"),
-            Self::LastFolderUnavailable => f.write_str("前回のフォルダを開けません。"),
-            Self::FileUnavailable(None) => f.write_str("ファイルを開けません。"),
+            Self::FolderUnavailable => f.write_str("folder unavailable"),
+            Self::LastFolderUnavailable => f.write_str("last folder unavailable"),
+            Self::FileUnavailable(None) => f.write_str("file unavailable"),
             Self::FileUnavailable(Some(detail)) => {
-                write!(f, "ファイルを開けません: {detail}")
+                write!(f, "file unavailable: {detail}")
             }
-            Self::ImageUnreadable => f.write_str("画像を読み込めません。"),
-            Self::NoImages => f.write_str("このファイルには画像がありません。"),
-            Self::Protected => f.write_str("このファイルは保護されています。"),
-            Self::PlaybackUnavailable => f.write_str("再生できません。"),
-            Self::PlaybackUnsupportedEnvironment => f.write_str("この環境では再生できません。"),
-            Self::AudioUnavailable => f.write_str("音声を出力できません。"),
-            Self::SeekFailed => f.write_str("再生位置を移動できません。"),
-            Self::ExplorerUnavailable(None) => f.write_str("エクスプローラを開けません。"),
+            Self::ImageUnreadable => f.write_str("image unreadable"),
+            Self::NoImages => f.write_str("file contains no images"),
+            Self::Protected => f.write_str("file is protected"),
+            Self::PlaybackUnavailable => f.write_str("playback unavailable"),
+            Self::PlaybackUnsupportedEnvironment => {
+                f.write_str("playback unavailable on this platform")
+            }
+            Self::AudioUnavailable => f.write_str("audio unavailable"),
+            Self::SeekFailed => f.write_str("seek failed"),
+            Self::ExplorerUnavailable(None) => f.write_str("explorer unavailable"),
             Self::ExplorerUnavailable(Some(detail)) => {
-                write!(f, "エクスプローラを開けません: {detail}")
+                write!(f, "explorer unavailable: {detail}")
             }
             Self::ExplorerUnsupportedEnvironment => {
-                f.write_str("この環境ではエクスプローラを開けません。")
+                f.write_str("explorer unavailable on this platform")
             }
-            Self::ExecutableUnavailable(None) => f.write_str("実行ファイルを起動できません。"),
+            Self::ExecutableUnavailable(None) => f.write_str("executable unavailable"),
             Self::ExecutableUnavailable(Some(detail)) => {
-                write!(f, "実行ファイルを起動できません: {detail}")
+                write!(f, "executable unavailable: {detail}")
             }
-            Self::KnownFolderUnavailable => f.write_str("Windowsの場所を取得できません。"),
-            Self::SettingsLoad(detail) => write!(f, "設定を読み込めません: {detail}"),
-            Self::SettingsSave(detail) => write!(f, "設定を保存できません: {detail}"),
+            Self::KnownFolderUnavailable => f.write_str("known folder unavailable"),
+            Self::SettingsLoad(detail) => write!(f, "failed to load settings: {detail}"),
+            Self::SettingsSave(detail) => write!(f, "failed to save settings: {detail}"),
         }
     }
 }

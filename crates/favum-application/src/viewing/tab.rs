@@ -191,9 +191,9 @@ impl TabState {
     }
     pub(super) fn label(&self) -> String {
         if self.kind() == TabKind::Home {
-            return "ホーム".into();
+            return "home".into();
         }
-        self.display_name().unwrap_or_else(|| "一覧".into())
+        self.display_name().unwrap_or_else(|| "list".into())
     }
     pub(super) fn preview_target_ref(
         &self,
