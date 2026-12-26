@@ -407,7 +407,7 @@ impl BackgroundPort for WorkerBackend {
     }
     fn open_media(&mut self, generation: Generation, path: PathBuf) {
         let root = Arc::clone(&self.scope.lock().unwrap()).to_path_buf();
-        self.player.open(generation.get(), root, path);
+        self.player.open(generation, root, path);
     }
     fn play_media(&mut self) {
         self.player.play();

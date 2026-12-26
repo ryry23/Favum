@@ -1,23 +1,26 @@
-use super::audio_stream::{AudioStream, parse_audio_channels, read_audio_format};
 #[cfg(test)]
-use super::sync::PcmInputFormat;
-#[cfg(test)]
-use super::sync::pcm_duration_seconds;
-use super::video_stream::{PendingVideo, VideoFormat, VideoStream, read_video_format};
+use super::sync::{PcmInputFormat, pcm_duration_seconds};
 #[cfg(test)]
 use super::video_stream::{resolve_video_stride, video_format_from_attributes};
-use super::{PlaybackError, audio::AudioOut, mf, worker::video_frame_due};
+use super::{
+    PlaybackError,
+    audio::AudioOut,
+    audio_stream::{AudioStream, read_audio_format},
+    mf,
+    reader_config::{configure_streams, file_label},
+    state::FrameSlot,
+    video_stream::{PendingVideo, VideoFormat, VideoStream, read_video_format},
+    worker::video_frame_due,
+};
 use std::{path::Path, sync::Arc};
 use windows::{
     Win32::{
         Media::MediaFoundation::{
-            IMFSourceReader, MF_MT_AUDIO_NUM_CHANNELS, MF_MT_AUDIO_SAMPLES_PER_SECOND,
-            MF_MT_MAJOR_TYPE, MF_MT_SUBTYPE, MF_PD_DURATION, MF_SOURCE_READER_ANY_STREAM,
+            IMFSourceReader, MF_PD_DURATION, MF_SOURCE_READER_ANY_STREAM,
             MF_SOURCE_READER_FIRST_AUDIO_STREAM, MF_SOURCE_READER_FIRST_VIDEO_STREAM,
             MF_SOURCE_READER_MEDIASOURCE, MF_SOURCE_READERF_CURRENTMEDIATYPECHANGED,
             MF_SOURCE_READERF_ENDOFSTREAM, MF_SOURCE_READERF_ERROR, MF_SOURCE_READERF_STREAMTICK,
-            MFAudioFormat_Float, MFAudioFormat_PCM, MFCreateMediaType, MFCreateSourceReaderFromURL,
-            MFMediaType_Video, MFVideoFormat_RGB32,
+            MFCreateSourceReaderFromURL,
         },
         System::{Com::StructuredStorage::PROPVARIANT, Variant::VT_I8},
     },
@@ -36,23 +39,7 @@ enum SampleRead {
     FormatChanged { data: Option<SampleData>, eos: bool },
     Data(SampleData),
 }
-fn native_subtype(reader: &IMFSourceReader, stream_index: u32) -> String {
-    // SAFETY: reader was created on this playback thread.
-    unsafe {
-        reader
-            .GetNativeMediaType(stream_index, 0)
-            .and_then(|media_type| media_type.GetGUID(&MF_MT_SUBTYPE))
-            .map(|guid| format!("{guid:?}"))
-            .unwrap_or_else(|_| "unknown".to_string())
-    }
-}
 
-fn file_label(path: &Path) -> String {
-    path.file_name()
-        .and_then(|name| name.to_str())
-        .unwrap_or("<unknown>")
-        .to_string()
-}
 pub(super) struct Opened {
     pub(super) reader: IMFSourceReader,
     pub duration: f64,
@@ -90,16 +77,16 @@ impl Opened {
                 PlaybackError::OpenFailed
             })?
         };
+        let configured = configure_streams(&reader, &label)?;
         let mut opened = Self {
             reader,
             duration: 0.,
             ended: false,
-            video: None,
-            audio: None,
-            audio_failed: false,
+            video: configured.video,
+            audio: configured.audio,
+            audio_failed: configured.audio_failed,
             volume: 1.,
         };
-        opened.configure(&label)?;
         opened.duration = opened.read_duration().unwrap_or(0.);
         if opened.video.is_some() {
             opened.present_due_video(0., 32)?;
@@ -109,165 +96,6 @@ impl Opened {
             return Err(PlaybackError::OpenFailed);
         }
         Ok(opened)
-    }
-
-    fn configure(&mut self, label: &str) -> Result<(), PlaybackError> {
-        let video_idx = mf::stream(MF_SOURCE_READER_FIRST_VIDEO_STREAM);
-        let audio_idx = mf::stream(MF_SOURCE_READER_FIRST_AUDIO_STREAM);
-        // SAFETY: reader was created on this playback thread.
-        unsafe {
-            if self.reader.GetNativeMediaType(video_idx, 0).is_ok() {
-                let subtype = native_subtype(&self.reader, video_idx);
-                let context = format!("{label}, subtype={subtype}");
-                self.reader
-                    .SetStreamSelection(video_idx, true)
-                    .map_err(|err| {
-                        mf::log_error_with_context("video SetStreamSelection", &context, &err);
-                        PlaybackError::OpenFailed
-                    })?;
-                let media_type = MFCreateMediaType().map_err(|err| {
-                    mf::log_error_with_context("video MFCreateMediaType", &context, &err);
-                    PlaybackError::OpenFailed
-                })?;
-                media_type
-                    .SetGUID(&MF_MT_MAJOR_TYPE, &MFMediaType_Video)
-                    .map_err(|err| {
-                        mf::log_error_with_context(
-                            "video SetGUID(MF_MT_MAJOR_TYPE)",
-                            &context,
-                            &err,
-                        );
-                        PlaybackError::OpenFailed
-                    })?;
-                media_type
-                    .SetGUID(&MF_MT_SUBTYPE, &MFVideoFormat_RGB32)
-                    .map_err(|err| {
-                        mf::log_error_with_context("video SetGUID(MF_MT_SUBTYPE)", &context, &err);
-                        PlaybackError::OpenFailed
-                    })?;
-                self.reader
-                    .SetCurrentMediaType(video_idx, None, &media_type)
-                    .map_err(|err| {
-                        mf::log_error_with_context(
-                            "video SetCurrentMediaType(RGB32)",
-                            &context,
-                            &err,
-                        );
-                        PlaybackError::UnsupportedFile
-                    })?;
-                let current = self.reader.GetCurrentMediaType(video_idx).map_err(|err| {
-                    mf::log_error_with_context("video GetCurrentMediaType", &context, &err);
-                    PlaybackError::UnsupportedFile
-                })?;
-                let format = read_video_format(&current)?;
-                self.video = Some(VideoStream::new(format));
-            } else {
-                let _ = self.reader.SetStreamSelection(video_idx, false);
-            }
-            if self.reader.GetNativeMediaType(audio_idx, 0).is_ok() {
-                let subtype = native_subtype(&self.reader, audio_idx);
-                let context = format!("{label}, subtype={subtype}");
-                match self.configure_audio(audio_idx, &context) {
-                    Ok(stream) => self.audio = Some(stream),
-                    Err(err) => {
-                        let _ = self.reader.SetStreamSelection(audio_idx, false);
-                        if self.video.is_some() {
-                            self.audio_failed = true;
-                            eprintln!(
-                                "[playback] audio stream disabled (video-only fallback) [{context}]"
-                            );
-                        } else {
-                            return Err(err);
-                        }
-                    }
-                }
-            } else {
-                let _ = self.reader.SetStreamSelection(audio_idx, false);
-            }
-        }
-        Ok(())
-    }
-
-    fn configure_audio(
-        &mut self,
-        audio_idx: u32,
-        context: &str,
-    ) -> Result<AudioStream, PlaybackError> {
-        // SAFETY: reader was created on this playback thread.
-        unsafe {
-            self.reader
-                .SetStreamSelection(audio_idx, true)
-                .map_err(|err| {
-                    mf::log_error_with_context("audio SetStreamSelection", context, &err);
-                    PlaybackError::OpenFailed
-                })?;
-            let native = self
-                .reader
-                .GetNativeMediaType(audio_idx, 0)
-                .map_err(|err| {
-                    mf::log_error_with_context("audio GetNativeMediaType", context, &err);
-                    PlaybackError::OpenFailed
-                })?;
-            let rate = native
-                .GetUINT32(&MF_MT_AUDIO_SAMPLES_PER_SECOND)
-                .unwrap_or(44100);
-            let channels =
-                parse_audio_channels(native.GetUINT32(&MF_MT_AUDIO_NUM_CHANNELS).unwrap_or(2))?;
-            // WASAPI shared mode rejects plain WAVE_FORMAT_PCM for >2 channels without
-            // WAVEFORMATEXTENSIBLE channel masks, so ask Media Foundation to downmix to stereo first.
-            let target_channels = channels.min(2);
-
-            let mut negotiated = false;
-            let mut last_err = None;
-            for step in 0..4 {
-                let (kind, candidate) = match step {
-                    0 => ("PCM16-stereo", mf::pcm_type(rate, target_channels)?),
-                    1 if target_channels != channels => ("PCM16", mf::pcm_type(rate, channels)?),
-                    1 => continue,
-                    2 => ("PCM", mf::audio_subtype_type(&MFAudioFormat_PCM)?),
-                    _ => ("Float", mf::audio_subtype_type(&MFAudioFormat_Float)?),
-                };
-                match self.reader.SetCurrentMediaType(audio_idx, None, &candidate) {
-                    Ok(()) => {
-                        negotiated = true;
-                        break;
-                    }
-                    Err(err) => {
-                        last_err = Some((kind, err));
-                    }
-                }
-            }
-            if !negotiated {
-                let native_is_uncompressed = native
-                    .GetGUID(&MF_MT_SUBTYPE)
-                    .is_ok_and(|g| mf::is_pcm_subtype(&g) || mf::is_float_subtype(&g));
-                if native_is_uncompressed
-                    && self
-                        .reader
-                        .SetCurrentMediaType(audio_idx, None, &native)
-                        .is_ok()
-                {
-                    negotiated = true;
-                }
-            }
-            if !negotiated {
-                if let Some((kind, err)) = last_err {
-                    mf::log_error_with_context(
-                        &format!("audio SetCurrentMediaType({kind})"),
-                        context,
-                        &err,
-                    );
-                }
-                return Err(PlaybackError::UnsupportedFile);
-            }
-            let current = self.reader.GetCurrentMediaType(audio_idx).map_err(|err| {
-                mf::log_error_with_context("audio GetCurrentMediaType", context, &err);
-                PlaybackError::UnsupportedFile
-            })?;
-            let (sample_rate, channels, input_format) =
-                read_audio_format(&current, rate, channels)?;
-            Ok(AudioStream::new(sample_rate, channels, input_format))
-        }
     }
 
     fn read_duration(&self) -> Option<f64> {
@@ -293,15 +121,9 @@ impl Opened {
             return Ok(());
         };
         if audio.out.is_none() {
-            let mut out = AudioOut::open(audio.sample_rate, audio.channels)?;
-            out.set_volume(self.volume);
-            audio.out = Some(out);
-        }
-        if let Some(out) = &audio.out {
-            out.write(&mut audio.pending)?;
-            if audio.eos && audio.pending.len() < out.block_align() {
-                audio.pending.clear();
-            }
+            open_and_start_audio_out(audio, self.volume)?;
+        } else if let Some(out) = &audio.out {
+            write_audio_pending(&mut audio.pending, audio.eos, out)?;
             out.start()?;
         }
         Ok(())
@@ -336,10 +158,7 @@ impl Opened {
     pub(super) fn seek(
         &mut self,
         seconds: f64,
-        frame: &mut Option<Arc<Vec<u8>>>,
-        frame_id: &mut u64,
-        width: &mut u32,
-        height: &mut u32,
+        frame: &mut FrameSlot,
     ) -> Result<(), PlaybackError> {
         self.stop_audio();
         self.ended = false;
@@ -372,14 +191,11 @@ impl Opened {
             if let Some(video) = &mut self.video {
                 video.first_frame = None;
             }
-            if frame.take().is_some() {
-                *frame_id = frame_id.saturating_add(1);
-            }
-            self.pull_due_video(seconds, 240, frame, frame_id, width, height)?;
-            if frame.is_none() {
+            frame.clear_frame();
+            self.pull_due_video(seconds, 240, frame)?;
+            if frame.bgra.is_none() {
                 let video = self.video.as_ref().expect("video stream");
-                *width = video.width;
-                *height = video.height;
+                frame.set_dimensions(video.width, video.height);
             }
         }
         Ok(())
@@ -388,16 +204,13 @@ impl Opened {
     pub(super) fn pump(
         &mut self,
         position: f64,
-        frame: &mut Option<Arc<Vec<u8>>>,
-        frame_id: &mut u64,
-        width: &mut u32,
-        height: &mut u32,
+        frame: &mut FrameSlot,
     ) -> Result<(), PlaybackError> {
         if self.audio.is_some() {
             self.fill_audio()?;
         }
         if self.video.is_some() {
-            self.pull_due_video(position, 32, frame, frame_id, width, height)?;
+            self.pull_due_video(position, 32, frame)?;
         }
         let video_done = self.video.as_ref().is_none_or(|v| v.eos);
         let audio_done = self.audio.as_ref().is_none_or(AudioStream::drained);
@@ -443,14 +256,7 @@ impl Opened {
             audio.advance_clock_offset(old_out.clock_seconds());
             old_out.stop();
             drop(old_out);
-            let mut out = AudioOut::open(audio.sample_rate, audio.channels)?;
-            out.set_volume(self.volume);
-            out.write(&mut audio.pending)?;
-            if audio.eos && audio.pending.len() < out.block_align() {
-                audio.pending.clear();
-            }
-            out.start()?;
-            audio.out = Some(out);
+            open_and_start_audio_out(audio, self.volume)?;
         }
         Ok(())
     }
@@ -460,10 +266,7 @@ impl Opened {
         if let Some(audio) = &mut self.audio
             && let Some(out) = &audio.out
         {
-            out.write(&mut audio.pending)?;
-            if audio.eos && audio.pending.len() < out.block_align() {
-                audio.pending.clear();
-            }
+            write_audio_pending(&mut audio.pending, audio.eos, out)?;
         }
         Ok(())
     }
@@ -518,20 +321,10 @@ impl Opened {
     }
 
     fn present_due_video(&mut self, position: f64, max_frames: u32) -> Result<(), PlaybackError> {
-        let mut frame = None;
-        let mut frame_id = 0;
-        let mut width = 0;
-        let mut height = 0;
-        self.pull_due_video(
-            position,
-            max_frames,
-            &mut frame,
-            &mut frame_id,
-            &mut width,
-            &mut height,
-        )?;
+        let mut slot = FrameSlot::default();
+        self.pull_due_video(position, max_frames, &mut slot)?;
         if let Some(video) = &mut self.video {
-            video.first_frame = frame;
+            video.first_frame = slot.take_bgra();
         }
         Ok(())
     }
@@ -540,10 +333,7 @@ impl Opened {
         &mut self,
         position: f64,
         max_frames: u32,
-        frame: &mut Option<Arc<Vec<u8>>>,
-        frame_id: &mut u64,
-        width: &mut u32,
-        height: &mut u32,
+        frame: &mut FrameSlot,
     ) -> Result<(), PlaybackError> {
         let mut latest: Option<(Vec<u8>, VideoFormat)> = None;
         for _ in 0..max_frames {
@@ -565,10 +355,7 @@ impl Opened {
         if let Some((bytes, format)) = latest
             && let Some(pixels) = VideoStream::pack_frame_with(format, bytes)
         {
-            *frame = Some(Arc::new(pixels));
-            *frame_id = frame_id.saturating_add(1);
-            *width = format.width;
-            *height = format.height;
+            frame.push(format.width, format.height, pixels);
         }
         Ok(())
     }
@@ -669,6 +456,27 @@ impl Opened {
         }
         Ok(SampleRead::Empty)
     }
+}
+
+fn write_audio_pending(
+    pending: &mut std::collections::VecDeque<u8>,
+    eos: bool,
+    out: &AudioOut,
+) -> Result<(), PlaybackError> {
+    out.write(pending)?;
+    if eos && pending.len() < out.block_align() {
+        pending.clear();
+    }
+    Ok(())
+}
+
+fn open_and_start_audio_out(audio: &mut AudioStream, volume: f32) -> Result<(), PlaybackError> {
+    let mut out = AudioOut::open(audio.sample_rate, audio.channels)?;
+    out.set_volume(volume);
+    write_audio_pending(&mut audio.pending, audio.eos, &out)?;
+    out.start()?;
+    audio.out = Some(out);
+    Ok(())
 }
 
 #[cfg(test)]

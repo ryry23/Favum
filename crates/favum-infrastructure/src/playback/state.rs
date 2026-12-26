@@ -1,5 +1,7 @@
 #[cfg(windows)]
 use super::cover;
+#[cfg(windows)]
+use super::engine::SessionClock;
 use super::{PlaybackError, engine, is_media};
 use favum_application::{ids::Generation, ports::MediaSnapshot};
 use std::{
@@ -8,17 +10,60 @@ use std::{
     time::Instant,
 };
 
+#[derive(Default)]
+pub(super) struct FrameSlot {
+    pub(super) width: u32,
+    pub(super) height: u32,
+    pub(super) bgra: Option<Arc<Vec<u8>>>,
+    pub(super) frame_id: u64,
+}
+
+impl FrameSlot {
+    #[cfg(windows)]
+    pub(super) fn from_initial(width: u32, height: u32, bgra: Option<Arc<Vec<u8>>>) -> Self {
+        let frame_id = u64::from(bgra.is_some());
+        Self {
+            width,
+            height,
+            bgra,
+            frame_id,
+        }
+    }
+
+    #[cfg(windows)]
+    pub(super) fn push(&mut self, width: u32, height: u32, pixels: Vec<u8>) {
+        self.bgra = Some(Arc::new(pixels));
+        self.frame_id = self.frame_id.saturating_add(1);
+        self.width = width;
+        self.height = height;
+    }
+
+    #[cfg(windows)]
+    pub(super) fn clear_frame(&mut self) {
+        if self.bgra.take().is_some() {
+            self.frame_id = self.frame_id.saturating_add(1);
+        }
+    }
+
+    #[cfg(windows)]
+    pub(super) fn set_dimensions(&mut self, width: u32, height: u32) {
+        self.width = width;
+        self.height = height;
+    }
+
+    pub(super) fn take_bgra(&mut self) -> Option<Arc<Vec<u8>>> {
+        self.bgra.take()
+    }
+}
+
 pub(super) struct Playback {
-    generation: u64,
+    generation: Generation,
     path: PathBuf,
     duration: f64,
     position: f64,
     playing: bool,
     has_video: bool,
-    width: u32,
-    height: u32,
-    bgra: Option<Arc<Vec<u8>>>,
-    frame_id: u64,
+    frame: FrameSlot,
     error: Option<PlaybackError>,
     title: Option<String>,
     artist: Option<String>,
@@ -28,7 +73,7 @@ pub(super) struct Playback {
     clock: Option<Instant>,
     clock_origin: f64,
     #[cfg(windows)]
-    audio_clock_origin: Option<f64>,
+    relative_clock_origin: Option<f64>,
 }
 
 impl Playback {
@@ -48,7 +93,7 @@ impl Playback {
         let position = self.position.min(self.duration.max(0.));
         current.playing != self.playing
             || current.ended != self.ended()
-            || current.frame_id != self.frame_id
+            || current.frame_id != self.frame.frame_id
             || (current.position - position).abs() >= 0.016
             || current.error.is_some() != self.error.is_some()
             || (self.error.is_some()
@@ -57,17 +102,17 @@ impl Playback {
 
     pub(super) fn take_snapshot(&mut self, volume: f32) -> MediaSnapshot {
         MediaSnapshot {
-            generation: Generation::new(self.generation),
+            generation: self.generation,
             path: self.path.clone(),
             duration: self.duration,
             position: self.position.min(self.duration.max(0.)),
             playing: self.playing,
             ended: self.ended(),
             has_video: self.has_video,
-            width: self.width,
-            height: self.height,
-            bgra: self.bgra.take(),
-            frame_id: self.frame_id,
+            width: self.frame.width,
+            height: self.frame.height,
+            bgra: self.frame.take_bgra(),
+            frame_id: self.frame.frame_id,
             error: self.error.as_ref().map(PlaybackError::to_viewer_error),
             ready: true,
             volume,
@@ -103,7 +148,10 @@ impl Playback {
         self.clock_origin = self.position;
         #[cfg(windows)]
         {
-            self.audio_clock_origin = self.inner.audio_clock_seconds();
+            self.relative_clock_origin = match self.inner.clock() {
+                Some(SessionClock::Relative(seconds)) => Some(seconds),
+                _ => None,
+            };
         }
         Ok(())
     }
@@ -114,7 +162,7 @@ impl Playback {
         self.clock = None;
         #[cfg(windows)]
         {
-            self.audio_clock_origin = None;
+            self.relative_clock_origin = None;
             self.inner.pause();
         }
     }
@@ -126,13 +174,7 @@ impl Playback {
         let playing = self.playing;
         self.pause();
         #[cfg(windows)]
-        self.inner.seek(
-            target,
-            &mut self.bgra,
-            &mut self.frame_id,
-            &mut self.width,
-            &mut self.height,
-        )?;
+        self.inner.seek(target, &mut self.frame)?;
         self.position = target;
         if playing {
             self.play()?;
@@ -144,13 +186,7 @@ impl Playback {
         self.sync_clock();
         #[cfg(windows)]
         {
-            self.inner.pump(
-                self.position,
-                &mut self.bgra,
-                &mut self.frame_id,
-                &mut self.width,
-                &mut self.height,
-            )?;
+            self.inner.pump(self.position, &mut self.frame)?;
             let d = self.inner.duration();
             if d > 0. {
                 self.duration = d;
@@ -172,20 +208,62 @@ impl Playback {
     fn sync_clock(&mut self) {
         if let Some(start) = self.clock {
             #[cfg(windows)]
-            let elapsed_opt = self
-                .audio_clock_origin
-                .zip(self.inner.audio_clock_seconds())
-                .map(|(origin, current)| (current - origin).max(0.));
+            let session_clock = self.inner.clock();
             #[cfg(not(windows))]
-            let elapsed_opt: Option<f64> = None;
-            let elapsed =
-                self.clock_origin + elapsed_opt.unwrap_or_else(|| start.elapsed().as_secs_f64());
-            self.position = if self.duration > 0. {
-                elapsed.min(self.duration)
-            } else {
-                elapsed
-            };
+            let session_clock = None;
+            #[cfg(windows)]
+            let relative_origin = self.relative_clock_origin;
+            #[cfg(not(windows))]
+            let relative_origin = None;
+            self.position = resolve_clock_position(
+                self.clock_origin,
+                start.elapsed().as_secs_f64(),
+                relative_origin,
+                session_clock,
+                self.duration,
+            );
         }
+    }
+}
+
+#[cfg(windows)]
+fn resolve_clock_position(
+    clock_origin: f64,
+    wall_elapsed: f64,
+    relative_origin: Option<f64>,
+    session_clock: Option<SessionClock>,
+    duration: f64,
+) -> f64 {
+    let raw = match session_clock {
+        Some(SessionClock::Absolute(pos)) => pos.max(0.),
+        Some(SessionClock::Relative(current)) => {
+            let elapsed = relative_origin
+                .map(|origin| (current - origin).max(0.))
+                .unwrap_or(wall_elapsed);
+            clock_origin + elapsed
+        }
+        None => clock_origin + wall_elapsed,
+    };
+    if duration > 0. {
+        raw.min(duration)
+    } else {
+        raw
+    }
+}
+
+#[cfg(not(windows))]
+fn resolve_clock_position(
+    clock_origin: f64,
+    wall_elapsed: f64,
+    _relative_origin: Option<f64>,
+    _session_clock: Option<()>,
+    duration: f64,
+) -> f64 {
+    let raw = clock_origin + wall_elapsed;
+    if duration > 0. {
+        raw.min(duration)
+    } else {
+        raw
     }
 }
 
@@ -203,7 +281,7 @@ fn sanitize_seek_target(seconds: f64, duration: f64) -> Option<f64> {
 
 pub(super) fn open_playback(
     engine: &mut engine::Engine,
-    generation: u64,
+    generation: Generation,
     root: &Path,
     path: &Path,
 ) -> Result<Playback, PlaybackError> {
@@ -215,7 +293,7 @@ pub(super) fn open_playback(
         let mut opened = engine.open(path)?;
         let has_video = opened.has_video();
         let (width, height, first_frame, title, artist, album) =
-            if !has_video && cover::is_audio(path) {
+            if !has_video && favum_domain::media::is_audio(path) {
                 let details = cover::extract_audio_details(path);
                 let (w, h, frame) = match details.cover {
                     Some((w, h, bgra)) => (w, h, Some(Arc::new(bgra))),
@@ -226,18 +304,14 @@ pub(super) fn open_playback(
                 let (w, h, frame) = opened.take_video_info();
                 (w, h, frame, None, None, None)
             };
-        let frame_id = u64::from(first_frame.is_some());
-        let mut playback = Playback {
+        Ok(Playback {
             generation,
             path: path.to_path_buf(),
             duration: opened.duration(),
             position: 0.,
             playing: false,
             has_video,
-            width,
-            height,
-            bgra: first_frame,
-            frame_id,
+            frame: FrameSlot::from_initial(width, height, first_frame),
             error: None,
             title,
             artist,
@@ -246,10 +320,8 @@ pub(super) fn open_playback(
             clock: None,
             clock_origin: 0.,
             #[cfg(windows)]
-            audio_clock_origin: None,
-        };
-        playback.position = 0.;
-        Ok(playback)
+            relative_clock_origin: None,
+        })
     }
     #[cfg(not(windows))]
     {
@@ -269,5 +341,28 @@ mod tests {
         assert_eq!(sanitize_seek_target(-2., 10.), Some(0.));
         assert_eq!(sanitize_seek_target(12., 10.), Some(10.));
         assert_eq!(sanitize_seek_target(5., f64::NAN), Some(0.));
+    }
+
+    #[cfg(windows)]
+    #[test]
+    fn resolve_clock_position_distinguishes_relative_and_absolute_clocks() {
+        use super::{SessionClock, resolve_clock_position};
+
+        // Relative WASAPI clock adds delta to clock_origin and clamps to duration.
+        assert_eq!(
+            resolve_clock_position(10., 0.5, Some(2.0), Some(SessionClock::Relative(3.25)), 20.),
+            11.25
+        );
+        // Absolute mpv clock uses reported position directly without double-counting origin.
+        assert_eq!(
+            resolve_clock_position(10., 0.5, None, Some(SessionClock::Absolute(14.5)), 20.),
+            14.5
+        );
+        assert_eq!(
+            resolve_clock_position(10., 0.5, None, Some(SessionClock::Absolute(25.0)), 20.),
+            20.
+        );
+        // Falls back to wall clock when backend clock is unavailable.
+        assert_eq!(resolve_clock_position(10., 0.5, None, None, 20.), 10.5);
     }
 }

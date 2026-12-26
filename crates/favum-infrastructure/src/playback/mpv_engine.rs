@@ -1,217 +1,33 @@
-//! Optional runtime loader for `libmpv-2.dll` placed next to `favum.exe`.
+//! Optional fallback playback session backed by `libmpv-2.dll`.
 //!
 //! When Media Foundation cannot open or decode a media file (for example MKV
 //! with unsupported codecs), playback falls back to `libmpv` using its
 //! software render API (`sw` / `bgr0`). No compile-time link or bundling is
 //! required; when the DLL is absent this module is a no-op.
 
-use super::PlaybackError;
+use super::{
+    PlaybackError,
+    mpv_ffi::{
+        MPV_FORMAT_DOUBLE, MPV_FORMAT_FLAG, MPV_FORMAT_INT64, MPV_RENDER_API_TYPE_SW,
+        MPV_RENDER_PARAM_API_TYPE, MPV_RENDER_PARAM_INVALID, MPV_RENDER_PARAM_SW_FORMAT,
+        MPV_RENDER_PARAM_SW_POINTER, MPV_RENDER_PARAM_SW_SIZE, MPV_RENDER_PARAM_SW_STRIDE,
+        MPV_RENDER_UPDATE_FRAME, MPV_SW_FORMAT_BGR0, MpvHandle, MpvLibrary, MpvRenderContext,
+        MpvRenderParam, dll_path_beside_exe,
+    },
+    state::FrameSlot,
+};
 use std::{
-    ffi::{CStr, CString, c_char, c_int, c_void},
-    path::{Path, PathBuf},
+    ffi::{CStr, CString, c_int, c_void},
+    path::Path,
     ptr,
     sync::Arc,
     thread,
     time::{Duration, Instant},
 };
-use windows::{
-    Win32::{
-        Foundation::{FreeLibrary, HMODULE},
-        System::LibraryLoader::{GetProcAddress, LoadLibraryW},
-    },
-    core::{HSTRING, s},
-};
 
-const LIBMPV_DLL_NAME: &str = "libmpv-2.dll";
 const MAX_RENDER_WIDTH: u32 = 1920;
 const MAX_RENDER_HEIGHT: u32 = 1080;
 const OPEN_TIMEOUT: Duration = Duration::from_secs(3);
-
-const MPV_FORMAT_FLAG: c_int = 3;
-const MPV_FORMAT_INT64: c_int = 4;
-const MPV_FORMAT_DOUBLE: c_int = 5;
-
-const MPV_RENDER_API_TYPE_SW: &[u8] = b"sw\0";
-const MPV_SW_FORMAT_BGR0: &[u8] = b"bgr0\0";
-
-const MPV_RENDER_PARAM_INVALID: c_int = 0;
-const MPV_RENDER_PARAM_API_TYPE: c_int = 1;
-const MPV_RENDER_PARAM_SW_SIZE: c_int = 17;
-const MPV_RENDER_PARAM_SW_FORMAT: c_int = 18;
-const MPV_RENDER_PARAM_SW_STRIDE: c_int = 19;
-const MPV_RENDER_PARAM_SW_POINTER: c_int = 20;
-
-const MPV_RENDER_UPDATE_FRAME: u64 = 1;
-
-#[repr(C)]
-struct MpvHandle {
-    _private: [u8; 0],
-}
-
-#[repr(C)]
-struct MpvRenderContext {
-    _private: [u8; 0],
-}
-
-#[repr(C)]
-struct MpvRenderParam {
-    kind: c_int,
-    data: *mut c_void,
-}
-
-type FnCreate = unsafe extern "C" fn() -> *mut MpvHandle;
-type FnInitialize = unsafe extern "C" fn(*mut MpvHandle) -> c_int;
-type FnTerminateDestroy = unsafe extern "C" fn(*mut MpvHandle);
-type FnSetOptionString =
-    unsafe extern "C" fn(*mut MpvHandle, *const c_char, *const c_char) -> c_int;
-type FnCommand = unsafe extern "C" fn(*mut MpvHandle, *const *const c_char) -> c_int;
-type FnGetProperty =
-    unsafe extern "C" fn(*mut MpvHandle, *const c_char, c_int, *mut c_void) -> c_int;
-type FnErrorString = unsafe extern "C" fn(c_int) -> *const c_char;
-type FnSetProperty =
-    unsafe extern "C" fn(*mut MpvHandle, *const c_char, c_int, *mut c_void) -> c_int;
-type FnRenderContextCreate =
-    unsafe extern "C" fn(*mut *mut MpvRenderContext, *mut MpvHandle, *mut MpvRenderParam) -> c_int;
-type FnRenderContextFree = unsafe extern "C" fn(*mut MpvRenderContext);
-type FnRenderContextUpdate = unsafe extern "C" fn(*mut MpvRenderContext) -> u64;
-type FnRenderContextRender =
-    unsafe extern "C" fn(*mut MpvRenderContext, *mut MpvRenderParam) -> c_int;
-
-struct MpvApi {
-    create: FnCreate,
-    initialize: FnInitialize,
-    terminate_destroy: FnTerminateDestroy,
-    set_option_string: FnSetOptionString,
-    command: FnCommand,
-    get_property: FnGetProperty,
-    error_string: Option<FnErrorString>,
-    set_property: FnSetProperty,
-    render_context_create: FnRenderContextCreate,
-    render_context_free: FnRenderContextFree,
-    render_context_update: FnRenderContextUpdate,
-    render_context_render: FnRenderContextRender,
-}
-
-struct MpvLibrary {
-    module: HMODULE,
-    api: MpvApi,
-}
-
-// SAFETY: `libmpv-2.dll` function pointers remain valid until `FreeLibrary`
-// runs when the final `Arc<MpvLibrary>` drops. Each `MpvOpened` owns its
-// handle exclusively on the playback worker thread.
-unsafe impl Send for MpvLibrary {}
-// SAFETY: `MpvApi` only holds immutable function pointers loaded once.
-unsafe impl Sync for MpvLibrary {}
-
-impl Drop for MpvLibrary {
-    fn drop(&mut self) {
-        if !self.module.is_invalid() {
-            // SAFETY: `self.module` was returned by `LoadLibraryW` and all
-            // `MpvOpened` instances holding this `Arc` have already dropped.
-            unsafe {
-                let _ = FreeLibrary(self.module);
-            }
-        }
-    }
-}
-
-/// SAFETY: Caller must ensure `$name` matches the exact C ABI signature of `$ty`.
-unsafe fn load_symbol<T: Copy>(
-    module: HMODULE,
-    name: windows::core::PCSTR,
-    label: &str,
-) -> Option<T> {
-    // SAFETY: `module` is a live DLL handle returned by `LoadLibraryW`.
-    let Some(proc) = (unsafe { GetProcAddress(module, name) }) else {
-        eprintln!("[playback][mpv] missing symbol: {label}");
-        return None;
-    };
-    // SAFETY: Function pointers share the same size on Windows; caller verifies ABI.
-    Some(unsafe { transmute_copy_fn(proc) })
-}
-
-unsafe fn transmute_copy_fn<T: Copy>(proc: unsafe extern "system" fn() -> isize) -> T {
-    debug_assert_eq!(size_of::<T>(), size_of_val(&proc));
-    // SAFETY: Windows `FARPROC` is converted to the matching `extern "C"` pointer.
-    unsafe { std::mem::transmute_copy(&proc) }
-}
-
-impl MpvLibrary {
-    fn load(dll_path: &Path) -> Option<Self> {
-        let wide = HSTRING::from(dll_path.as_os_str());
-        // SAFETY: `wide` is a valid UTF-16 DLL path next to the executable.
-        let module = match unsafe { LoadLibraryW(&wide) } {
-            Ok(module) => module,
-            Err(err) => {
-                eprintln!(
-                    "[playback][mpv] LoadLibraryW failed for {}: {err}",
-                    dll_path.display()
-                );
-                return None;
-            }
-        };
-        let api = (|| -> Option<MpvApi> {
-            // SAFETY: Each symbol name and signature matches libmpv client.h / render.h.
-            unsafe {
-                Some(MpvApi {
-                    create: load_symbol(module, s!("mpv_create"), "mpv_create")?,
-                    initialize: load_symbol(module, s!("mpv_initialize"), "mpv_initialize")?,
-                    terminate_destroy: load_symbol(
-                        module,
-                        s!("mpv_terminate_destroy"),
-                        "mpv_terminate_destroy",
-                    )?,
-                    set_option_string: load_symbol(
-                        module,
-                        s!("mpv_set_option_string"),
-                        "mpv_set_option_string",
-                    )?,
-                    command: load_symbol(module, s!("mpv_command"), "mpv_command")?,
-                    get_property: load_symbol(module, s!("mpv_get_property"), "mpv_get_property")?,
-                    error_string: load_symbol(module, s!("mpv_error_string"), "mpv_error_string"),
-                    set_property: load_symbol(module, s!("mpv_set_property"), "mpv_set_property")?,
-                    render_context_create: load_symbol(
-                        module,
-                        s!("mpv_render_context_create"),
-                        "mpv_render_context_create",
-                    )?,
-                    render_context_free: load_symbol(
-                        module,
-                        s!("mpv_render_context_free"),
-                        "mpv_render_context_free",
-                    )?,
-                    render_context_update: load_symbol(
-                        module,
-                        s!("mpv_render_context_update"),
-                        "mpv_render_context_update",
-                    )?,
-                    render_context_render: load_symbol(
-                        module,
-                        s!("mpv_render_context_render"),
-                        "mpv_render_context_render",
-                    )?,
-                })
-            }
-        })();
-        match api {
-            Some(api) => Some(Self { module, api }),
-            None => {
-                // SAFETY: `module` was loaded above and will not be used again.
-                unsafe {
-                    let _ = FreeLibrary(module);
-                }
-                None
-            }
-        }
-    }
-}
-
-pub(super) fn dll_path_beside_exe() -> Option<PathBuf> {
-    let exe = std::env::current_exe().ok()?;
-    let dir = exe.parent()?;
-    Some(dir.join(LIBMPV_DLL_NAME))
-}
 
 pub(super) struct MpvEngine {
     lib: Option<Arc<MpvLibrary>>,
@@ -576,10 +392,7 @@ impl MpvOpened {
     pub(super) fn seek(
         &mut self,
         seconds: f64,
-        bgra: &mut Option<Arc<Vec<u8>>>,
-        frame_id: &mut u64,
-        width: &mut u32,
-        height: &mut u32,
+        frame: &mut FrameSlot,
     ) -> Result<(), PlaybackError> {
         let secs_c =
             CString::new(format!("{seconds:.3}")).map_err(|_| PlaybackError::SeekFailed)?;
@@ -601,23 +414,14 @@ impl MpvOpened {
         self.ended = false;
         if self.has_video {
             thread::sleep(Duration::from_millis(15));
-            if let Some(frame) = self.render_frame(self.width, self.height) {
-                *bgra = Some(Arc::new(frame));
-                *frame_id += 1;
-                *width = self.width;
-                *height = self.height;
+            if let Some(pixels) = self.render_frame(self.width, self.height) {
+                frame.push(self.width, self.height, pixels);
             }
         }
         Ok(())
     }
 
-    pub(super) fn pump(
-        &mut self,
-        bgra: &mut Option<Arc<Vec<u8>>>,
-        frame_id: &mut u64,
-        width: &mut u32,
-        height: &mut u32,
-    ) {
+    pub(super) fn pump(&mut self, frame: &mut FrameSlot) {
         if let Some(d) = self.get_double(c"duration")
             && d.is_finite()
             && d > 0.
@@ -631,12 +435,9 @@ impl MpvOpened {
             // SAFETY: `self.render_ctx` is valid on the playback worker thread.
             let flags = unsafe { (self.lib.api.render_context_update)(self.render_ctx) };
             if (flags & MPV_RENDER_UPDATE_FRAME) != 0
-                && let Some(frame) = self.render_frame(self.width, self.height)
+                && let Some(pixels) = self.render_frame(self.width, self.height)
             {
-                *bgra = Some(Arc::new(frame));
-                *frame_id += 1;
-                *width = self.width;
-                *height = self.height;
+                frame.push(self.width, self.height, pixels);
             }
         }
     }
