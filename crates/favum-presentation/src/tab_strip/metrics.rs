@@ -176,11 +176,26 @@ impl TabDrag {
     }
 }
 
+pub(crate) fn visual_tab_order(count: usize, drag: Option<&TabDrag>) -> Vec<usize> {
+    let mut order: Vec<usize> = (0..count).collect();
+    if let Some(drag) = drag
+        && drag.moving
+        && let Some(to) = drag.destination()
+        && drag.from < count
+        && to < count
+    {
+        let item = order.remove(drag.from);
+        order.insert(to, item);
+    }
+    order
+}
+
 #[cfg(test)]
 mod tests {
     use super::{
-        CONTROLS, DRAG, TAB_NEW, added_tab_index, highlight_after_close, highlight_after_move,
-        should_show_tab_tip, tab_highlight_active, tab_margin, tab_step, tab_tip_ready, tab_width,
+        CONTROLS, DRAG, TAB_NEW, TabDrag, added_tab_index, highlight_after_close,
+        highlight_after_move, should_show_tab_tip, tab_highlight_active, tab_margin, tab_step,
+        tab_tip_ready, tab_width, visual_tab_order,
     };
     use crate::title_bar::split_width;
     use std::time::{Duration, Instant};
@@ -289,5 +304,32 @@ mod tests {
             slot: Some(2),
         };
         assert_eq!(d2.destination(), None);
+    }
+
+    #[test]
+    fn visual_tab_order_shifts_dragged_tab_live() {
+        let moving_right = TabDrag {
+            from: 1,
+            start: 0.,
+            moving: true,
+            slot: Some(4),
+        };
+        assert_eq!(visual_tab_order(4, Some(&moving_right)), vec![0, 2, 3, 1]);
+
+        let moving_left = TabDrag {
+            from: 3,
+            start: 0.,
+            moving: true,
+            slot: Some(1),
+        };
+        assert_eq!(visual_tab_order(4, Some(&moving_left)), vec![0, 3, 1, 2]);
+
+        let idle = TabDrag {
+            from: 1,
+            start: 0.,
+            moving: false,
+            slot: Some(3),
+        };
+        assert_eq!(visual_tab_order(4, Some(&idle)), vec![0, 1, 2, 3]);
     }
 }
