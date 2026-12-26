@@ -135,18 +135,19 @@ impl Engine {
         if !is_media(path) {
             return Err(PlaybackError::OpenFailed);
         }
-        let mf_err = if self.started {
+        let mf_result = if self.started {
             match Opened::open(path) {
-                Ok(opened) => return Ok(OpenedSession::Mf(opened)),
-                Err(err) => err,
+                Ok(opened) if !opened.audio_failed => return Ok(OpenedSession::Mf(opened)),
+                Ok(opened) => Ok(opened),
+                Err(err) => Err(err),
             }
         } else {
-            PlaybackError::Unavailable
+            Err(PlaybackError::Unavailable)
         };
         if let Some(Ok(opened)) = self.mpv.open(path) {
             return Ok(OpenedSession::Mpv(opened));
         }
-        Err(mf_err)
+        mf_result.map(OpenedSession::Mf)
     }
 }
 

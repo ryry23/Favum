@@ -67,6 +67,7 @@ type FnSetOptionString =
 type FnCommand = unsafe extern "C" fn(*mut MpvHandle, *const *const c_char) -> c_int;
 type FnGetProperty =
     unsafe extern "C" fn(*mut MpvHandle, *const c_char, c_int, *mut c_void) -> c_int;
+type FnErrorString = unsafe extern "C" fn(c_int) -> *const c_char;
 type FnSetProperty =
     unsafe extern "C" fn(*mut MpvHandle, *const c_char, c_int, *mut c_void) -> c_int;
 type FnRenderContextCreate =
@@ -83,6 +84,7 @@ struct MpvApi {
     set_option_string: FnSetOptionString,
     command: FnCommand,
     get_property: FnGetProperty,
+    error_string: Option<FnErrorString>,
     set_property: FnSetProperty,
     render_context_create: FnRenderContextCreate,
     render_context_free: FnRenderContextFree,
@@ -115,9 +117,16 @@ impl Drop for MpvLibrary {
 }
 
 /// SAFETY: Caller must ensure `$name` matches the exact C ABI signature of `$ty`.
-unsafe fn load_symbol<T: Copy>(module: HMODULE, name: windows::core::PCSTR) -> Option<T> {
+unsafe fn load_symbol<T: Copy>(
+    module: HMODULE,
+    name: windows::core::PCSTR,
+    label: &str,
+) -> Option<T> {
     // SAFETY: `module` is a live DLL handle returned by `LoadLibraryW`.
-    let proc = unsafe { GetProcAddress(module, name) }?;
+    let Some(proc) = (unsafe { GetProcAddress(module, name) }) else {
+        eprintln!("[playback][mpv] missing symbol: {label}");
+        return None;
+    };
     // SAFETY: Function pointers share the same size on Windows; caller verifies ABI.
     Some(unsafe { transmute_copy_fn(proc) })
 }
@@ -132,22 +141,56 @@ impl MpvLibrary {
     fn load(dll_path: &Path) -> Option<Self> {
         let wide = HSTRING::from(dll_path.as_os_str());
         // SAFETY: `wide` is a valid UTF-16 DLL path next to the executable.
-        let module = unsafe { LoadLibraryW(&wide) }.ok()?;
+        let module = match unsafe { LoadLibraryW(&wide) } {
+            Ok(module) => module,
+            Err(err) => {
+                eprintln!(
+                    "[playback][mpv] LoadLibraryW failed for {}: {err}",
+                    dll_path.display()
+                );
+                return None;
+            }
+        };
         let api = (|| -> Option<MpvApi> {
             // SAFETY: Each symbol name and signature matches libmpv client.h / render.h.
             unsafe {
                 Some(MpvApi {
-                    create: load_symbol(module, s!("mpv_create"))?,
-                    initialize: load_symbol(module, s!("mpv_initialize"))?,
-                    terminate_destroy: load_symbol(module, s!("mpv_terminate_destroy"))?,
-                    set_option_string: load_symbol(module, s!("mpv_set_option_string"))?,
-                    command: load_symbol(module, s!("mpv_command"))?,
-                    get_property: load_symbol(module, s!("mpv_get_property"))?,
-                    set_property: load_symbol(module, s!("mpv_set_property"))?,
-                    render_context_create: load_symbol(module, s!("mpv_render_context_create"))?,
-                    render_context_free: load_symbol(module, s!("mpv_render_context_free"))?,
-                    render_context_update: load_symbol(module, s!("mpv_render_context_update"))?,
-                    render_context_render: load_symbol(module, s!("mpv_render_context_render"))?,
+                    create: load_symbol(module, s!("mpv_create"), "mpv_create")?,
+                    initialize: load_symbol(module, s!("mpv_initialize"), "mpv_initialize")?,
+                    terminate_destroy: load_symbol(
+                        module,
+                        s!("mpv_terminate_destroy"),
+                        "mpv_terminate_destroy",
+                    )?,
+                    set_option_string: load_symbol(
+                        module,
+                        s!("mpv_set_option_string"),
+                        "mpv_set_option_string",
+                    )?,
+                    command: load_symbol(module, s!("mpv_command"), "mpv_command")?,
+                    get_property: load_symbol(module, s!("mpv_get_property"), "mpv_get_property")?,
+                    error_string: load_symbol(module, s!("mpv_error_string"), "mpv_error_string"),
+                    set_property: load_symbol(module, s!("mpv_set_property"), "mpv_set_property")?,
+                    render_context_create: load_symbol(
+                        module,
+                        s!("mpv_render_context_create"),
+                        "mpv_render_context_create",
+                    )?,
+                    render_context_free: load_symbol(
+                        module,
+                        s!("mpv_render_context_free"),
+                        "mpv_render_context_free",
+                    )?,
+                    render_context_update: load_symbol(
+                        module,
+                        s!("mpv_render_context_update"),
+                        "mpv_render_context_update",
+                    )?,
+                    render_context_render: load_symbol(
+                        module,
+                        s!("mpv_render_context_render"),
+                        "mpv_render_context_render",
+                    )?,
                 })
             }
         })();
@@ -190,11 +233,6 @@ impl MpvEngine {
                 && path.is_file()
             {
                 self.lib = MpvLibrary::load(&path).map(Arc::new);
-                if self.lib.is_some() {
-                    eprintln!("[playback] loaded optional {}", path.display());
-                } else {
-                    eprintln!("[playback] failed to load optional {}", path.display());
-                }
             }
         }
         self.lib.clone()
@@ -238,10 +276,18 @@ impl Drop for MpvOpened {
 
 impl MpvOpened {
     fn open(lib: Arc<MpvLibrary>, path: &Path) -> Result<Self, PlaybackError> {
-        let path_utf8 = path.to_str().ok_or(PlaybackError::OpenFailed)?;
+        let simplified = dunce::simplified(path);
+        let Some(path_utf8) = simplified.to_str() else {
+            eprintln!(
+                "[playback][mpv] non-UTF-8 path unsupported: {}",
+                simplified.display()
+            );
+            return Err(PlaybackError::OpenFailed);
+        };
         // SAFETY: `mpv_create` is called on the playback worker thread.
         let handle = unsafe { (lib.api.create)() };
         if handle.is_null() {
+            eprintln!("[playback][mpv] mpv_create returned null");
             return Err(PlaybackError::Unavailable);
         }
         let mut opened = Self {
@@ -263,7 +309,12 @@ impl MpvOpened {
         opened.set_option(c"audio-display", c"no");
         opened.set_option(c"idle", c"yes");
         // SAFETY: `opened.handle` is valid and configured before initialize.
-        if unsafe { (opened.lib.api.initialize)(opened.handle) } < 0 {
+        let init_status = unsafe { (opened.lib.api.initialize)(opened.handle) };
+        if init_status < 0 {
+            eprintln!(
+                "[playback][mpv] mpv_initialize failed: {}",
+                opened.format_error(init_status)
+            );
             return Err(PlaybackError::Unavailable);
         }
         opened.create_render_context()?;
@@ -280,10 +331,30 @@ impl MpvOpened {
         Ok(opened)
     }
 
+    fn format_error(&self, status: c_int) -> String {
+        if let Some(err_fn) = self.lib.api.error_string {
+            // SAFETY: `mpv_error_string` returns a static NUL-terminated string.
+            let ptr = unsafe { err_fn(status) };
+            if !ptr.is_null() {
+                // SAFETY: `ptr` was verified non-null and points to a static C string.
+                let text = unsafe { CStr::from_ptr(ptr) }.to_string_lossy();
+                return format!("{status} ({text})");
+            }
+        }
+        format!("{status}")
+    }
+
     fn set_option(&self, name: &CStr, value: &CStr) {
         // SAFETY: `self.handle` is valid and both C strings are NUL-terminated.
-        unsafe {
-            let _ = (self.lib.api.set_option_string)(self.handle, name.as_ptr(), value.as_ptr());
+        let status =
+            unsafe { (self.lib.api.set_option_string)(self.handle, name.as_ptr(), value.as_ptr()) };
+        if status < 0 {
+            eprintln!(
+                "[playback][mpv] set_option {:?}={:?} failed: {}",
+                name,
+                value,
+                self.format_error(status)
+            );
         }
     }
 
@@ -307,6 +378,10 @@ impl MpvOpened {
             )
         };
         if status < 0 || self.render_ctx.is_null() {
+            eprintln!(
+                "[playback][mpv] render_context_create failed: {}",
+                self.format_error(status)
+            );
             return Err(PlaybackError::Unavailable);
         }
         Ok(())
@@ -318,6 +393,10 @@ impl MpvOpened {
         // SAFETY: `self.handle` is valid and `args` is a NULL-terminated array of C strings.
         let status = unsafe { (self.lib.api.command)(self.handle, args.as_ptr()) };
         if status < 0 {
+            eprintln!(
+                "[playback][mpv] loadfile failed for '{path}': {}",
+                self.format_error(status)
+            );
             return Err(PlaybackError::OpenFailed);
         }
         Ok(())
@@ -343,10 +422,15 @@ impl MpvOpened {
                 return Ok(());
             }
             if eof {
+                eprintln!("[playback][mpv] wait_until_loaded saw eof-reached before duration");
                 return Err(PlaybackError::OpenFailed);
             }
             thread::sleep(Duration::from_millis(10));
         }
+        eprintln!(
+            "[playback][mpv] wait_until_loaded timed out after {:?}",
+            OPEN_TIMEOUT
+        );
         Err(PlaybackError::OpenFailed)
     }
 
@@ -441,6 +525,10 @@ impl MpvOpened {
         let status =
             unsafe { (self.lib.api.render_context_render)(self.render_ctx, params.as_mut_ptr()) };
         if status < 0 {
+            eprintln!(
+                "[playback][mpv] render_context_render failed ({width}x{height}): {}",
+                self.format_error(status)
+            );
             return None;
         }
         // `bgr0` leaves alpha undefined/zero; force opaque alpha for GPUI.
@@ -504,6 +592,10 @@ impl MpvOpened {
         // SAFETY: `self.handle` is valid and `args` is NULL-terminated.
         let status = unsafe { (self.lib.api.command)(self.handle, args.as_ptr()) };
         if status < 0 {
+            eprintln!(
+                "[playback][mpv] seek({seconds:.3}) failed: {}",
+                self.format_error(status)
+            );
             return Err(PlaybackError::SeekFailed);
         }
         self.ended = false;

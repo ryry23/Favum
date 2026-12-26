@@ -59,6 +59,7 @@ pub(super) struct Opened {
     pub ended: bool,
     pub(super) video: Option<VideoStream>,
     pub(super) audio: Option<AudioStream>,
+    pub(super) audio_failed: bool,
     pub(super) volume: f32,
 }
 
@@ -95,6 +96,7 @@ impl Opened {
             ended: false,
             video: None,
             audio: None,
+            audio_failed: false,
             volume: 1.,
         };
         opened.configure(&label)?;
@@ -170,6 +172,7 @@ impl Opened {
                     Err(err) => {
                         let _ = self.reader.SetStreamSelection(audio_idx, false);
                         if self.video.is_some() {
+                            self.audio_failed = true;
                             eprintln!(
                                 "[playback] audio stream disabled (video-only fallback) [{context}]"
                             );
@@ -210,13 +213,18 @@ impl Opened {
                 .unwrap_or(44100);
             let channels =
                 parse_audio_channels(native.GetUINT32(&MF_MT_AUDIO_NUM_CHANNELS).unwrap_or(2))?;
+            // WASAPI shared mode rejects plain WAVE_FORMAT_PCM for >2 channels without
+            // WAVEFORMATEXTENSIBLE channel masks, so ask Media Foundation to downmix to stereo first.
+            let target_channels = channels.min(2);
 
             let mut negotiated = false;
             let mut last_err = None;
-            for step in 0..3 {
+            for step in 0..4 {
                 let (kind, candidate) = match step {
-                    0 => ("PCM16", mf::pcm_type(rate, channels)?),
-                    1 => ("PCM", mf::audio_subtype_type(&MFAudioFormat_PCM)?),
+                    0 => ("PCM16-stereo", mf::pcm_type(rate, target_channels)?),
+                    1 if target_channels != channels => ("PCM16", mf::pcm_type(rate, channels)?),
+                    1 => continue,
+                    2 => ("PCM", mf::audio_subtype_type(&MFAudioFormat_PCM)?),
                     _ => ("Float", mf::audio_subtype_type(&MFAudioFormat_Float)?),
                 };
                 match self.reader.SetCurrentMediaType(audio_idx, None, &candidate) {
