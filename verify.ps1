@@ -48,6 +48,25 @@ function Invoke-Check([string]$Name, [string]$Executable, [string[]]$Arguments, 
     }
 }
 
+function Invoke-ScriptCheck([string]$Name, [scriptblock]$Action) {
+    $script:stepIndex++
+    $log = Join-Path $logDir "$Name.log"
+    $stepTimer = [Diagnostics.Stopwatch]::StartNew()
+    Write-Host "[$script:stepIndex/$totalSteps] $Name ..."
+    try {
+        & $Action *> $log
+        $elapsed = [math]::Round($stepTimer.Elapsed.TotalSeconds, 2)
+        $steps.Add(@{ name = $Name; exitCode = 0; seconds = $elapsed; log = $log })
+        Write-Host "[$script:stepIndex/$totalSteps] $Name ok (${elapsed}s)"
+    } catch {
+        $elapsed = [math]::Round($stepTimer.Elapsed.TotalSeconds, 2)
+        $steps.Add(@{ name = $Name; exitCode = 1; seconds = $elapsed; log = $log })
+        Write-Host "[$script:stepIndex/$totalSteps] $Name failed (${elapsed}s)"
+        if (Test-Path -LiteralPath $log) { Get-Content -LiteralPath $log -Tail 25 | Write-Output }
+        throw "$Name failed ($($_.Exception.Message))"
+    }
+}
+
 Push-Location $PSScriptRoot
 try {
     New-Item -ItemType Directory -Force $logDir | Out-Null
@@ -66,16 +85,16 @@ try {
         $_ -match '(^|/)Cargo\.(toml|lock)$|^scripts/licenses/|^scripts/write-third-party-licenses\.ps1$|^THIRD_PARTY_LICENSES\.txt$'
     }).Count -gt 0
     $checkLicenses = $Scope -ne 'Docs' -and -not $willBuild -and (($Scope -eq 'All' -and -not $Fast) -or $licenseInputsChanged)
-    $totalSteps = if ($Scope -eq 'Docs') { 2 } else { 6 + $(if ($willBuild) { 2 } elseif ($checkLicenses) { 1 } else { 0 }) }
+    $totalSteps = if ($Scope -eq 'Docs') { 2 } else { 5 + $(if ($willBuild) { 2 } elseif ($checkLicenses) { 1 } else { 0 }) }
     if ($PlanOnly) {
         Write-Output "Scope: $Scope; fast: $($Fast.IsPresent); licenses: $(if ($willBuild) { 'write' } elseif ($checkLicenses) { 'check' } else { 'skip' }); release build: $willBuild"
         Write-Output 'Real GUI: required only for changed visuals/native integration; see docs/TESTING.md.'
         exit 0
     }
     Invoke-Check 'diff' $gitExe @('diff', '--check', $BaseRef, '--')
-    $shell = (Get-Process -Id $PID).Path
-    Invoke-Check 'selection' $shell @('-NoProfile', '-File', "$PSScriptRoot/scripts/test-verification-plan.ps1")
+    Invoke-ScriptCheck 'selection' { & "$PSScriptRoot/scripts/test-verification-plan.ps1" }
     if ($Scope -ne 'Docs') {
+        $shell = (Get-Process -Id $PID).Path
         . "$PSScriptRoot/scripts/toolchain.ps1"
         Use-FavumToolchain | Out-Null
         if ($willBuild) {
@@ -84,17 +103,19 @@ try {
             Invoke-Check 'licenses' $shell @('-NoProfile', '-File', "$PSScriptRoot/scripts/write-third-party-licenses.ps1", '-Check')
         }
         Invoke-Check 'format' 'cargo' @('fmt', '--', '--check')
-        $profileArgs = if ($Fast) { @() } elseif ($ReleaseFast) { @('--profile', 'release-fast') } else { @('--release') }
-        $testArgs = @('test') + $profileArgs + @('--locked', '--workspace', '--lib')
-        if ($Scope -eq 'Presentation') { $testArgs = @('test') + $profileArgs + @('--locked', '-p', 'favum-presentation') }
-        if ($Scope -eq 'Infrastructure') {
-            $testArgs = @('test') + $profileArgs + @('--locked', '-p', 'favum-infrastructure', '-p', 'favum-application')
+        $testProfileArgs = if ($Fast) { @() } else { @('--profile', 'release-fast') }
+        $buildProfileArgs = if ($ReleaseFast) { @('--profile', 'release-fast') } else { @('--release') }
+        $testArgs = @('test') + $testProfileArgs + @('--locked', '--workspace', '--lib', '--tests')
+        if ($Scope -eq 'Presentation') {
+            $testArgs = @('test') + $testProfileArgs + @('--locked', '-p', 'favum-presentation', '-p', 'favum-domain', '--lib', '--tests')
         }
-        Invoke-Check 'unit' 'cargo' $testArgs -Tests
-        Invoke-Check 'architecture' 'cargo' (@('test') + $profileArgs + @('--locked', '-p', 'favum-domain', '--test', 'architecture')) -Tests
-        Invoke-Check 'clippy' 'cargo' (@('clippy') + $profileArgs + @('--locked', '--workspace', '--all-targets', '--no-deps', '--', '-D', 'warnings'))
+        if ($Scope -eq 'Infrastructure') {
+            $testArgs = @('test') + $testProfileArgs + @('--locked', '-p', 'favum-infrastructure', '-p', 'favum-application', '-p', 'favum-domain', '--lib', '--tests')
+        }
+        Invoke-Check 'tests' 'cargo' $testArgs -Tests
+        Invoke-Check 'clippy' 'cargo' @('clippy', '--locked', '--workspace', '--all-targets', '--no-deps', '--', '-D', 'warnings')
         if (-not $SkipBuild -and -not $Fast) {
-            Invoke-Check 'release' 'cargo' (@('build') + $profileArgs + @('--locked', '--manifest-path', "$PSScriptRoot/Cargo.toml"))
+            Invoke-Check 'release' 'cargo' (@('build') + $buildProfileArgs + @('--locked', '--manifest-path', "$PSScriptRoot/Cargo.toml"))
         }
     }
     $buildSkipped = ($SkipBuild.IsPresent -or $Fast.IsPresent -or $Scope -eq 'Docs')
