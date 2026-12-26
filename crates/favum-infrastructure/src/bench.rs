@@ -809,6 +809,35 @@ fn bench_document_cbz_50() {
 
 #[test]
 #[ignore]
+fn bench_document_cbz_switch() {
+    let dir = temp_bench_dir("doc-cbz-switch");
+    let path_a = dir.join("book_a.cbz");
+    let path_b = dir.join("book_b.cbz");
+    let page_jpg = encode_synthetic(image::ImageFormat::Jpeg, 640, 480);
+    write_cbz(&path_a, 100, &page_jpg);
+    write_cbz(&path_b, 100, &page_jpg);
+
+    let _ = crate::document::outline(&path_a, &|| false).unwrap();
+    let _ = crate::document::outline(&path_b, &|| false).unwrap();
+    let mut page = 0u32;
+    let samples = measure_samples(3, 12, 30, Duration::from_millis(300), || {
+        let f_a = crate::document::decode_frame(&path_a, page % 100, 640, 480)
+            .expect("cbz a")
+            .in_order(PixelOrder::Bgra);
+        let f_b = crate::document::decode_frame(&path_b, page % 100, 640, 480)
+            .expect("cbz b")
+            .in_order(PixelOrder::Bgra);
+        page = page.wrapping_add(1);
+        std::hint::black_box((f_a, f_b));
+    });
+    report_bench("infra.doc_cbz_100_switch_pair", 3, samples);
+
+    crate::document::clear_caches();
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+#[test]
+#[ignore]
 fn bench_document_epub_30() {
     let dir = temp_bench_dir("doc-epub-30");
     let path = dir.join("book.epub");

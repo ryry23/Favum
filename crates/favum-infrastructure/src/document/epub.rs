@@ -116,27 +116,125 @@ fn read_spine(path: &Path, cancelled: &dyn Fn() -> bool) -> Result<Vec<String>, 
         }
         let page = read_zip(&mut archive, &full).unwrap_or_default();
         let page = String::from_utf8_lossy(&page);
-        let Ok(html) = Document::parse(&page) else {
-            continue;
-        };
-        for node in html.descendants() {
-            let href = if node.tag_name().name() == "img" {
-                node.attribute("src")
-            } else if node.tag_name().name() == "image" {
-                node.attribute("href")
-                    .or_else(|| node.attribute(("http://www.w3.org/1999/xlink", "href")))
-            } else {
-                None
-            };
-            if let Some(href) = href
-                && let Some(image) = join_zip(&full, href)
-                && is_image_name(&image)
-            {
-                frames.push(image);
+        if let Ok(html) = Document::parse(&page) {
+            for node in html.descendants() {
+                let href = if node.tag_name().name() == "img" {
+                    node.attribute("src")
+                } else if node.tag_name().name() == "image" {
+                    node.attribute("href")
+                        .or_else(|| node.attribute(("http://www.w3.org/1999/xlink", "href")))
+                } else {
+                    None
+                };
+                if let Some(href) = href
+                    && let Some(image) = join_zip(&full, href)
+                    && is_image_name(&image)
+                {
+                    frames.push(image);
+                }
+            }
+        } else {
+            for href in extract_html_image_hrefs(&page) {
+                if let Some(image) = join_zip(&full, href)
+                    && is_image_name(&image)
+                {
+                    frames.push(image);
+                }
             }
         }
     }
     Ok(frames)
+}
+
+/// Lightweight fallback for EPUB HTML pages that are not strict XML.
+fn extract_html_image_hrefs(html: &str) -> Vec<&str> {
+    let mut out = Vec::new();
+    let bytes = html.as_bytes();
+    let mut i = 0;
+    while i < bytes.len() {
+        let Some(rel) = html[i..].find('<') else {
+            break;
+        };
+        let tag_start = i + rel + 1;
+        let Some(end_rel) = html[tag_start..].find('>') else {
+            break;
+        };
+        let tag = &html[tag_start..tag_start + end_rel];
+        i = tag_start + end_rel + 1;
+        let trimmed = tag.trim_start();
+        let name_end = trimmed
+            .find(|c: char| c.is_ascii_whitespace() || c == '/')
+            .unwrap_or(trimmed.len());
+        let name = &trimmed[..name_end];
+        let attrs = &trimmed[name_end..];
+        let href = if name.eq_ignore_ascii_case("img") {
+            extract_attr(attrs, "src")
+        } else if name.eq_ignore_ascii_case("image") {
+            extract_attr(attrs, "href").or_else(|| extract_attr(attrs, "xlink:href"))
+        } else {
+            None
+        };
+        if let Some(href) = href {
+            out.push(href);
+        }
+    }
+    out
+}
+
+fn extract_attr<'a>(attrs: &'a str, target: &str) -> Option<&'a str> {
+    let bytes = attrs.as_bytes();
+    let mut i = 0;
+    while i < bytes.len() {
+        while i < bytes.len() && bytes[i].is_ascii_whitespace() {
+            i += 1;
+        }
+        let key_start = i;
+        while i < bytes.len()
+            && !bytes[i].is_ascii_whitespace()
+            && bytes[i] != b'='
+            && bytes[i] != b'/'
+        {
+            i += 1;
+        }
+        let key = &attrs[key_start..i];
+        while i < bytes.len() && bytes[i].is_ascii_whitespace() {
+            i += 1;
+        }
+        if i >= bytes.len() || bytes[i] != b'=' {
+            if i == key_start {
+                i += 1;
+            }
+            continue;
+        }
+        i += 1;
+        while i < bytes.len() && bytes[i].is_ascii_whitespace() {
+            i += 1;
+        }
+        if i >= bytes.len() {
+            break;
+        }
+        let (val, next_i) = if bytes[i] == b'"' || bytes[i] == b'\'' {
+            let quote = bytes[i];
+            let start = i + 1;
+            let end = attrs[start..]
+                .find(quote as char)
+                .map(|off| start + off)
+                .unwrap_or(bytes.len());
+            (&attrs[start..end], (end + 1).min(bytes.len()))
+        } else {
+            let start = i;
+            let mut end = start;
+            while end < bytes.len() && !bytes[end].is_ascii_whitespace() && bytes[end] != b'/' {
+                end += 1;
+            }
+            (&attrs[start..end], end)
+        };
+        i = next_i;
+        if key.eq_ignore_ascii_case(target) {
+            return Some(val);
+        }
+    }
+    None
 }
 
 fn join_zip(base: &str, href: &str) -> Option<String> {
@@ -214,4 +312,18 @@ fn read_zip(archive: &mut zip::ZipArchive<File>, name: &str) -> Result<Vec<u8>, 
         return Err(DocumentError::SizeLimitExceeded);
     }
     Ok(bytes)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::extract_html_image_hrefs;
+
+    #[test]
+    fn fallback_extracts_images_from_non_xml_html() {
+        let html = r#"<html><body><br><IMG alt="p1" SRC="img/01.jpg"><svg><image xlink:href='img/02.png'/></svg></body></html>"#;
+        assert_eq!(
+            extract_html_image_hrefs(html),
+            vec!["img/01.jpg", "img/02.png"]
+        );
+    }
 }
