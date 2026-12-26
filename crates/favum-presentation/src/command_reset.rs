@@ -206,6 +206,15 @@ mod tests {
                 },
             ),
             (
+                ViewerCommand::SetListRowEdge(224),
+                Reset {
+                    seek: true,
+                    volume: true,
+                    tab_hover: false,
+                    clicks: true,
+                },
+            ),
+            (
                 ViewerCommand::SetListViewStyle(favum_domain::viewing::ListViewStyle::List),
                 Reset {
                     seek: true,

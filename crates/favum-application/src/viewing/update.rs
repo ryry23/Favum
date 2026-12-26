@@ -32,6 +32,7 @@ pub(super) fn save_settings(model: &mut Model, store: &mut dyn SettingsStore) {
             spread_cover: model.spread_cover,
             sidebar_visible: model.sidebar_visible,
             thumbnail_edge: model.thumbnail_edge,
+            list_row_edge: model.list_row_edge,
             nav: model.nav.clone(),
             volume: model.media_state.volume(),
             media_positions: model.media_state.positions().to_vec(),
@@ -450,6 +451,13 @@ impl ViewerService {
                 self.save();
             }
             ViewerCommand::SetThumbnailEdge(edge) => self.set_thumbnail_edge(edge),
+            ViewerCommand::SetListRowEdge(edge) => {
+                let edge = thumbnail_edge(edge);
+                if self.model.list_row_edge != edge {
+                    self.model.list_row_edge = edge;
+                    self.save();
+                }
+            }
             other => self.execute_media_command(other),
         }
     }

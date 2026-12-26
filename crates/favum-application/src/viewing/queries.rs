@@ -68,6 +68,9 @@ impl ViewerService {
     pub fn thumbnail_edge(&self) -> u32 {
         self.model.thumbnail_edge
     }
+    pub fn list_row_edge(&self) -> u32 {
+        self.model.list_row_edge
+    }
     pub fn is_picking(&self) -> bool {
         self.model.picking
     }

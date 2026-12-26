@@ -1,4 +1,5 @@
 use super::super::*;
+use super::state::{ListColKind, ListColWidths};
 use super::tile::TileItem;
 use favum_application::{
     browsing::{FolderContents, ListItemMeta},
@@ -6,12 +7,21 @@ use favum_application::{
 };
 use std::path::{Path, PathBuf};
 
-pub(super) const ROW_HEIGHT: f32 = 44.;
-pub(super) const ROW_GAP: f32 = 2.;
-pub(super) const ROW_PITCH: f32 = ROW_HEIGHT + ROW_GAP;
-const ROW_THUMB: f32 = 32.;
-const ROW_PAD_X: f32 = 10.;
-const ROW_INSET_X: f32 = 12.;
+pub(super) const HEADER_HEIGHT: f32 = 28.;
+const ROW_PAD_X: f32 = 12.;
+const ROW_INSET_X: f32 = 8.;
+const COL_GAP: f32 = 12.;
+
+/// Returns `(thumb_edge, row_height, pitch)` for a stored `list_row_edge` step.
+pub(crate) fn row_metrics(edge: u32) -> (f32, f32, f32) {
+    match favum_application::settings::thumbnail_edge(edge) {
+        96 => (28., 40., 40.),
+        128 => (32., 46., 46.),
+        160 => (38., 52., 52.),
+        320 => (56., 70., 70.),
+        _ => (44., 58., 58.),
+    }
+}
 
 pub(super) fn format_size(bytes: Option<u64>) -> String {
     let Some(bytes) = bytes else {
@@ -50,7 +60,6 @@ pub(super) fn format_date(secs: Option<i64>) -> String {
         return text::LIST_META_EMPTY.into();
     };
     let days = secs.div_euclid(86_400);
-    // Howard Hinnant civil-from-days algorithm
     let z = days + 719_468;
     let era = if z >= 0 { z } else { z - 146_096 } / 146_097;
     let doe = (z - era * 146_097) as u64;
@@ -95,7 +104,11 @@ fn row_extra(path: &Path, meta: Option<&ListItemMeta>, is_folder: bool) -> Strin
 pub(super) struct ListRowLayout {
     pub(super) width: f32,
     pub(super) offset: f32,
+    pub(super) thumb: f32,
+    pub(super) row_height: f32,
+    pub(super) pitch: f32,
     pub(super) request_edge: u32,
+    pub(super) cols: ListColWidths,
 }
 
 #[derive(Clone, Copy)]
@@ -107,7 +120,98 @@ enum RowKind {
     Image,
 }
 
+fn col_resize_handle(
+    id: &'static str,
+    kind: ListColKind,
+    cx: &mut Context<Viewer>,
+) -> Stateful<Div> {
+    div()
+        .id(id)
+        .flex_none()
+        .w(px(6.))
+        .h_full()
+        .flex()
+        .items_center()
+        .justify_center()
+        .cursor_col_resize()
+        .hover(|s| s.bg(rgb(theme::bg_active())))
+        .on_mouse_down(
+            MouseButton::Left,
+            cx.listener(move |v, e: &MouseDownEvent, _, cx| {
+                cx.stop_propagation();
+                let x = f32::from(e.position.x);
+                v.browser.update(cx, |b, _| b.start_col_drag(kind, x));
+            }),
+        )
+        .child(div().w(px(1.)).h(px(14.)).bg(rgb(theme::border_popup())))
+}
+
 impl Viewer {
+    pub(super) fn list_header(
+        &self,
+        split: f32,
+        top: f32,
+        cols: ListColWidths,
+        cx: &mut Context<Self>,
+    ) -> Div {
+        div()
+            .absolute()
+            .left(px(split))
+            .top(px(top))
+            .right_0()
+            .h(px(HEADER_HEIGHT))
+            .px(px(ROW_INSET_X + ROW_PAD_X))
+            .bg(rgb(theme::bg_sidebar()))
+            .border_b_1()
+            .border_color(rgb(theme::border_subtle()))
+            .flex()
+            .items_center()
+            .gap(px(COL_GAP))
+            .text_xs()
+            .text_color(rgb(theme::text_muted()))
+            .child(
+                div()
+                    .flex_1()
+                    .min_w_0()
+                    .truncate()
+                    .child(text::LIST_COL_NAME),
+            )
+            .child(col_resize_handle(
+                "list-col-resize-extra",
+                ListColKind::Extra,
+                cx,
+            ))
+            .child(
+                div()
+                    .flex_none()
+                    .w(px(cols.extra))
+                    .text_right()
+                    .truncate()
+                    .child(text::LIST_COL_EXTRA),
+            )
+            .child(col_resize_handle(
+                "list-col-resize-size",
+                ListColKind::Size,
+                cx,
+            ))
+            .child(
+                div()
+                    .flex_none()
+                    .w(px(cols.size))
+                    .text_right()
+                    .truncate()
+                    .child(text::LIST_COL_SIZE),
+            )
+            .child(
+                div()
+                    .flex_none()
+                    .w(px(cols.date))
+                    .text_right()
+                    .truncate()
+                    .child(text::LIST_COL_DATE),
+            )
+    }
+
     pub(super) fn list_row_item(
         &mut self,
         c: &FolderContents,
@@ -136,7 +240,7 @@ impl Viewer {
         self.service.request_item_meta(path.clone());
         let meta = self.service.view_model().item_meta(&path).cloned();
 
-        let thumb = self.row_thumb(&path, kind, layout.request_edge, image_wanted, cx);
+        let thumb = self.row_thumb(&path, kind, layout, image_wanted, cx);
         let name = display_name(&path);
         let tag_line = if is_audio {
             audio_tag_line(meta.as_ref())
@@ -166,34 +270,37 @@ impl Viewer {
                     )
                     .children(tag_line.map(|line| {
                         div()
-                            .text_color(rgb(theme::text_dim()))
+                            .text_color(rgb(theme::text_secondary()))
                             .text_xs()
                             .truncate()
                             .child(line)
                     })),
             )
+            // Keep spacers aligned with the header resize handles.
+            .child(div().flex_none().w(px(6.)))
             .child(
                 div()
                     .flex_none()
-                    .w(px(64.))
+                    .w(px(layout.cols.extra))
                     .text_right()
                     .text_xs()
-                    .text_color(rgb(theme::text_muted()))
+                    .text_color(rgb(theme::text_secondary()))
                     .child(extra),
             )
+            .child(div().flex_none().w(px(6.)))
             .child(
                 div()
                     .flex_none()
-                    .w(px(68.))
+                    .w(px(layout.cols.size))
                     .text_right()
                     .text_xs()
-                    .text_color(rgb(theme::text_dim()))
+                    .text_color(rgb(theme::text_secondary()))
                     .child(size),
             )
             .child(
                 div()
                     .flex_none()
-                    .w(px(82.))
+                    .w(px(layout.cols.date))
                     .text_right()
                     .text_xs()
                     .text_color(rgb(theme::text_muted()))
@@ -206,10 +313,11 @@ impl Viewer {
         &mut self,
         path: &Path,
         kind: RowKind,
-        request_edge: u32,
+        layout: &ListRowLayout,
         image_wanted: &mut Vec<ImageRequest>,
         cx: &Context<Self>,
     ) -> Div {
+        let request_edge = layout.request_edge;
         let content = match kind {
             RowKind::Folder => {
                 let cache = self.image_cache.read(cx);
@@ -269,7 +377,7 @@ impl Viewer {
         };
         div()
             .flex_none()
-            .size(px(ROW_THUMB))
+            .size(px(layout.thumb))
             .rounded(px(5.))
             .overflow_hidden()
             .bg(rgb(theme::bg_home_card()))
@@ -291,32 +399,32 @@ impl Viewer {
         cx: &mut Context<Self>,
     ) -> Stateful<Div> {
         let row_w = (layout.width - ROW_INSET_X * 2.).max(1.);
-        let top = index as f32 * ROW_PITCH + ROW_GAP - layout.offset;
+        let top = index as f32 * layout.pitch - layout.offset;
         let base = div()
             .id(("list-row", index))
             .absolute()
             .left(px(ROW_INSET_X))
             .top(px(top))
             .w(px(row_w))
-            .h(px(ROW_HEIGHT))
+            .h(px(layout.row_height))
             .px(px(ROW_PAD_X))
             .flex()
             .items_center()
-            .gap(px(12.))
-            .rounded(px(theme::RADIUS_TAB))
-            .border_1()
-            .border_color(rgb(if is_selected {
-                theme::sand()
-            } else {
-                theme::bg_list()
-            }))
+            .gap(px(COL_GAP))
+            .rounded(px(if is_selected { theme::RADIUS_TAB } else { 0. }))
+            .when(is_selected, |d| {
+                d.border_1().border_color(rgb(theme::sand()))
+            })
+            .when(!is_selected, |d| {
+                d.border_b_1().border_color(rgb(theme::border_subtle()))
+            })
             .bg(rgb(if is_selected {
                 theme::bg_active()
             } else {
                 theme::bg_list()
             }))
             .hover(move |s| {
-                s.bg(rgb(if is_selected {
+                s.rounded(px(theme::RADIUS_TAB)).bg(rgb(if is_selected {
                     theme::bg_active()
                 } else {
                     theme::bg_hover()
@@ -361,6 +469,16 @@ impl Viewer {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[::core::prelude::v1::test]
+    fn row_metrics_scale_with_edge() {
+        assert_eq!(row_metrics(96), (28., 40., 40.));
+        assert_eq!(row_metrics(128), (32., 46., 46.));
+        assert_eq!(row_metrics(160), (38., 52., 52.));
+        assert_eq!(row_metrics(224), (44., 58., 58.));
+        assert_eq!(row_metrics(320), (56., 70., 70.));
+        assert_eq!(row_metrics(999), (44., 58., 58.));
+    }
 
     #[::core::prelude::v1::test]
     fn formats_size_duration_and_date() {
