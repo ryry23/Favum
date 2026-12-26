@@ -176,9 +176,9 @@ impl TabState {
             _ => self.image(),
         }
     }
-    pub(super) fn label(&self) -> String {
+    pub(super) fn display_name(&self) -> Option<String> {
         let path = match self.kind() {
-            TabKind::Home => return "ホーム".into(),
+            TabKind::Home => return None,
             TabKind::Image | TabKind::Document | TabKind::Media => self.tip_path(),
             _ => self.folder(),
         };
@@ -188,7 +188,12 @@ impl TabState {
                 .to_string_lossy()
                 .into_owned()
         })
-        .unwrap_or_else(|| "一覧".into())
+    }
+    pub(super) fn label(&self) -> String {
+        if self.kind() == TabKind::Home {
+            return "ホーム".into();
+        }
+        self.display_name().unwrap_or_else(|| "一覧".into())
     }
     pub(super) fn preview_target_ref(
         &self,

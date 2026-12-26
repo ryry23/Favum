@@ -191,10 +191,10 @@ impl Viewer {
             }
         }
         self.sync_and_drop_list_images(&image_wanted, &overscan, scrolling, window, cx);
-        if let Some(e) = self.service.view_model().error()
+        if let Some(e) = self.service.view_model().error_ref()
             && self.service.view_model().tab_count() > 0
         {
-            grid = grid.child(list_error_banner(e, cx));
+            grid = grid.child(list_error_banner(text::error_message(e), cx));
         }
         pane = pane.child(grid);
         if let Some(sb) = scrollbar {

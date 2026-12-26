@@ -545,3 +545,112 @@ fn presentation_uses_theme_constants_for_hex_colors() {
         );
     }
 }
+
+fn contains_japanese(text: &str) -> bool {
+    text.chars()
+        .any(|c| matches!(c, '\u{3040}'..='\u{30FF}' | '\u{4E00}'..='\u{9FFF}'))
+}
+
+/// Extracts all string literal bodies after stripping line/block comments.
+fn find_japanese_string_literals(source: &str) -> Vec<String> {
+    let bytes = source.as_bytes();
+    let mut found = Vec::new();
+    let mut i = 0usize;
+    while i < bytes.len() {
+        if i + 1 < bytes.len() && bytes[i] == b'/' && bytes[i + 1] == b'/' {
+            i += 2;
+            while i < bytes.len() && bytes[i] != b'\n' {
+                i += 1;
+            }
+            continue;
+        }
+        if i + 1 < bytes.len() && bytes[i] == b'/' && bytes[i + 1] == b'*' {
+            i += 2;
+            let mut depth = 1usize;
+            while i + 1 < bytes.len() && depth > 0 {
+                if bytes[i] == b'/' && bytes[i + 1] == b'*' {
+                    depth += 1;
+                    i += 2;
+                } else if bytes[i] == b'*' && bytes[i + 1] == b'/' {
+                    depth -= 1;
+                    i += 2;
+                } else {
+                    i += 1;
+                }
+            }
+            continue;
+        }
+        if bytes[i] == b'r' {
+            let mut hashes = 0usize;
+            let mut j = i + 1;
+            while j < bytes.len() && bytes[j] == b'#' {
+                hashes += 1;
+                j += 1;
+            }
+            if j < bytes.len() && bytes[j] == b'"' {
+                let start = j + 1;
+                i = start;
+                while i < bytes.len() {
+                    if bytes[i] == b'"'
+                        && i + hashes < bytes.len()
+                        && bytes[i + 1..=i + hashes].iter().all(|&b| b == b'#')
+                    {
+                        let lit = &source[start..i];
+                        if contains_japanese(lit) {
+                            found.push(lit.to_string());
+                        }
+                        i += hashes + 1;
+                        break;
+                    }
+                    i += source[i..].chars().next().unwrap().len_utf8();
+                }
+                continue;
+            }
+        }
+        if bytes[i] == b'"' {
+            let start = i + 1;
+            i = start;
+            while i < bytes.len() {
+                if bytes[i] == b'\\' {
+                    i += 2;
+                    continue;
+                }
+                if bytes[i] == b'"' {
+                    let lit = &source[start..i];
+                    if contains_japanese(lit) {
+                        found.push(lit.to_string());
+                    }
+                    i += 1;
+                    break;
+                }
+                i += source[i..].chars().next().unwrap().len_utf8();
+            }
+            continue;
+        }
+        i += source[i..].chars().next().unwrap().len_utf8();
+    }
+    found
+}
+
+#[test]
+fn presentation_uses_text_constants_for_ui_strings() {
+    let manifest_dir = workspace_root();
+    let pres_src = manifest_dir
+        .join("crates")
+        .join("favum-presentation")
+        .join("src");
+    for path in sources(&pres_src) {
+        if path.file_name().is_some_and(|n| n == "text.rs") {
+            continue;
+        }
+        let source = std::fs::read_to_string(&path).unwrap();
+        let body = strip_test_mod(&source);
+        let literals = find_japanese_string_literals(body);
+        assert!(
+            literals.is_empty(),
+            "{} must use text.rs constants instead of hardcoded Japanese UI strings: {:?}",
+            path.display(),
+            literals
+        );
+    }
+}
