@@ -22,13 +22,25 @@ pub(super) fn col_content_width(pane_width: f32) -> f32 {
 /// Returns `(thumb_edge, row_height, pitch)` for a stored `list_row_edge` step.
 pub(crate) fn row_metrics(edge: u32) -> (f32, f32, f32) {
     match favum_application::settings::thumbnail_edge(edge) {
-        96 => (28., 40., 40.),
-        128 => (32., 46., 46.),
-        160 => (38., 52., 52.),
-        320 => (56., 70., 70.),
-        448 => (112., 128., 128.),
-        560 => (160., 176., 176.),
-        _ => (44., 58., 58.),
+        96 => (36., 48., 48.),
+        128 => (48., 60., 60.),
+        160 => (64., 76., 76.),
+        320 => (120., 132., 132.),
+        448 => (168., 180., 180.),
+        560 => (224., 236., 236.),
+        _ => (88., 100., 100.),
+    }
+}
+
+/// Returns `(name_px, sub_px, header_px)` for a stored `list_row_edge` step.
+pub(crate) fn row_font_sizes(edge: u32) -> (f32, f32, f32) {
+    match favum_application::settings::thumbnail_edge(edge) {
+        96 | 128 => (12., 12., 12.),
+        160 | 224 => (13., 12., 12.),
+        320 => (14., 12., 12.),
+        448 => (15., 13., 13.),
+        560 => (16., 13., 13.),
+        _ => (13., 12., 12.),
     }
 }
 
@@ -116,6 +128,8 @@ pub(super) struct ListRowLayout {
     pub(super) thumb: f32,
     pub(super) row_height: f32,
     pub(super) pitch: f32,
+    pub(super) name_font: f32,
+    pub(super) sub_font: f32,
     pub(super) request_edge: u32,
     pub(super) cols: ListColWidths,
 }
@@ -164,8 +178,10 @@ impl Viewer {
         top: f32,
         cols: ListColWidths,
         content_width: f32,
+        edge: u32,
         cx: &mut Context<Self>,
     ) -> Div {
+        let (_, _, header_font) = row_font_sizes(edge);
         div()
             .absolute()
             .left(px(split))
@@ -179,7 +195,7 @@ impl Viewer {
             .flex()
             .items_center()
             .gap(px(COL_GAP))
-            .text_xs()
+            .text_size(px(header_font))
             .text_color(rgb(theme::text_muted()))
             .child(
                 div()
@@ -278,14 +294,14 @@ impl Viewer {
                     .child(
                         div()
                             .text_color(rgb(theme::text_primary()))
-                            .text_xs()
+                            .text_size(px(layout.name_font))
                             .truncate()
                             .child(name),
                     )
                     .children(tag_line.map(|line| {
                         div()
                             .text_color(rgb(theme::text_secondary()))
-                            .text_xs()
+                            .text_size(px(layout.sub_font))
                             .truncate()
                             .child(line)
                     })),
@@ -297,7 +313,7 @@ impl Viewer {
                     .flex_none()
                     .w(px(layout.cols.extra))
                     .text_right()
-                    .text_xs()
+                    .text_size(px(layout.sub_font))
                     .text_color(rgb(theme::text_secondary()))
                     .child(extra),
             )
@@ -307,7 +323,7 @@ impl Viewer {
                     .flex_none()
                     .w(px(layout.cols.size))
                     .text_right()
-                    .text_xs()
+                    .text_size(px(layout.sub_font))
                     .text_color(rgb(theme::text_secondary()))
                     .child(size),
             )
@@ -316,7 +332,7 @@ impl Viewer {
                     .flex_none()
                     .w(px(layout.cols.date))
                     .text_right()
-                    .text_xs()
+                    .text_size(px(layout.sub_font))
                     .text_color(rgb(theme::text_muted()))
                     .child(date),
             );
@@ -486,14 +502,26 @@ mod tests {
 
     #[::core::prelude::v1::test]
     fn row_metrics_scale_with_edge() {
-        assert_eq!(row_metrics(96), (28., 40., 40.));
-        assert_eq!(row_metrics(128), (32., 46., 46.));
-        assert_eq!(row_metrics(160), (38., 52., 52.));
-        assert_eq!(row_metrics(224), (44., 58., 58.));
-        assert_eq!(row_metrics(320), (56., 70., 70.));
-        assert_eq!(row_metrics(448), (112., 128., 128.));
-        assert_eq!(row_metrics(560), (160., 176., 176.));
-        assert_eq!(row_metrics(999), (44., 58., 58.));
+        assert_eq!(row_metrics(96), (36., 48., 48.));
+        assert_eq!(row_metrics(128), (48., 60., 60.));
+        assert_eq!(row_metrics(160), (64., 76., 76.));
+        assert_eq!(row_metrics(224), (88., 100., 100.));
+        assert_eq!(row_metrics(320), (120., 132., 132.));
+        assert_eq!(row_metrics(448), (168., 180., 180.));
+        assert_eq!(row_metrics(560), (224., 236., 236.));
+        assert_eq!(row_metrics(999), (88., 100., 100.));
+    }
+
+    #[::core::prelude::v1::test]
+    fn row_font_sizes_scale_with_edge() {
+        assert_eq!(row_font_sizes(96), (12., 12., 12.));
+        assert_eq!(row_font_sizes(128), (12., 12., 12.));
+        assert_eq!(row_font_sizes(160), (13., 12., 12.));
+        assert_eq!(row_font_sizes(224), (13., 12., 12.));
+        assert_eq!(row_font_sizes(320), (14., 12., 12.));
+        assert_eq!(row_font_sizes(448), (15., 13., 13.));
+        assert_eq!(row_font_sizes(560), (16., 13., 13.));
+        assert_eq!(row_font_sizes(999), (13., 12., 12.));
     }
 
     #[::core::prelude::v1::test]

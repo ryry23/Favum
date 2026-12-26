@@ -155,21 +155,23 @@ impl Viewer {
         pane = pane.children(crumb);
         let style = self.service.view_model().list_view_style();
         let is_list = style == favum_domain::viewing::ListViewStyle::List;
-        let col_content_width = list_row::col_content_width(width);
-        let top = if is_list {
-            let cols = self.browser.read(cx).col_widths(col_content_width);
-            pane = pane.child(self.list_header(split, crumb_top, cols, col_content_width, cx));
-            crumb_top + list_row::HEADER_HEIGHT
-        } else {
-            crumb_top
-        };
-        let height = (h - top).max(0.);
         let edge = if is_list {
             self.service.view_model().list_row_edge()
         } else {
             self.service.view_model().thumbnail_edge()
         };
         let (list_thumb, list_row_height, list_pitch) = list_row::row_metrics(edge);
+        let (list_name_font, list_sub_font, _) = list_row::row_font_sizes(edge);
+        let col_content_width = list_row::col_content_width(width);
+        let top = if is_list {
+            let cols = self.browser.read(cx).col_widths(col_content_width);
+            pane =
+                pane.child(self.list_header(split, crumb_top, cols, col_content_width, edge, cx));
+            crumb_top + list_row::HEADER_HEIGHT
+        } else {
+            crumb_top
+        };
+        let height = (h - top).max(0.);
         let (pitch, columns) = if is_list {
             (list_pitch, 1)
         } else {
@@ -217,6 +219,8 @@ impl Viewer {
                 thumb: list_thumb,
                 row_height: list_row_height,
                 pitch: list_pitch,
+                name_font: list_name_font,
+                sub_font: list_sub_font,
                 request_edge,
                 cols: self.browser.read(cx).col_widths(col_content_width),
             });

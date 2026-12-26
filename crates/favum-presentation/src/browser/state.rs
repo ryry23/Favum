@@ -65,9 +65,9 @@ impl ScrollbarMetrics {
 pub(crate) const MIN_COL_WIDTH: f32 = 56.;
 pub(crate) const MAX_COL_WIDTH: f32 = 260.;
 
-const EXTRA_COL_RATIO: f32 = 0.20;
-const SIZE_COL_RATIO: f32 = 0.16;
-const DATE_COL_RATIO: f32 = 0.18;
+const EXTRA_COL_RATIO: f32 = 1. / 9.;
+const SIZE_COL_RATIO: f32 = 1. / 9.;
+const DATE_COL_RATIO: f32 = 1. / 9.;
 
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub(crate) struct ListColWidths {
@@ -84,7 +84,7 @@ pub(crate) struct ListColOverrides {
 
 impl ListColOverrides {
     /// Resolve right-side column widths from the pane's content width using
-    /// the default 46% / 20% / 16% / 18% split (Name / Extra / Size / Date),
+    /// the default 6 : 1 : 1 : 1 split (Name / Extra / Size / Date),
     /// keeping any user-dragged overrides.
     pub(crate) fn resolve(self, content_width: f32) -> ListColWidths {
         let content_width = content_width.max(0.);
@@ -412,22 +412,22 @@ pub(super) fn empty_list_message(error: Option<String>) -> Div {
 mod tests {
     use super::{ListColOverrides, SCROLLBAR_MIN_THUMB, ScrollbarMetrics, visible};
     #[test]
-    fn list_col_overrides_resolve_to_46_20_16_18_ratio() {
-        let cols = ListColOverrides::default().resolve(1000.);
-        assert_eq!(cols.extra, 200.);
-        assert_eq!(cols.size, 160.);
-        assert_eq!(cols.date, 180.);
-        // Remaining space for Name is 1000 - (200 + 160 + 180) = 460 (46%).
-        assert_eq!(1000. - cols.extra - cols.size - cols.date, 460.);
+    fn list_col_overrides_resolve_to_6_1_1_1_ratio() {
+        let cols = ListColOverrides::default().resolve(900.);
+        assert!((cols.extra - 100.).abs() < 0.01);
+        assert!((cols.size - 100.).abs() < 0.01);
+        assert!((cols.date - 100.).abs() < 0.01);
+        // Remaining space for Name is 900 - (100 + 100 + 100) = 600 (6/9).
+        assert!((900. - cols.extra - cols.size - cols.date - 600.).abs() < 0.01);
 
         let custom = ListColOverrides {
             extra: Some(120.),
             size: Some(90.),
         }
-        .resolve(1000.);
+        .resolve(900.);
         assert_eq!(custom.extra, 120.);
         assert_eq!(custom.size, 90.);
-        assert_eq!(custom.date, 180.);
+        assert!((custom.date - 100.).abs() < 0.01);
     }
     #[test]
     fn scrollbar_hidden_when_content_fits_and_clamps_thumb_and_drag() {
