@@ -98,17 +98,6 @@ impl Viewer {
                 cx.notify();
             }
         }
-        if self.browser.read(cx).is_dragging_col() {
-            if left_pressed {
-                let x = f32::from(e.position.x);
-                if self.browser.update(cx, |b, _| b.drag_col(x)) {
-                    cx.notify();
-                }
-            } else if self.browser.update(cx, |b, _| b.stop_col_drag()) {
-                cx.notify();
-            }
-            return;
-        }
         if self.browser.read(cx).is_dragging_scrollbar() {
             if left_pressed {
                 let y = f32::from(e.position.y);
@@ -191,7 +180,6 @@ impl Viewer {
         } else {
             false
         };
-        self.browser.update(cx, |b, _| b.stop_col_drag());
         self.browser.update(cx, |b, _| b.stop_scrollbar_drag());
         self.sidebar.update(cx, |s, _| s.stop_resizing());
         if let Some(cmd) = self.sidebar.update(cx, |s, _| s.finish_root_drag()) {
