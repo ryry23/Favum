@@ -288,11 +288,11 @@ pub(super) struct GridLayout {
 }
 
 pub(super) fn empty_list_message(error: Option<String>) -> Div {
-    let message = if let Some(error) = error {
+    let message = if error.is_some() {
         div()
             .text_sm()
             .text_color(rgb(theme::text_warm()))
-            .child(error)
+            .child(super::super::text::FOLDER_OPEN_FAILED)
     } else {
         div()
             .text_sm()

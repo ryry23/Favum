@@ -51,6 +51,7 @@ pub(super) const HOME_EMPTY_HINT: &str = "「フォルダを開く…」また�
 pub(super) const EMPTY_FOLDER: &str = "空のフォルダ";
 
 // 画像・メディア表示
+pub(super) const FOLDER_OPEN_FAILED: &str = "フォルダを開けません";
 pub(super) const IMAGE_LOAD_FAILED: &str = "画像を読み込めません";
 pub(super) const MEDIA_PLAY_FAILED: &str = "メディアを再生できません";
 pub(super) const MEDIA_PREV: &str = "前へ";
@@ -70,7 +71,7 @@ pub(super) fn tab_label(kind: favum_application::viewing::TabKind, name: Option<
 pub(super) fn error_message(error: &favum_application::error::ViewerError) -> String {
     use favum_application::error::ViewerError;
     match error {
-        ViewerError::FolderUnavailable => "フォルダを開けません".into(),
+        ViewerError::FolderUnavailable => FOLDER_OPEN_FAILED.into(),
         ViewerError::LastFolderUnavailable => "前回のフォルダを開けません".into(),
         ViewerError::FileUnavailable(None) => "ファイルを開けません".into(),
         ViewerError::FileUnavailable(Some(detail)) => format!("ファイルを開けません: {detail}"),
