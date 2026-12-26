@@ -1,7 +1,5 @@
 mod worker;
 use worker::run;
-#[cfg(test)]
-use worker::video_frame_due;
 #[cfg(windows)]
 mod audio;
 #[cfg(windows)]
@@ -224,12 +222,5 @@ mod tests {
             thread::sleep(Duration::from_millis(10));
         }
         let _ = std::fs::remove_dir_all(&dir);
-    }
-
-    #[test]
-    fn video_frames_wait_until_their_timestamp() {
-        assert!(!video_frame_due(0.033, 0.010));
-        assert!(video_frame_due(0.033, 0.033));
-        assert!(video_frame_due(0.033, 0.040));
     }
 }

@@ -40,10 +40,6 @@ pub(super) struct DisplayModeMenuProps {
     pub(super) w: f32,
 }
 
-pub(super) fn show_licenses_item(main_menu: bool) -> bool {
-    main_menu
-}
-
 pub(super) fn shortcut_hint(label: &'static str) -> Div {
     div()
         .pl_4()
