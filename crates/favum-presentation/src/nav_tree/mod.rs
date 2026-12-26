@@ -260,11 +260,34 @@ impl Viewer {
         if !self.sidebar_shown() {
             return None;
         }
-        let nav = nav_rows(&mut self.service);
+        let root_drag = self.sidebar.read(cx).root_drag().filter(|d| d.moving);
+        let nav = if root_drag.is_some() {
+            self.service
+                .view_model()
+                .roots()
+                .enumerate()
+                .map(|(index, path)| NavRow::Root {
+                    index,
+                    path: path.clone(),
+                })
+                .collect()
+        } else {
+            nav_rows(&mut self.service)
+        };
         let nav_height = (h - title_bar::HEIGHT - NAV_ACTION_BAR).max(0.);
         let heights: Vec<_> = vec![NAV_ROW; nav.len()];
-        let (range, tree_offset) = self.sync_tree_scroll(&nav, &heights, nav_height, cx);
-        let sticky_elements = self.render_sticky_nav(&nav, &heights, tree_offset, cx);
+        let (range, tree_offset) = if root_drag.is_some() {
+            let mut offset = 0.;
+            let range = visible_uniform_nav(nav.len(), NAV_ROW, nav_height, &mut offset);
+            (range, offset)
+        } else {
+            self.sync_tree_scroll(&nav, &heights, nav_height, cx)
+        };
+        let sticky_elements = if root_drag.is_some() {
+            Vec::new()
+        } else {
+            self.render_sticky_nav(&nav, &heights, tree_offset, cx)
+        };
         let mut top = range.start as f32 * NAV_ROW - tree_offset;
         let mut drawn = Vec::with_capacity(range.len());
         for row in nav.into_iter().skip(range.start).take(range.len()) {
@@ -303,6 +326,22 @@ impl Viewer {
             .children(drawn);
         if !sticky_elements.is_empty() {
             tree = tree.child(build_sticky_overlay(sticky_elements));
+        }
+        if let Some(drag) = root_drag
+            && let Some(slot) = drag.slot
+            && drag.destination().is_some()
+        {
+            let y = (slot as f32 * NAV_ROW - tree_offset).max(0.);
+            tree = tree.child(
+                div()
+                    .absolute()
+                    .left(px(layout::ROOT_INDENT))
+                    .right(px(layout::ROOT_INDENT))
+                    .top(px(y - 1.))
+                    .h(px(2.))
+                    .rounded_full()
+                    .bg(rgb(theme::sand())),
+            );
         }
         let panel = div()
             .id("nav-panel")

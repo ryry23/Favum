@@ -58,6 +58,33 @@ impl Viewer {
         }
     }
 
+    fn attach_library_drag(
+        &self,
+        row: Stateful<Div>,
+        i: usize,
+        sticky: bool,
+        cx: &mut Context<Self>,
+    ) -> Stateful<Div> {
+        let dragging = !sticky
+            && self
+                .sidebar
+                .read(cx)
+                .root_drag()
+                .is_some_and(|d| d.moving && d.from == i);
+        row.when(dragging, |d| d.opacity(0.4)).when(!sticky, |d| {
+            d.on_mouse_down(
+                MouseButton::Left,
+                cx.listener(move |v, event: &MouseDownEvent, _, cx| {
+                    if !v.service.view_model().is_picking() {
+                        v.sidebar.update(cx, |s, _| {
+                            s.begin_root_drag(i, f32::from(event.position.y));
+                        });
+                    }
+                }),
+            )
+        })
+    }
+
     pub(super) fn library_row(
         &self,
         i: usize,
@@ -79,41 +106,43 @@ impl Viewer {
             selected,
         )
         .px(px(4.))
-        .gap_1()
-        .tooltip(move |_, cx| {
-            let text = dunce::simplified(&tooltip_path)
-                .to_string_lossy()
-                .into_owned();
-            cx.new(|_| FullPathTip(text)).into()
-        })
-        .on_mouse_down(
-            MouseButton::Right,
-            cx.listener({
-                let folder = path.clone();
-                move |v, event: &MouseDownEvent, _, cx| {
-                    cx.stop_propagation();
-                    if !v.service.view_model().is_picking() {
-                        v.menu = Some(menus::Popup {
-                            main_menu: false,
-                            position: event.position,
-                            target: Some(menus::MenuTarget::Library(folder.clone())),
-                        });
-                        v.submenu_open = false;
-                        cx.notify();
+        .gap_1();
+        row = self.attach_library_drag(row, i, sticky, cx);
+        row = row
+            .tooltip(move |_, cx| {
+                let text = dunce::simplified(&tooltip_path)
+                    .to_string_lossy()
+                    .into_owned();
+                cx.new(|_| FullPathTip(text)).into()
+            })
+            .on_mouse_down(
+                MouseButton::Right,
+                cx.listener({
+                    let folder = path.clone();
+                    move |v, event: &MouseDownEvent, _, cx| {
+                        cx.stop_propagation();
+                        if !v.service.view_model().is_picking() {
+                            v.menu = Some(menus::Popup {
+                                main_menu: false,
+                                position: event.position,
+                                target: Some(menus::MenuTarget::Library(folder.clone())),
+                            });
+                            v.submenu_open = false;
+                            cx.notify();
+                        }
                     }
-                }
-            }),
-        )
-        .on_mouse_down(
-            MouseButton::Middle,
-            cx.listener({
-                let target = path.clone();
-                move |v, _, _, cx| {
-                    cx.stop_propagation();
-                    v.command(ViewerCommand::BackgroundLibrary(target.clone()), cx);
-                }
-            }),
-        );
+                }),
+            )
+            .on_mouse_down(
+                MouseButton::Middle,
+                cx.listener({
+                    let target = path.clone();
+                    move |v, _, _, cx| {
+                        cx.stop_propagation();
+                        v.command(ViewerCommand::BackgroundLibrary(target.clone()), cx);
+                    }
+                }),
+            );
         let toggle_view = cx.entity().downgrade();
         let toggle_id = (
             "nav-toggle",
@@ -169,6 +198,9 @@ impl Viewer {
                     .cursor_pointer()
                     .child(label)
                     .on_click(cx.listener(move |v, _, _, cx| {
+                        if v.sidebar.update(cx, |s, _| s.take_suppress_click()) {
+                            return;
+                        }
                         v.on_library_click(&path, cx);
                     })),
             );
