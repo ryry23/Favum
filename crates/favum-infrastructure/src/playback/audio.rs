@@ -1,4 +1,4 @@
-use super::PlaybackError;
+use super::{PlaybackError, mf};
 use std::collections::VecDeque;
 use windows::Win32::{
     Media::Audio::{
@@ -40,14 +40,20 @@ impl AudioOut {
         // SAFETY: enumerator and client are created on the playback thread after COM init.
         unsafe {
             let enumerator: IMMDeviceEnumerator =
-                CoCreateInstance(&MMDeviceEnumerator, None, CLSCTX_ALL)
-                    .map_err(|_| PlaybackError::AudioFailed)?;
+                CoCreateInstance(&MMDeviceEnumerator, None, CLSCTX_ALL).map_err(|err| {
+                    mf::log_error("WASAPI CoCreateInstance(MMDeviceEnumerator)", &err);
+                    PlaybackError::AudioFailed
+                })?;
             let device = enumerator
                 .GetDefaultAudioEndpoint(eRender, eConsole)
-                .map_err(|_| PlaybackError::AudioFailed)?;
-            let client: IAudioClient = device
-                .Activate(CLSCTX_ALL, None)
-                .map_err(|_| PlaybackError::AudioFailed)?;
+                .map_err(|err| {
+                    mf::log_error("WASAPI GetDefaultAudioEndpoint", &err);
+                    PlaybackError::AudioFailed
+                })?;
+            let client: IAudioClient = device.Activate(CLSCTX_ALL, None).map_err(|err| {
+                mf::log_error("WASAPI Activate(IAudioClient)", &err);
+                PlaybackError::AudioFailed
+            })?;
             client
                 .Initialize(
                     AUDCLNT_SHAREMODE_SHARED,
@@ -57,18 +63,27 @@ impl AudioOut {
                     &format,
                     None,
                 )
-                .map_err(|_| PlaybackError::AudioFailed)?;
-            let render = client
-                .GetService::<IAudioRenderClient>()
-                .map_err(|_| PlaybackError::AudioFailed)?;
+                .map_err(|err| {
+                    mf::log_error_with_context(
+                        "WASAPI IAudioClient::Initialize",
+                        &format!("rate={sample_rate}, ch={channels}"),
+                        &err,
+                    );
+                    PlaybackError::AudioFailed
+                })?;
+            let render = client.GetService::<IAudioRenderClient>().map_err(|err| {
+                mf::log_error("WASAPI GetService(IAudioRenderClient)", &err);
+                PlaybackError::AudioFailed
+            })?;
             let clock = client.GetService::<IAudioClock>().ok().and_then(|c| {
                 let freq = c.GetFrequency().ok()?;
                 (freq > 0).then_some((c, freq))
             });
             let session_volume = client.GetService::<ISimpleAudioVolume>().ok();
-            let buffer_frames = client
-                .GetBufferSize()
-                .map_err(|_| PlaybackError::AudioFailed)?;
+            let buffer_frames = client.GetBufferSize().map_err(|err| {
+                mf::log_error("WASAPI GetBufferSize", &err);
+                PlaybackError::AudioFailed
+            })?;
             Ok(Self {
                 client,
                 render,
@@ -92,7 +107,10 @@ impl AudioOut {
 
     pub(super) fn start(&self) -> Result<(), PlaybackError> {
         // SAFETY: client was initialized on this playback thread.
-        unsafe { self.client.Start() }.map_err(|_| PlaybackError::AudioFailed)
+        unsafe { self.client.Start() }.map_err(|err| {
+            mf::log_error("WASAPI IAudioClient::Start", &err);
+            PlaybackError::AudioFailed
+        })
     }
 
     pub(super) fn pause(&self) {
