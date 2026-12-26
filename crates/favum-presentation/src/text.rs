@@ -43,10 +43,6 @@ pub(super) const VIEW_TILE: &str = "タイル表示";
 pub(super) const VIEW_LIST: &str = "列スタイル";
 pub(super) const LIST_META_EMPTY: &str = "—";
 pub(super) const LIST_META_SEP: &str = " — ";
-pub(super) const LIST_COL_NAME: &str = "名前";
-pub(super) const LIST_COL_EXTRA: &str = "長さ / 種別";
-pub(super) const LIST_COL_SIZE: &str = "サイズ";
-pub(super) const LIST_COL_DATE: &str = "更新日時";
 
 // サイドバー
 pub(super) const NAV_REVEAL_CURRENT: &str = "現在のフォルダへ移動";

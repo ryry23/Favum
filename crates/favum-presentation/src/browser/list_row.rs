@@ -1,5 +1,5 @@
 use super::super::*;
-use super::state::{ListColKind, ListColWidths};
+use super::state::ListColWidths;
 use super::tile::TileItem;
 use favum_application::{
     browsing::{FolderContents, ListItemMeta},
@@ -7,16 +7,13 @@ use favum_application::{
 };
 use std::path::{Path, PathBuf};
 
-pub(super) const HEADER_HEIGHT: f32 = 28.;
 const ROW_PAD_X: f32 = 12.;
 const ROW_INSET_X: f32 = 8.;
 const COL_GAP: f32 = 12.;
 
-const HANDLE_W: f32 = 6.;
-
-/// Returns the inner horizontal width available for list columns (excluding padding, gaps, and resize handles).
+/// Returns the inner horizontal width available for list columns (excluding padding and gaps).
 pub(super) fn col_content_width(pane_width: f32) -> f32 {
-    (pane_width - (ROW_INSET_X + ROW_PAD_X) * 2. - COL_GAP * 3. - HANDLE_W * 2.).max(0.)
+    (pane_width - (ROW_INSET_X + ROW_PAD_X) * 2. - COL_GAP * 3.).max(0.)
 }
 
 /// Returns `(thumb_edge, row_height, pitch)` for a stored `list_row_edge` step.
@@ -32,15 +29,15 @@ pub(crate) fn row_metrics(edge: u32) -> (f32, f32, f32) {
     }
 }
 
-/// Returns `(name_px, sub_px, header_px)` for a stored `list_row_edge` step.
-pub(crate) fn row_font_sizes(edge: u32) -> (f32, f32, f32) {
+/// Returns `(name_px, sub_px)` for a stored `list_row_edge` step.
+pub(crate) fn row_font_sizes(edge: u32) -> (f32, f32) {
     match favum_application::settings::thumbnail_edge(edge) {
-        96 | 128 => (12., 12., 12.),
-        160 | 224 => (13., 12., 12.),
-        320 => (14., 12., 12.),
-        448 => (15., 13., 13.),
-        560 => (16., 13., 13.),
-        _ => (13., 12., 12.),
+        96 | 128 => (12., 12.),
+        160 | 224 => (13., 12.),
+        320 => (14., 12.),
+        448 => (15., 13.),
+        560 => (16., 13.),
+        _ => (13., 12.),
     }
 }
 
@@ -143,105 +140,7 @@ enum RowKind {
     Image,
 }
 
-fn col_resize_handle(
-    id: &'static str,
-    kind: ListColKind,
-    content_width: f32,
-    cx: &mut Context<Viewer>,
-) -> Stateful<Div> {
-    div()
-        .id(id)
-        .flex_none()
-        .w(px(HANDLE_W))
-        .h_full()
-        .flex()
-        .items_center()
-        .justify_center()
-        .cursor_col_resize()
-        .hover(|s| s.bg(rgb(theme::bg_active())))
-        .on_mouse_down(
-            MouseButton::Left,
-            cx.listener(move |v, e: &MouseDownEvent, _, cx| {
-                cx.stop_propagation();
-                let x = f32::from(e.position.x);
-                v.browser
-                    .update(cx, |b, _| b.start_col_drag(kind, x, content_width));
-            }),
-        )
-        .child(div().w(px(1.)).h(px(14.)).bg(rgb(theme::border_popup())))
-}
-
 impl Viewer {
-    pub(super) fn list_header(
-        &self,
-        split: f32,
-        top: f32,
-        cols: ListColWidths,
-        content_width: f32,
-        edge: u32,
-        cx: &mut Context<Self>,
-    ) -> Div {
-        let (_, _, header_font) = row_font_sizes(edge);
-        div()
-            .absolute()
-            .left(px(split))
-            .top(px(top))
-            .right_0()
-            .h(px(HEADER_HEIGHT))
-            .px(px(ROW_INSET_X + ROW_PAD_X))
-            .bg(rgb(theme::bg_sidebar()))
-            .border_b_1()
-            .border_color(rgb(theme::border_subtle()))
-            .flex()
-            .items_center()
-            .gap(px(COL_GAP))
-            .text_size(px(header_font))
-            .text_color(rgb(theme::text_muted()))
-            .child(
-                div()
-                    .flex_1()
-                    .min_w_0()
-                    .truncate()
-                    .child(text::LIST_COL_NAME),
-            )
-            .child(col_resize_handle(
-                "list-col-resize-extra",
-                ListColKind::Extra,
-                content_width,
-                cx,
-            ))
-            .child(
-                div()
-                    .flex_none()
-                    .w(px(cols.extra))
-                    .text_right()
-                    .truncate()
-                    .child(text::LIST_COL_EXTRA),
-            )
-            .child(col_resize_handle(
-                "list-col-resize-size",
-                ListColKind::Size,
-                content_width,
-                cx,
-            ))
-            .child(
-                div()
-                    .flex_none()
-                    .w(px(cols.size))
-                    .text_right()
-                    .truncate()
-                    .child(text::LIST_COL_SIZE),
-            )
-            .child(
-                div()
-                    .flex_none()
-                    .w(px(cols.date))
-                    .text_right()
-                    .truncate()
-                    .child(text::LIST_COL_DATE),
-            )
-    }
-
     pub(super) fn list_row_item(
         &mut self,
         c: &FolderContents,
@@ -306,34 +205,31 @@ impl Viewer {
                             .child(line)
                     })),
             )
-            // Keep spacers aligned with the header resize handles.
-            .child(div().flex_none().w(px(6.)))
             .child(
                 div()
                     .flex_none()
                     .w(px(layout.cols.extra))
-                    .text_right()
                     .text_size(px(layout.sub_font))
                     .text_color(rgb(theme::text_secondary()))
+                    .truncate()
                     .child(extra),
             )
-            .child(div().flex_none().w(px(6.)))
             .child(
                 div()
                     .flex_none()
                     .w(px(layout.cols.size))
-                    .text_right()
                     .text_size(px(layout.sub_font))
                     .text_color(rgb(theme::text_secondary()))
+                    .truncate()
                     .child(size),
             )
             .child(
                 div()
                     .flex_none()
                     .w(px(layout.cols.date))
-                    .text_right()
                     .text_size(px(layout.sub_font))
                     .text_color(rgb(theme::text_muted()))
+                    .truncate()
                     .child(date),
             );
         Some(row.into_any_element())
@@ -514,14 +410,14 @@ mod tests {
 
     #[::core::prelude::v1::test]
     fn row_font_sizes_scale_with_edge() {
-        assert_eq!(row_font_sizes(96), (12., 12., 12.));
-        assert_eq!(row_font_sizes(128), (12., 12., 12.));
-        assert_eq!(row_font_sizes(160), (13., 12., 12.));
-        assert_eq!(row_font_sizes(224), (13., 12., 12.));
-        assert_eq!(row_font_sizes(320), (14., 12., 12.));
-        assert_eq!(row_font_sizes(448), (15., 13., 13.));
-        assert_eq!(row_font_sizes(560), (16., 13., 13.));
-        assert_eq!(row_font_sizes(999), (13., 12., 12.));
+        assert_eq!(row_font_sizes(96), (12., 12.));
+        assert_eq!(row_font_sizes(128), (12., 12.));
+        assert_eq!(row_font_sizes(160), (13., 12.));
+        assert_eq!(row_font_sizes(224), (13., 12.));
+        assert_eq!(row_font_sizes(320), (14., 12.));
+        assert_eq!(row_font_sizes(448), (15., 13.));
+        assert_eq!(row_font_sizes(560), (16., 13.));
+        assert_eq!(row_font_sizes(999), (13., 12.));
     }
 
     #[::core::prelude::v1::test]

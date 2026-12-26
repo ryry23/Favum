@@ -161,16 +161,9 @@ impl Viewer {
             self.service.view_model().thumbnail_edge()
         };
         let (list_thumb, list_row_height, list_pitch) = list_row::row_metrics(edge);
-        let (list_name_font, list_sub_font, _) = list_row::row_font_sizes(edge);
+        let (list_name_font, list_sub_font) = list_row::row_font_sizes(edge);
         let col_content_width = list_row::col_content_width(width);
-        let top = if is_list {
-            let cols = self.browser.read(cx).col_widths(col_content_width);
-            pane =
-                pane.child(self.list_header(split, crumb_top, cols, col_content_width, edge, cx));
-            crumb_top + list_row::HEADER_HEIGHT
-        } else {
-            crumb_top
-        };
+        let top = crumb_top;
         let height = (h - top).max(0.);
         let (pitch, columns) = if is_list {
             (list_pitch, 1)
@@ -222,7 +215,7 @@ impl Viewer {
                 name_font: list_name_font,
                 sub_font: list_sub_font,
                 request_edge,
-                cols: self.browser.read(cx).col_widths(col_content_width),
+                cols: state::resolve_list_cols(col_content_width),
             });
             for i in range {
                 let item = TileItem {
