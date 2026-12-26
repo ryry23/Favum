@@ -329,10 +329,7 @@ fn media_time_label(m: &MediaLayout, position: f64, duration: f64, y: f32) -> Di
     );
     div()
         .absolute()
-        .left(px(m.speaker
-            - m.button * 0.5
-            - layout::MEDIA_TIME_SPEAKER_GAP
-            - m.time_width))
+        .left(px(m.time_left()))
         .top(px(y - 11.))
         .w(px(m.time_width))
         .h(px(22.))

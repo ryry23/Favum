@@ -242,7 +242,8 @@ pub(super) fn media_time_width(duration: f64) -> f32 {
     } else {
         4
     };
-    digits as f32 * 8. + 20.
+    let total_chars = digits * 2 + 3;
+    total_chars as f32 * 7. + 4.
 }
 #[derive(Clone, Copy, PartialEq, Eq)]
 pub(super) enum Control {
@@ -261,36 +262,41 @@ pub(super) struct MediaLayout {
     pub left: f32,
 }
 pub(super) const MEDIA_TIME_SPEAKER_GAP: f32 = 12.;
+pub(super) const MEDIA_SEEK_TIME_GAP: f32 = 12.;
 const MEDIA_RIGHT_PAD: f32 = 4.;
 pub(super) fn media_layout(f: FooterRect, duration: f64) -> MediaLayout {
     let button = (f.width / 7.).min(32.);
+    let speaker = f.left + f.width - button * 0.75 - MEDIA_RIGHT_PAD;
+    let speaker_left = speaker - button * 0.5;
     let time = media_time_width(duration);
-    let right_extra = button + MEDIA_RIGHT_PAD + MEDIA_TIME_SPEAKER_GAP;
-    let show = duration.is_finite()
-        && duration > 0.
-        && track_rect(f, 3. * button, right_extra + time).width >= 140.;
+    let base = track_rect(f, 3. * button, 0.);
+    let time_left_if_shown = speaker_left - MEDIA_TIME_SPEAKER_GAP - time;
+    let track_right_if_shown = time_left_if_shown - MEDIA_SEEK_TIME_GAP;
+    let show = duration.is_finite() && duration > 0. && track_right_if_shown - base.left >= 140.;
     let time_width = if show { time } else { 0. };
-    let track = track_rect(
-        f,
-        3. * button,
-        button
-            + MEDIA_RIGHT_PAD
-            + if show {
-                MEDIA_TIME_SPEAKER_GAP + time_width
-            } else {
-                0.
-            },
-    );
+    let track_right = if show {
+        track_right_if_shown
+    } else {
+        speaker_left - MEDIA_SEEK_TIME_GAP
+    };
+    let track = TrackRect {
+        left: base.left,
+        width: (track_right - base.left).max(0.),
+        center: base.center,
+    };
     MediaLayout {
         track,
         time_width,
         button,
-        speaker: f.left + f.width - button * 0.75 - MEDIA_RIGHT_PAD,
+        speaker,
         top: f.top,
         left: f.left + button * 0.75,
     }
 }
 impl MediaLayout {
+    pub fn time_left(self) -> f32 {
+        self.speaker - self.button * 0.5 - MEDIA_TIME_SPEAKER_GAP - self.time_width
+    }
     pub fn center(self, control: Control) -> f32 {
         match control {
             Control::Previous => self.left,
