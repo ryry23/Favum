@@ -47,6 +47,7 @@ struct HomeCardProps {
 }
 
 fn home_card_shell(props: HomeCardProps) -> Stateful<Div> {
+    let highlighted = props.drop_target || props.selected;
     div()
         .id(props.id)
         .flex_none()
@@ -55,14 +56,21 @@ fn home_card_shell(props: HomeCardProps) -> Stateful<Div> {
         .rounded(px(theme::RADIUS_THUMB))
         .bg(rgb(theme::bg_home_card()))
         .border_1()
-        .border_color(rgb(if props.drop_target || props.selected {
+        .border_color(rgb(if highlighted {
             theme::sand()
         } else {
             theme::border_home_card()
         }))
-        .hover(|d| d.border_color(rgb(theme::sand())))
+        .hover(move |d| {
+            d.bg(rgb(theme::bg_hover()))
+                .border_color(rgb(if highlighted {
+                    theme::sand()
+                } else {
+                    theme::border_thumb_hover()
+                }))
+        })
         .cursor_pointer()
-        .when(props.dragging_self, |d| d.opacity(0.45))
+        .when(props.dragging_self, |d| d.opacity(theme::OPACITY_DRAGGING))
 }
 
 impl Viewer {

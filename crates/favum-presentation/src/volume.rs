@@ -258,7 +258,7 @@ impl Viewer {
                 .text_color(rgb(if enabled {
                     theme::text_volume_button()
                 } else {
-                    theme::text_volume_button_disabled()
+                    theme::text_disabled()
                 }));
             if enabled {
                 button = button
@@ -268,7 +268,7 @@ impl Viewer {
             if over {
                 button = button
                     .rounded(px(theme::RADIUS_SM))
-                    .bg(rgb(theme::bg_volume_active()));
+                    .bg(rgb(theme::bg_control_hover()));
             }
             root = root.child(button.child(icon));
         }
@@ -336,7 +336,7 @@ fn media_time_label(m: &MediaLayout, position: f64, duration: f64, y: f32) -> Di
         .flex()
         .items_center()
         .justify_center()
-        .text_size(px(12.))
+        .text_size(px(theme::TEXT_SIZE_SM))
         .text_color(rgb(theme::text_dim()))
         .whitespace_nowrap()
         .child(label)
@@ -352,13 +352,12 @@ fn attach_volume_popup_slider(
     let fill = h * volume;
     let x = m.speaker;
     root = root.child(
-        ui::popup()
+        ui::compact_popup()
             .absolute()
             .left(px(x - 14.))
             .top(px(m.popup_top()))
             .w(px(28.))
             .h(px(footer_top - m.popup_top()))
-            .rounded(px(theme::RADIUS_SM))
             .cursor_pointer(),
     );
     for (w, height, ty, color) in [

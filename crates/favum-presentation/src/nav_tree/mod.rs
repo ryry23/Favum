@@ -204,7 +204,7 @@ impl Viewer {
                         .items_center()
                         .bg(rgb(theme::bg_nav_opened()))
                         .text_color(rgb(theme::text_subtle()))
-                        .child("...")
+                        .child(theme::ELLIPSIS)
                         .into_any_element(),
                 ),
             })
@@ -355,7 +355,7 @@ impl Viewer {
             .relative()
             .w_full()
             .bg(rgb(theme::bg_nav_opened()))
-            .text_size(px(13.))
+            .text_size(px(theme::TEXT_SIZE_NAV))
             .overflow_hidden()
             .on_scroll(cx.listener(|v, e: &ScrollEvent, _, cx| {
                 if v.menu.is_some() {

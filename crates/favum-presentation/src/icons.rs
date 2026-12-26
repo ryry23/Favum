@@ -1,6 +1,15 @@
 use super::theme;
 use gpui::{prelude::*, *};
 
+pub(super) fn small_glyph_icon(glyph: &'static str, size: f32) -> Div {
+    div()
+        .flex_none()
+        .font_family(theme::FONT_ICON)
+        .text_size(px(size))
+        .text_color(rgb(theme::text_icon()))
+        .child(glyph)
+}
+
 pub(super) fn media_icon() -> Div {
     let ink = rgb(theme::text_icon());
     div()
@@ -130,12 +139,8 @@ pub(super) fn folder_icon(large: bool, selected: bool) -> Div {
         )
 }
 
-pub(super) fn bookmark_icon(filled: bool, accent: bool) -> Div {
-    let color = rgb(if accent {
-        theme::sand()
-    } else {
-        theme::text_secondary()
-    });
+pub(super) fn bookmark_icon(filled: bool, color: u32) -> Div {
+    let color = rgb(color);
     div().flex_none().w(px(14.)).h(px(16.)).child(
         canvas(
             |_, _, _| (),

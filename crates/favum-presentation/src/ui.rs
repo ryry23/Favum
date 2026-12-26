@@ -24,13 +24,22 @@ pub(super) fn file_name_parts(path: &Path) -> (String, Option<String>) {
     }
 }
 
-/// Shared surface for floating panels (menus, popups, previews).
+/// Shared surface for floating panels (menus, popups, previews, dialogs).
 pub(super) fn popup() -> Div {
     div()
         .bg(rgb(theme::bg_popup()))
         .border_1()
         .border_color(rgb(theme::border_popup()))
         .rounded(px(theme::RADIUS_UI))
+}
+
+/// Compact floating surface for tight overlays (volume slider, seek preview).
+pub(super) fn compact_popup() -> Div {
+    div()
+        .bg(rgb(theme::bg_popup()))
+        .border_1()
+        .border_color(rgb(theme::border_popup()))
+        .rounded(px(theme::RADIUS_SM))
 }
 
 /// Shared surface for hover tooltips.
@@ -121,7 +130,7 @@ pub(super) fn nav_toggle_button(
             .w(px(theme::TOGGLE_W))
             .flex()
             .justify_center()
-            .child("…")
+            .child(theme::ELLIPSIS)
             .into_any_element();
     }
     if known_empty {
@@ -137,7 +146,7 @@ pub(super) fn nav_toggle_button(
         .rounded(px(theme::RADIUS_SM))
         .text_color(rgb(theme::text_subtle()))
         .hover(|s| {
-            s.bg(rgb(theme::bg_icon_hover()))
+            s.bg(rgb(theme::bg_control_hover()))
                 .text_color(rgb(theme::text_primary()))
         })
         .cursor_pointer()
@@ -146,6 +155,47 @@ pub(super) fn nav_toggle_button(
             on_toggle(window, cx);
         })
         .into_any_element()
+}
+
+/// Centered error card used across image, media, and folder error states.
+pub(super) fn error_card(title: impl Into<SharedString>, detail: Option<String>) -> Div {
+    let mut card = div()
+        .max_w(px(460.))
+        .px(px(20.))
+        .py(px(16.))
+        .rounded(px(theme::RADIUS_THUMB))
+        .bg(rgb(theme::bg_home_card()))
+        .border_1()
+        .border_color(rgb(theme::border_subtle()))
+        .flex()
+        .flex_col()
+        .items_center()
+        .gap(px(8.))
+        .child(
+            div()
+                .font_family(theme::FONT_ICON)
+                .text_size(px(22.))
+                .text_color(rgb(theme::text_muted()))
+                .child(theme::ICON_WARNING),
+        )
+        .child(
+            div()
+                .text_size(px(theme::TEXT_SIZE_MD))
+                .font_weight(FontWeight::SEMIBOLD)
+                .text_color(rgb(theme::text_primary()))
+                .text_center()
+                .child(title.into()),
+        );
+    if let Some(detail) = detail.filter(|d| !d.is_empty()) {
+        card = card.child(
+            div()
+                .text_size(px(theme::TEXT_SIZE_SM))
+                .text_color(rgb(theme::text_dim()))
+                .text_center()
+                .child(detail),
+        );
+    }
+    card
 }
 
 /// Centered error card overlay for a viewer or stage rectangle.
@@ -157,42 +207,6 @@ pub(super) fn error_card_overlay(
     title: impl Into<SharedString>,
     detail: Option<String>,
 ) -> Div {
-    let mut card = div()
-        .max_w(px(460.))
-        .px(px(20.))
-        .py(px(16.))
-        .rounded(px(theme::RADIUS_THUMB))
-        .bg(rgb(theme::bg_home_card()))
-        .border_1()
-        .border_color(rgb(theme::border_home_card()))
-        .flex()
-        .flex_col()
-        .items_center()
-        .gap(px(8.))
-        .child(
-            div()
-                .font_family(theme::FONT_ICON)
-                .text_size(px(22.))
-                .text_color(rgb(theme::text_muted()))
-                .child("\u{e783}"),
-        )
-        .child(
-            div()
-                .text_sm()
-                .font_weight(FontWeight::SEMIBOLD)
-                .text_color(rgb(theme::text_primary()))
-                .text_center()
-                .child(title.into()),
-        );
-    if let Some(detail) = detail.filter(|d| !d.is_empty()) {
-        card = card.child(
-            div()
-                .text_xs()
-                .text_color(rgb(theme::text_dim()))
-                .text_center()
-                .child(detail),
-        );
-    }
     div()
         .absolute()
         .left(px(left))
@@ -203,7 +217,7 @@ pub(super) fn error_card_overlay(
         .items_center()
         .justify_center()
         .p(px(24.))
-        .child(card)
+        .child(error_card(title, detail))
 }
 
 /// Builds a `RenderImage` from raw BGRA/RGBA pixel bytes, rejecting zero-sized frames.

@@ -119,9 +119,9 @@ pub(super) fn list_error_banner(error: String, cx: &mut Context<Viewer>) -> Stat
             div()
                 .flex_none()
                 .font_family(theme::FONT_ICON)
-                .text_xs()
+                .text_size(px(theme::TEXT_SIZE_XS))
                 .opacity(0.8)
-                .child("\u{e711}"),
+                .child(theme::ICON_CLOSE),
         )
 }
 
@@ -237,9 +237,10 @@ impl Viewer {
                     .flex()
                     .items_center()
                     .justify_center()
-                    .text_size(px(18.))
+                    .font_family(theme::FONT_ICON)
+                    .text_size(px(theme::TEXT_SIZE_LG))
                     .text_color(rgb(theme::text_muted()))
-                    .child("×"),
+                    .child(theme::ICON_WARNING),
             );
         }
         if hovered {

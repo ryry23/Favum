@@ -1,7 +1,6 @@
 mod state;
 
 use super::*;
-use state::FullPathTip;
 pub(crate) use state::Sidebar;
 use std::path::{Path, PathBuf};
 
@@ -71,18 +70,19 @@ impl Viewer {
                 .read(cx)
                 .root_drag()
                 .is_some_and(|d| d.moving && d.from == i);
-        row.when(dragging, |d| d.opacity(0.4)).when(!sticky, |d| {
-            d.on_mouse_down(
-                MouseButton::Left,
-                cx.listener(move |v, event: &MouseDownEvent, _, cx| {
-                    if !v.service.view_model().is_picking() {
-                        v.sidebar.update(cx, |s, _| {
-                            s.begin_root_drag(i, f32::from(event.position.y));
-                        });
-                    }
-                }),
-            )
-        })
+        row.when(dragging, |d| d.opacity(theme::OPACITY_DRAGGING))
+            .when(!sticky, |d| {
+                d.on_mouse_down(
+                    MouseButton::Left,
+                    cx.listener(move |v, event: &MouseDownEvent, _, cx| {
+                        if !v.service.view_model().is_picking() {
+                            v.sidebar.update(cx, |s, _| {
+                                s.begin_root_drag(i, f32::from(event.position.y));
+                            });
+                        }
+                    }),
+                )
+            })
     }
 
     pub(super) fn library_row(
@@ -113,7 +113,7 @@ impl Viewer {
                 let text = dunce::simplified(&tooltip_path)
                     .to_string_lossy()
                     .into_owned();
-                cx.new(|_| FullPathTip(text)).into()
+                ui::tip_view(text, cx)
             })
             .on_mouse_down(
                 MouseButton::Right,

@@ -95,17 +95,13 @@ pub(super) fn attach_seek_preview(
     };
     let mut x = img_x_start;
     root = root.child(
-        div()
+        ui::compact_popup()
             .absolute()
             .left(px(origin - 2.))
             .top(px(top - 2.))
             .w(px(card_w + 4.))
             .h(px(preview_h + SEEK_LABEL_HEIGHT + 4.))
-            .rounded(px(theme::RADIUS_SM))
-            .border_1()
-            .border_color(rgb(theme::border_popup()))
             .overflow_hidden()
-            .bg(rgb(theme::bg_seek_rail()))
             .child(
                 div()
                     .absolute()
@@ -116,7 +112,7 @@ pub(super) fn attach_seek_preview(
                     .flex()
                     .items_center()
                     .justify_center()
-                    .text_xs()
+                    .text_size(px(theme::TEXT_SIZE_SM))
                     .text_color(rgb(theme::text_primary()))
                     .whitespace_nowrap()
                     .child(label),

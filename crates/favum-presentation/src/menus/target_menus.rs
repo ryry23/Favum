@@ -195,16 +195,16 @@ fn tree_folder_menu(menu: Div, folder: PathBuf, bookmarked: bool, cx: &mut Conte
         move || ViewerCommand::BackgroundFolder(open_bg.clone()),
         cx,
     ))
-    .child(bookmark_toggle_item(
-        "bookmark-toggle",
-        path,
-        bookmarked,
-        cx,
-    ))
     .child(explorer_item(
         "explorer",
         text::OPEN_IN_EXPLORER,
         folder,
+        cx,
+    ))
+    .child(bookmark_toggle_item(
+        "bookmark-toggle",
+        path,
+        bookmarked,
         cx,
     ))
 }
