@@ -1,0 +1,24 @@
+[graph]
+targets = [
+    "x86_64-pc-windows-msvc",
+    "x86_64-pc-windows-gnu",
+]
+
+[advisories]
+yanked = "warn"
+ignore = [
+    # Favum does not call ZipArchive::extract() or use ZipStreamReader (reads entries in memory only on Windows).
+    # Remove these entries when upgrading `zip` past 2.x in a dedicated PR.
+    { id = "RUSTSEC-2026-0367", reason = "ZipArchive::extract / stream extraction Unix SUID/SGID not used" },
+    { id = "RUSTSEC-2026-0368", reason = "ZipArchive::extract symlink target traversal not used" },
+    { id = "RUSTSEC-2026-0369", reason = "ZipStreamReader/ZipArchive::extract Unix chmod through symlink not used" },
+    { id = "RUSTSEC-2026-0429", reason = "ZipArchive::extract symlink target allocation not used" },
+    { id = "RUSTSEC-2026-0545", reason = "aes-crypto feature is disabled (default-features = false, deflate only)" },
+    { id = "RUSTSEC-2026-0548", reason = "ZipStreamReader not used" },
+]
+
+[sources]
+unknown-registry = "deny"
+unknown-git = "deny"
+allow-registry = ["https://github.com/rust-lang/crates.io-index"]
+allow-git = []

@@ -71,3 +71,5 @@
 ## CI
 
 - `.github/workflows/ci.yml` は全ブランチへの push と `workflow_dispatch` で `windows-2022` 上に `./verify.ps1 -Scope Auto -Fast` を実行する（PR トリガーなし）。`Swatinem/rust-cache` でキャッシュ共有（`ci.yml` と `release.yml` でキー分離）、同一ブランチの古い実行はキャンセルする。LTO 込みの release ビルドはタグ push 時の `release.yml` で行う。
+- `.github/workflows/deny.yml` は依存・`deny.toml` 変更時の push、週次スケジュール、`workflow_dispatch` で `cargo-deny`（`check advisories sources`）を実行する。設定は `deny.toml`（既知脆弱性・yank 警告、crates.io 以外のレジストリ・Git 依存の禁止）。
+- `.github/dependabot.yml` は `cargo` と `github-actions` の更新を週次で確認する（通常更新にはクールダウン期間を設定。セキュリティ更新は対象外）。
