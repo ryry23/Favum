@@ -42,7 +42,7 @@ fn open_zip(path: &Path) -> Result<zip::ZipArchive<File>, DocumentError> {
         zip::ZipArchive::new(file).map_err(|e| DocumentError::OpenFailedDetail(e.to_string()))?;
     if archive
         .file_names()
-        .any(|name| name.eq_ignore_ascii_case("META-INF/encryption.xml"))
+        .any(|name| name.is_ok_and(|name| name.eq_ignore_ascii_case("META-INF/encryption.xml")))
     {
         return Err(DocumentError::Protected);
     }

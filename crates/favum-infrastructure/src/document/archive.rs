@@ -62,14 +62,14 @@ fn read_zip_images(
         if !entry.is_file() {
             continue;
         }
-        let name = entry.name();
-        if !is_image_name(name) {
+        let name = entry.name().map_err(|_| DocumentError::Protected)?;
+        if !is_image_name(&name) {
             continue;
         }
         if entry.encrypted() {
             return Err(DocumentError::Protected);
         }
-        frames.push(name.to_string());
+        frames.push(name.into_owned());
     }
     if cancelled() {
         return Err(DocumentError::Cancelled);
