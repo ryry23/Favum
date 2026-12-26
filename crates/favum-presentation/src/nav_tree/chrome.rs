@@ -10,6 +10,7 @@ pub(super) fn render_nav_action_bar(
     props: NavActionBarProps,
     on_reveal: impl Fn(&mut Window, &mut App) + 'static,
     on_collapse_all: impl Fn(&mut Window, &mut App) + 'static,
+    on_collapse_sidebar: impl Fn(&mut Window, &mut App) + 'static,
 ) -> AnyElement {
     let NavActionBarProps {
         can_reveal,
@@ -62,6 +63,30 @@ pub(super) fn render_nav_action_bar(
                 on_collapse_all(window, cx);
             });
     }
+    let mut hide_btn = ui::small_icon_button(
+        "nav-collapse-sidebar",
+        theme::ICON_BUTTON_W,
+        theme::ICON_BUTTON_H,
+    )
+    .text_size(px(13.))
+    .text_color(rgb(if disabled {
+        theme::text_subtle()
+    } else {
+        theme::text_icon()
+    }))
+    .child("«");
+    if !disabled {
+        hide_btn = hide_btn
+            .cursor_pointer()
+            .tooltip(|_, cx| ui::tip_view(text::SIDEBAR_HIDE, cx))
+            .hover(|s| {
+                s.bg(rgb(theme::bg_icon_hover()))
+                    .text_color(rgb(theme::text_primary()))
+            })
+            .on_click(move |_, window, cx| {
+                on_collapse_sidebar(window, cx);
+            });
+    }
     div()
         .id("nav-action-bar")
         .flex_none()
@@ -83,7 +108,8 @@ pub(super) fn render_nav_action_bar(
                 .items_center()
                 .gap_1()
                 .child(reveal_btn)
-                .child(collapse_btn),
+                .child(collapse_btn)
+                .child(hide_btn),
         )
         .into_any_element()
 }
@@ -95,7 +121,8 @@ pub(super) fn nav_action_bar(
 ) -> AnyElement {
     let view = cx.entity().downgrade();
     let reveal_view = view.clone();
-    let collapse_view = view;
+    let collapse_view = view.clone();
+    let hide_view = view;
     render_nav_action_bar(
         NavActionBarProps {
             can_reveal,
@@ -113,6 +140,12 @@ pub(super) fn nav_action_bar(
                 cx.stop_propagation();
                 v.browser.update(cx, |b, _| b.set_tree_offset(0.));
                 v.command(ViewerCommand::CollapseAllBranches, cx);
+            });
+        },
+        move |_, cx| {
+            let _ = hide_view.update(cx, |v, cx| {
+                cx.stop_propagation();
+                v.command(ViewerCommand::ToggleSidebar, cx);
             });
         },
     )

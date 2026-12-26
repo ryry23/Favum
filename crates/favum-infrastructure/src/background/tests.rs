@@ -372,3 +372,19 @@ fn drop_joins_decoder_threads_even_when_display_channel_is_full() {
         "decoder thread still alive after drop"
     );
 }
+
+#[test]
+fn decode_scoped_routes_audio_to_cover_decoder_even_when_animate_is_true() {
+    let dir =
+        std::env::temp_dir().join(format!("favum-decode-scoped-audio-{}", std::process::id()));
+    std::fs::create_dir_all(&dir).unwrap();
+    let root = std::fs::canonicalize(&dir).unwrap();
+    let mp3 = root.join("track.mp3");
+    std::fs::write(&mp3, b"not an image").unwrap();
+    let err = match decode_scoped(&root, &mp3, None, 224, 224, true) {
+        Err(err) => err,
+        Ok(_) => panic!("expected missing cover error"),
+    };
+    let _ = std::fs::remove_dir_all(&dir);
+    assert_eq!(err, "カバー画像がありません");
+}
