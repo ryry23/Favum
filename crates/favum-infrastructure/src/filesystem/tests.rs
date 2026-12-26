@@ -250,7 +250,7 @@ fn filesystem_error_messages_match_current_japanese_text() {
     );
     assert_eq!(
         scan(&canonical, &base).error.as_deref(),
-        Some("フォルダを開けません")
+        Some("cannot open folder")
     );
     #[cfg(windows)]
     assert_eq!(

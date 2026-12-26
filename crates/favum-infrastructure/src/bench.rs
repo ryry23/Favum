@@ -602,7 +602,7 @@ fn bench_natural_sort_10000() {
             let scrambled = (i.wrapping_mul(7919)) % 10_000;
             if i % 3 == 0 {
                 PathBuf::from(format!(
-                    "C:/lib/巻_{}_ページ_{}.jpg",
+                    "C:/lib/vol_{}_page_{}.jpg",
                     scrambled / 100,
                     scrambled % 100
                 ))

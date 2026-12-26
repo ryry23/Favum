@@ -132,7 +132,7 @@ fn write_settings(directory: PathBuf, slot: Arc<(Mutex<SaveSlot>, Condvar)>) {
         let mark = guard.queued;
         drop(guard);
         if let Err(err) = write_file(&directory, settings) {
-            eprintln!("設定の保存に失敗しました: {err}");
+            eprintln!("failed to save settings: {err}");
         }
         let mut guard = lock.lock().unwrap();
         #[cfg(test)]
@@ -151,7 +151,7 @@ fn write_settings(directory: PathBuf, slot: Arc<(Mutex<SaveSlot>, Condvar)>) {
 
 fn write_file(directory: &Path, settings: AppSettings) -> Result<(), String> {
     if thread::panicking() {
-        return Err("異常終了中の設定更新を中止しました".into());
+        return Err("aborted settings update during panic".into());
     }
     std::fs::create_dir_all(directory).map_err(|e| e.to_string())?;
     let text = ron::to_string(&SettingsDto::from(settings)).map_err(|e| e.to_string())?;
@@ -206,7 +206,7 @@ impl SettingsStore for FileSettingsStore {
         use favum_application::error::ViewerError;
         if thread::panicking() {
             return Err(ViewerError::SettingsSave(
-                "異常終了中の設定更新を中止しました".into(),
+                "aborted settings update during panic".into(),
             ));
         }
         let (lock, wake) = &*self.0.slot;

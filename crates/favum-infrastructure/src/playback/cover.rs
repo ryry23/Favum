@@ -7,8 +7,8 @@ const MAX_COVER_EDGE: u32 = 2048;
 const MAX_COVER_FILE_BYTES: u64 = 256 * 1024 * 1024;
 
 pub(crate) fn decode_cover(path: &Path, width: u32, height: u32) -> Result<DecodedImage, String> {
-    let bytes = read_cover_bytes(path).ok_or_else(|| "カバー画像がありません".to_string())?;
-    decode_cover_bytes(&bytes, width, height).ok_or_else(|| "画像を開けません".to_string())
+    let bytes = read_cover_bytes(path).ok_or_else(|| "cover image not found".to_string())?;
+    decode_cover_bytes(&bytes, width, height).ok_or_else(|| "cannot open image".to_string())
 }
 
 pub(super) fn extract_cover(path: &Path) -> Option<(u32, u32, Vec<u8>)> {

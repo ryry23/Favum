@@ -19,15 +19,17 @@ pub(super) enum ExeIconError {
 impl fmt::Display for ExeIconError {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self {
-            Self::NotExecutable => f.write_str("実行ファイルではありません"),
+            Self::NotExecutable => f.write_str("not an executable file"),
             #[cfg(not(windows))]
-            Self::UnsupportedEnvironment => f.write_str("この環境ではアイコンを取得できません"),
-            Self::LoadFailed => f.write_str("アイコンを取得できません"),
-            Self::IconInfoFailed(e) => write!(f, "アイコン情報取得失敗: {e}"),
-            Self::NoColorIcon => f.write_str("カラーアイコンがありません"),
-            Self::InvalidDimensions => f.write_str("アイコン寸法を取得できません"),
-            Self::DcFailed => f.write_str("デバイスコンテキストを作成できません"),
-            Self::BitmapReadFailed => f.write_str("アイコン画素を取得できません"),
+            Self::UnsupportedEnvironment => {
+                f.write_str("icon extraction unsupported on this platform")
+            }
+            Self::LoadFailed => f.write_str("failed to load icon"),
+            Self::IconInfoFailed(e) => write!(f, "failed to read icon info: {e}"),
+            Self::NoColorIcon => f.write_str("no color icon bitmap"),
+            Self::InvalidDimensions => f.write_str("invalid icon dimensions"),
+            Self::DcFailed => f.write_str("failed to create device context"),
+            Self::BitmapReadFailed => f.write_str("failed to read icon bitmap pixels"),
         }
     }
 }

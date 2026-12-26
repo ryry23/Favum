@@ -75,7 +75,7 @@ fn document_error_messages_cover_unsupported_empty_and_protected_files() {
             .err()
             .map(|e| e.to_string())
             .as_deref(),
-        Some("ファイルを開けません")
+        Some("cannot open file")
     );
 
     let empty_epub = epub_named("empty", &[]);
@@ -84,7 +84,7 @@ fn document_error_messages_cover_unsupported_empty_and_protected_files() {
             .err()
             .map(|e| e.to_string())
             .as_deref(),
-        Some("このファイルには画像がありません")
+        Some("file contains no images")
     );
     std::fs::remove_file(empty_epub).unwrap();
 
@@ -105,7 +105,7 @@ fn document_error_messages_cover_unsupported_empty_and_protected_files() {
             .err()
             .map(|e| e.to_string())
             .as_deref(),
-        Some("このファイルは保護されています")
+        Some("file is protected")
     );
     std::fs::remove_file(protected).unwrap();
 }
@@ -164,7 +164,7 @@ fn zip_error_messages_cover_empty_and_corrupt_files() {
             .err()
             .map(|e| e.to_string())
             .as_deref(),
-        Some("このファイルには画像がありません")
+        Some("file contains no images")
     );
     std::fs::remove_file(empty).unwrap();
 
@@ -176,7 +176,7 @@ fn zip_error_messages_cover_empty_and_corrupt_files() {
             .err()
             .map(|e| e.to_string())
             .as_deref(),
-        Some("このファイルは保護されています")
+        Some("file is protected")
     );
     std::fs::remove_file(corrupt).unwrap();
 }

@@ -184,7 +184,7 @@ impl ViewerService {
     pub fn tab_label(&self, i: usize) -> String {
         self.model
             .tab_at(i)
-            .map_or_else(|| "一覧".into(), TabState::label)
+            .map_or_else(|| "list".into(), TabState::label)
     }
     pub fn tab_pending(&self, i: usize) -> bool {
         self.model.tab_at(i).is_some_and(TabState::is_placeholder)

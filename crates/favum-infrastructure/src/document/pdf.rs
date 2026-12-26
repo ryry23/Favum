@@ -38,9 +38,7 @@ pub(super) fn outline(
         });
     }
     if sizes.is_empty() {
-        return Err(DocumentError::Pdf(
-            "このファイルには画像がありません".into(),
-        ));
+        return Err(DocumentError::Pdf("file contains no images".into()));
     }
     Ok(sizes)
 }
@@ -183,7 +181,7 @@ fn open(path: &Path, cancelled: &dyn Fn() -> bool) -> Result<Arc<Pdf>, DocumentE
         return Err(DocumentError::Cancelled);
     }
     if meta.len() > MAX_PDF_BYTES {
-        return Err(DocumentError::Pdf("ファイルが大きすぎます".into()));
+        return Err(DocumentError::Pdf("file is too large".into()));
     }
     let file = fs::File::open(path).map_err(|e| DocumentError::Pdf(e.to_string()))?;
     let mut bytes = Vec::with_capacity(meta.len() as usize);
@@ -201,7 +199,7 @@ fn open(path: &Path, cancelled: &dyn Fn() -> bool) -> Result<Arc<Pdf>, DocumentE
         }
         bytes.extend_from_slice(&chunk[..read]);
         if bytes.len() as u64 > MAX_PDF_BYTES {
-            return Err(DocumentError::Pdf("ファイルが大きすぎます".into()));
+            return Err(DocumentError::Pdf("file is too large".into()));
         }
     }
     if cancelled() {
@@ -211,9 +209,9 @@ fn open(path: &Path, cancelled: &dyn Fn() -> bool) -> Result<Arc<Pdf>, DocumentE
         let text = error.to_string();
         let lower = text.to_ascii_lowercase();
         if lower.contains("encrypt") || lower.contains("password") {
-            DocumentError::Pdf("このファイルは保護されています".into())
+            DocumentError::Pdf("file is protected".into())
         } else {
-            DocumentError::Pdf(format!("ファイルを開けません ({text})"))
+            DocumentError::Pdf(format!("cannot open file ({text})"))
         }
     })?);
     if cancelled() {

@@ -218,7 +218,7 @@ fn media_auto_next_on_natural_end_only() {
         s.poll();
         assert_eq!(s.media_path(), Some(&PathBuf::from("r/a.mp4")));
         assert!(!s.media().playing);
-        assert_eq!(s.error().as_deref(), Some("再生できません。"));
+        assert_eq!(s.error().as_deref(), Some("playback unavailable"));
     }
 }
 

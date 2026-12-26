@@ -30,12 +30,12 @@ pub(super) enum DocumentError {
 impl fmt::Display for DocumentError {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self {
-            Self::OpenFailed => f.write_str("ファイルを開けません"),
-            Self::OpenFailedDetail(detail) => write!(f, "ファイルを開けません ({detail})"),
-            Self::NoImages => f.write_str("このファイルには画像がありません"),
-            Self::Protected => f.write_str("このファイルは保護されています"),
-            Self::SizeLimitExceeded => f.write_str("展開サイズの上限を超えています"),
-            Self::Cancelled => f.write_str("読み込みを中断しました"),
+            Self::OpenFailed => f.write_str("cannot open file"),
+            Self::OpenFailedDetail(detail) => write!(f, "cannot open file ({detail})"),
+            Self::NoImages => f.write_str("file contains no images"),
+            Self::Protected => f.write_str("file is protected"),
+            Self::SizeLimitExceeded => f.write_str("extracted size limit exceeded"),
+            Self::Cancelled => f.write_str("loading cancelled"),
             Self::Imaging(err) => fmt::Display::fmt(err, f),
             Self::Io(detail) => f.write_str(detail),
             Self::Pdf(detail) => f.write_str(detail),

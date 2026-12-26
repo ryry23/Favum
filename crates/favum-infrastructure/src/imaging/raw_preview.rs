@@ -38,11 +38,11 @@ pub(super) fn read_file(path: &Path) -> Result<(Vec<u8>, Option<u16>), String> {
     let mut file = fs::File::open(path).map_err(|e| e.to_string())?;
     let len = file.metadata().map_err(|e| e.to_string())?.len();
     if len > MAX_RAW_BYTES {
-        return Err("RAW ファイルが大きすぎます".into());
+        return Err("RAW file is too large".into());
     }
     let ((start, jpeg_len), orientation) =
-        find_jpeg_range(&mut file, len).ok_or("RAW 埋め込みプレビューが見つかりません")?;
-    let size = usize::try_from(jpeg_len).map_err(|_| "RAW プレビューが大きすぎます")?;
+        find_jpeg_range(&mut file, len).ok_or("RAW embedded preview not found")?;
+    let size = usize::try_from(jpeg_len).map_err(|_| "RAW preview is too large")?;
     let mut bytes = Vec::with_capacity(size);
     file.seek(SeekFrom::Start(start))
         .map_err(|e| e.to_string())?;
@@ -50,7 +50,7 @@ pub(super) fn read_file(path: &Path) -> Result<(Vec<u8>, Option<u16>), String> {
         .read_to_end(&mut bytes)
         .map_err(|e| e.to_string())?;
     if bytes.len() != size || !bytes.starts_with(&[0xFF, 0xD8]) {
-        return Err("RAW 埋め込みプレビューが見つかりません".into());
+        return Err("RAW embedded preview not found".into());
     }
     Ok((bytes, orientation))
 }

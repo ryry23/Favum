@@ -157,7 +157,7 @@ impl RowBinner {
         self.flush();
         let expected = (self.dst_w * self.dst_h * 4) as usize;
         if self.bgra.len() != expected {
-            return Err(ImagingError::Message("画像を読み込めません".into()));
+            return Err(ImagingError::Message("cannot read image".into()));
         }
         Ok(self.bgra)
     }
@@ -183,7 +183,7 @@ pub(super) fn bin_rows_png<R: BufRead + Seek>(
         };
         let data = next.data();
         if data.len() < row_len {
-            return Err(ImagingError::Message("画像を読み込めません".into()));
+            return Err(ImagingError::Message("cannot read image".into()));
         }
         binner.push_row(data);
     }

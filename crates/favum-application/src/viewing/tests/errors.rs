@@ -20,7 +20,7 @@ fn visit_and_restore_error_messages() {
         s.poll();
         assert_eq!(
             s.error().as_deref(),
-            Some("フォルダを開けません。"),
+            Some("folder unavailable"),
             "visit error"
         );
     }
@@ -35,7 +35,7 @@ fn visit_and_restore_error_messages() {
         s.poll();
         assert_eq!(
             s.error().as_deref(),
-            Some("フォルダを開けません。"),
+            Some("folder unavailable"),
             "background visit error"
         );
     }
@@ -61,7 +61,7 @@ fn visit_and_restore_error_messages() {
         s.poll();
         assert_eq!(
             s.error().as_deref(),
-            Some("前回のフォルダを開けません。"),
+            Some("last folder unavailable"),
             "restore folder error"
         );
     }
@@ -89,7 +89,7 @@ fn document_and_image_error_messages() {
         s.poll();
         assert_eq!(
             s.error().as_deref(),
-            Some("このファイルには画像がありません。"),
+            Some("file contains no images"),
             "empty document frames"
         );
     }
@@ -99,12 +99,12 @@ fn document_and_image_error_messages() {
         (
             "protected document",
             crate::error::ViewerError::Protected,
-            "このファイルは保護されています。",
+            "file is protected",
         ),
         (
             "unreadable document",
             crate::error::ViewerError::FileUnavailable(None),
-            "ファイルを開けません。",
+            "file unavailable",
         ),
     ] {
         let (mut s, io, _) = setup();
@@ -167,7 +167,7 @@ fn system_and_settings_error_messages() {
         s.poll();
         assert_eq!(
             s.error().as_deref(),
-            Some("エクスプローラを開けません。"),
+            Some("explorer unavailable"),
             "explorer error"
         );
     }
@@ -188,7 +188,7 @@ fn system_and_settings_error_messages() {
         s.poll();
         assert_eq!(
             s.error().as_deref(),
-            Some("再生できません。"),
+            Some("playback unavailable"),
             "media snapshot error"
         );
     }
@@ -200,7 +200,7 @@ fn system_and_settings_error_messages() {
         let s = ViewerService::new(Box::new(FakeBackend(io)), Box::new(FakeStore(saved)));
         assert_eq!(
             s.error().as_deref(),
-            Some("設定を読み込めません: invalid settings"),
+            Some("failed to load settings: invalid settings"),
             "settings load error"
         );
     }
@@ -212,7 +212,7 @@ fn system_and_settings_error_messages() {
         s.execute(ViewerCommand::SetThumbnailEdge(160));
         assert_eq!(
             s.error().as_deref(),
-            Some("設定を保存できません: permission denied"),
+            Some("failed to save settings: permission denied"),
             "settings save error"
         );
     }

@@ -45,12 +45,12 @@ pub(super) enum PlaybackError {
 impl PlaybackError {
     fn as_str(&self) -> &'static str {
         match self {
-            Self::OpenFailed => "ファイルを開けません",
-            Self::UnsupportedFile => "このファイルは再生できません",
-            Self::Unavailable => "再生できません",
-            Self::UnsupportedEnvironment => "この環境では再生できません",
-            Self::AudioFailed => "音声を再生できません",
-            Self::SeekFailed => "再生位置を変更できません",
+            Self::OpenFailed => "cannot open file",
+            Self::UnsupportedFile => "unsupported media file",
+            Self::Unavailable => "playback unavailable",
+            Self::UnsupportedEnvironment => "playback unavailable on this platform",
+            Self::AudioFailed => "audio output failed",
+            Self::SeekFailed => "seek failed",
         }
     }
 
@@ -186,7 +186,7 @@ mod tests {
                 assert_eq!(
                     snapshot.error,
                     Some(ViewerError::FileUnavailable(Some(
-                        "ファイルを開けません".into()
+                        "cannot open file".into()
                     )))
                 );
                 break;
@@ -215,7 +215,7 @@ mod tests {
                 assert_eq!(
                     snapshot.error,
                     Some(ViewerError::FileUnavailable(Some(
-                        "ファイルを開けません".into()
+                        "cannot open file".into()
                     )))
                 );
                 break;

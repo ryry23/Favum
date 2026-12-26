@@ -8,7 +8,7 @@ pub(crate) fn decode_video_thumb(
     height: u32,
 ) -> Result<DecodedImage, String> {
     if !is_video(path) {
-        return Err("動画ファイルではありません".into());
+        return Err("not a video file".into());
     }
     #[cfg(windows)]
     {
@@ -18,7 +18,7 @@ pub(crate) fn decode_video_thumb(
     #[cfg(not(windows))]
     {
         let _ = (width, height);
-        Err("この環境では動画サムネイルを取得できません".into())
+        Err("video thumbnails unavailable on this platform".into())
     }
 }
 
@@ -85,7 +85,7 @@ mod win {
             // Already initialized on this thread with a different apartment model.
             Ok(ComGuard(false))
         } else {
-            Err("COM を初期化できません".into())
+            Err("failed to initialize COM".into())
         }
     }
 
@@ -138,7 +138,7 @@ mod win {
         // SAFETY: `simplified` is a valid UTF-16 HSTRING path.
         let factory: IShellItemImageFactory =
             unsafe { SHCreateItemFromParsingName(&simplified, None) }
-                .map_err(|_| "サムネイル項目を作成できません".to_string())?;
+                .map_err(|_| "failed to create shell thumbnail item".to_string())?;
         let side = i32::try_from(edge).unwrap_or(256);
         let size = SIZE { cx: side, cy: side };
 
@@ -151,7 +151,7 @@ mod win {
                 .GetImage(size, cache_flags)
                 .or_else(|_| factory.GetImage(size, gen_flags))
         }
-        .map_err(|_| "動画サムネイルを取得できません".to_string())?;
+        .map_err(|_| "failed to retrieve video thumbnail".to_string())?;
         let bitmap = BitmapGuard(hbmp);
 
         let mut bmp = BITMAP::default();
@@ -164,19 +164,20 @@ mod win {
             )
         };
         if got == 0 || bmp.bmWidth <= 0 || bmp.bmHeight <= 0 {
-            return Err("動画サムネイル寸法を取得できません".into());
+            return Err("failed to read video thumbnail dimensions".into());
         }
-        let width = u32::try_from(bmp.bmWidth).map_err(|_| "動画サムネイル寸法が無効です")?;
-        let height = u32::try_from(bmp.bmHeight).map_err(|_| "動画サムネイル寸法が無効です")?;
+        let width = u32::try_from(bmp.bmWidth).map_err(|_| "invalid video thumbnail dimensions")?;
+        let height =
+            u32::try_from(bmp.bmHeight).map_err(|_| "invalid video thumbnail dimensions")?;
 
         // SAFETY: Passing None creates a memory DC compatible with the current screen.
         let hdc = DcGuard(unsafe { CreateCompatibleDC(None) });
         if hdc.0.is_invalid() {
-            return Err("デバイスコンテキストを作成できません".into());
+            return Err("failed to create device context".into());
         }
 
         let bgra = read_bgra_bitmap(hdc.0, bitmap.0, width, height)
-            .ok_or_else(|| "動画サムネイル画素を取得できません".to_string())?;
+            .ok_or_else(|| "failed to read video thumbnail pixels".to_string())?;
         Ok(DecodedImage::bgra([width as usize, height as usize], bgra))
     }
 }
