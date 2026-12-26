@@ -202,5 +202,36 @@ impl BrowserState {
             MAX_CACHED_FOLDERS,
         );
         transfer(&mut old.covers, &mut self.covers, keep, MAX_CACHED_COVERS);
+        transfer(
+            &mut old.item_meta,
+            &mut self.item_meta,
+            None,
+            MAX_CACHED_ITEM_META,
+        );
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn hand_over_transfers_item_meta() {
+        let mut old = BrowserState::default();
+        let track = PathBuf::from("music/track.mp3");
+        let meta = ListItemMeta {
+            size_bytes: Some(4096),
+            modified_secs: Some(1_700_000_000),
+            artist: Some("Artist".into()),
+            album: Some("Album".into()),
+            duration_secs: Some(215),
+        };
+        old.item_meta.insert(track.clone(), meta.clone());
+
+        let mut next = BrowserState::default();
+        next.hand_over(&mut old, None);
+
+        assert_eq!(next.item_meta.get(&track), Some(&meta));
+        assert!(old.item_meta.is_empty());
     }
 }

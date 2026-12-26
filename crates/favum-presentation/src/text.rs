@@ -44,6 +44,17 @@ pub(super) const VIEW_LIST: &str = "列スタイル";
 pub(super) const LIST_META_EMPTY: &str = "—";
 pub(super) const LIST_META_SEP: &str = " — ";
 
+pub(super) fn audio_subtitle(artist: Option<&str>, album: Option<&str>) -> Option<String> {
+    fn trim(value: Option<&str>) -> Option<&str> {
+        value.map(str::trim).filter(|s| !s.is_empty())
+    }
+    match (trim(artist), trim(album)) {
+        (Some(a), Some(b)) => Some(format!("{a}{LIST_META_SEP}{b}")),
+        (Some(a), None) | (None, Some(a)) => Some(a.to_string()),
+        (None, None) => None,
+    }
+}
+
 // サイドバー
 pub(super) const NAV_REVEAL_CURRENT: &str = "現在のフォルダへ移動";
 pub(super) const NAV_COLLAPSE_ALL: &str = "すべて閉じる";

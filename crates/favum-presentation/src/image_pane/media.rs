@@ -8,13 +8,6 @@ impl Viewer {
         placement: Placement,
         cx: &mut Context<Self>,
     ) -> Stateful<Div> {
-        let Placement {
-            left,
-            top,
-            width,
-            height,
-        } = placement;
-        let mut root = root;
         self.image_pane
             .update(cx, |pane, _| pane.clear_animations(window));
         self.image_cache.update(cx, |cache, _| {
@@ -41,84 +34,125 @@ impl Viewer {
             return root.child(media_error_overlay(placement, error));
         }
         if let Some(image) = self.media_image(window, &media, cx) {
-            let ratio = if media.height > 0 {
-                media.width as f32 / media.height as f32
-            } else {
-                1.
-            };
-            if let Some(rect) = layout::placed(width - left, height - top, &[ratio], false)
-                .first()
-                .copied()
-            {
-                let cover_rect = [rect[0] + left, rect[1] + top, rect[2], rect[3]];
-                root = root.child(
-                    img(image)
-                        .absolute()
-                        .left(px(cover_rect[0]))
-                        .top(px(cover_rect[1]))
-                        .w(px(cover_rect[2]))
-                        .h(px(cover_rect[3]))
-                        .object_fit(ObjectFit::Contain),
-                );
-                if let Some((title, subtitle)) = audio_overlay_lines(&media) {
-                    let pane_w = (width - left).max(0.);
-                    let pane_h = (height - top).max(0.);
-                    root = root.child(audio_track_overlay(
-                        [left, top, pane_w, pane_h],
-                        title,
-                        subtitle,
-                    ));
-                }
-            }
-            return root;
+            return attach_media_frame(root, placement, image, &media);
         }
         if !media.ready
             && let Some((ratio, image)) = self.image_pane.read(cx).retained_media_frame()
         {
-            let rect = layout::placed(width - left, height - top, &[ratio], false)[0];
-            return root.child(
-                img(image)
-                    .absolute()
-                    .left(px(rect[0] + left))
-                    .top(px(rect[1] + top))
-                    .w(px(rect[2]))
-                    .h(px(rect[3]))
-                    .object_fit(ObjectFit::Contain),
-            );
+            return attach_retained_media_frame(root, placement, ratio, image);
         }
         if media.ready && !media.has_video {
             self.image_pane
                 .update(cx, |p, _| p.clear_media_frame(window));
-            let pane_w = (width - left).max(0.);
-            let pane_h = (height - top).max(0.);
-            let overlay = audio_overlay_lines(&media);
-            let mut icon_box = div()
-                .absolute()
-                .left(px(left))
-                .top(px(top))
-                .w(px(pane_w))
-                .h(px(pane_h))
-                .flex()
-                .items_center()
-                .justify_center();
-            if overlay.is_some() {
-                icon_box = icon_box.pb(px(36.));
-            }
-            root = root.child(icon_box.child(icons::media_icon()));
-            if let Some((title, subtitle)) = overlay {
-                root = root.child(audio_track_overlay(
-                    [left, top, pane_w, pane_h],
-                    title,
-                    subtitle,
-                ));
-            }
+            return attach_audio_placeholder(root, placement, &media);
         }
         root
     }
 }
 
-fn non_empty_trimmed(value: Option<&str>) -> Option<&str> {
-    value.map(str::trim).filter(|s| !s.is_empty())
+fn attach_media_frame(
+    mut root: Stateful<Div>,
+    placement: Placement,
+    image: Arc<RenderImage>,
+    media: &favum_application::ports::MediaSnapshot,
+) -> Stateful<Div> {
+    let Placement {
+        left,
+        top,
+        width,
+        height,
+    } = placement;
+    let ratio = if media.height > 0 {
+        media.width as f32 / media.height as f32
+    } else {
+        1.
+    };
+    if let Some(rect) = layout::placed(width - left, height - top, &[ratio], false)
+        .first()
+        .copied()
+    {
+        let cover_rect = [rect[0] + left, rect[1] + top, rect[2], rect[3]];
+        root = root.child(
+            img(image)
+                .absolute()
+                .left(px(cover_rect[0]))
+                .top(px(cover_rect[1]))
+                .w(px(cover_rect[2]))
+                .h(px(cover_rect[3]))
+                .object_fit(ObjectFit::Contain),
+        );
+        if let Some((title, subtitle)) = audio_overlay_lines(media) {
+            let pane_w = (width - left).max(0.);
+            let pane_h = (height - top).max(0.);
+            root = root.child(audio_track_overlay(
+                [left, top, pane_w, pane_h],
+                title,
+                subtitle,
+            ));
+        }
+    }
+    root
+}
+
+fn attach_retained_media_frame(
+    root: Stateful<Div>,
+    placement: Placement,
+    ratio: f32,
+    image: Arc<RenderImage>,
+) -> Stateful<Div> {
+    let Placement {
+        left,
+        top,
+        width,
+        height,
+    } = placement;
+    let rect = layout::placed(width - left, height - top, &[ratio], false)[0];
+    root.child(
+        img(image)
+            .absolute()
+            .left(px(rect[0] + left))
+            .top(px(rect[1] + top))
+            .w(px(rect[2]))
+            .h(px(rect[3]))
+            .object_fit(ObjectFit::Contain),
+    )
+}
+
+fn attach_audio_placeholder(
+    mut root: Stateful<Div>,
+    placement: Placement,
+    media: &favum_application::ports::MediaSnapshot,
+) -> Stateful<Div> {
+    let Placement {
+        left,
+        top,
+        width,
+        height,
+    } = placement;
+    let pane_w = (width - left).max(0.);
+    let pane_h = (height - top).max(0.);
+    let overlay = audio_overlay_lines(media);
+    let mut icon_box = div()
+        .absolute()
+        .left(px(left))
+        .top(px(top))
+        .w(px(pane_w))
+        .h(px(pane_h))
+        .flex()
+        .items_center()
+        .justify_center();
+    if overlay.is_some() {
+        icon_box = icon_box.pb(px(36.));
+    }
+    root = root.child(icon_box.child(icons::media_icon()));
+    if let Some((title, subtitle)) = overlay {
+        root = root.child(audio_track_overlay(
+            [left, top, pane_w, pane_h],
+            title,
+            subtitle,
+        ));
+    }
+    root
 }
 
 fn audio_overlay_lines(
@@ -127,7 +161,11 @@ fn audio_overlay_lines(
     if media.has_video || !favum_domain::media::is_audio(&media.path) {
         return None;
     }
-    let title = non_empty_trimmed(media.title.as_deref())
+    let title = media
+        .title
+        .as_deref()
+        .map(str::trim)
+        .filter(|s| !s.is_empty())
         .map(str::to_string)
         .or_else(|| {
             media
@@ -137,13 +175,7 @@ fn audio_overlay_lines(
                 .map(|s| s.to_string_lossy().into_owned())
                 .filter(|s| !s.trim().is_empty())
         })?;
-    let artist = non_empty_trimmed(media.artist.as_deref());
-    let album = non_empty_trimmed(media.album.as_deref());
-    let subtitle = match (artist, album) {
-        (Some(a), Some(b)) => Some(format!("{a} — {b}")),
-        (Some(a), None) | (None, Some(a)) => Some(a.to_string()),
-        (None, None) => None,
-    };
+    let subtitle = text::audio_subtitle(media.artist.as_deref(), media.album.as_deref());
     Some((title, subtitle))
 }
 

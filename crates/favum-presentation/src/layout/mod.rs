@@ -222,17 +222,26 @@ pub(super) fn in_seek_band(y: f32, height: f32, band: f32) -> bool {
     height > 0. && y >= height - band && y <= height
 }
 
+pub(super) fn format_duration_secs(seconds: u64) -> String {
+    if seconds >= 3600 {
+        format!(
+            "{}:{:02}:{:02}",
+            seconds / 3600,
+            seconds / 60 % 60,
+            seconds % 60
+        )
+    } else {
+        format!("{}:{:02}", seconds / 60, seconds % 60)
+    }
+}
+
 pub(super) fn format_duration(seconds: f64) -> String {
     let s = if seconds.is_finite() {
         seconds.max(0.) as u64
     } else {
         0
     };
-    if s >= 3600 {
-        format!("{}:{:02}:{:02}", s / 3600, s / 60 % 60, s % 60)
-    } else {
-        format!("{}:{:02}", s / 60, s % 60)
-    }
+    format_duration_secs(s)
 }
 pub(super) fn media_time_width(duration: f64) -> f32 {
     let digits = if duration >= 3600. {
