@@ -151,6 +151,13 @@ fn media_controls_reserve_space_without_hitting_seek() {
         let f = footer_rect(0., 800., 720., floating);
         let m = media_layout(f, 3661.);
         assert!(m.time_width > 0.);
+        assert!(
+            (m.time_left() - (m.track.left + m.track.width) - MEDIA_SEEK_TIME_GAP).abs() < 0.01
+        );
+        for duration in [305., 754., 3661.] {
+            let text_len = format_duration(duration).len() * 2 + 3;
+            assert!(media_time_width(duration) >= text_len as f32 * 7.);
+        }
         for c in [
             Control::Previous,
             Control::Play,
@@ -170,6 +177,10 @@ fn media_controls_reserve_space_without_hitting_seek() {
     let m = media_layout(footer_rect(100., 390., 720., false), 90.);
     assert_eq!(m.time_width, 0.);
     assert!(m.track.width > 0.);
+    assert!(
+        ((m.speaker - m.button * 0.5) - (m.track.left + m.track.width) - MEDIA_SEEK_TIME_GAP).abs()
+            < 0.01
+    );
     assert_eq!(
         media_layout(footer_rect(0., 800., 720., false), 0.).time_width,
         0.
