@@ -18,6 +18,7 @@
 ./verify.ps1 -ReleaseFast   # ローカル最適化検証用（lto=false、codegen-units=16）
 ./scripts/bench.ps1         # オフライン計測（#[ignore]、直列実行、-SaveBaseline / -Compare 対応）
 ./scripts/analyze-perf.ps1  # FAVUM_PERF=1 実行ログ（perf-*.jsonl）の集計
+./scripts/prune-target.ps1  # 古いビルド成果物・検証ログの掃除（-DryRun 対応、verify.ps1 成功時に自動実行）
 ./build.ps1
 ```
 
