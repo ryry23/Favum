@@ -119,9 +119,12 @@ fn background_tabs_and_empty_sidebar() {
     assert_eq!(s.state().selected, Some(3));
     assert!(!s.can_navigate(Step::Back));
     s.execute(Navigate(Step::Back));
-    s.execute(ShowList);
     assert!(s.state().viewing);
     assert_eq!(s.state().selected, Some(3));
+    s.execute(ShowList);
+    assert!(!s.state().viewing);
+    assert_eq!(s.folder().cloned(), Some("r".into()));
+    assert_eq!(s.list_selection(), Some(3));
     s.execute(OpenFolder("r".into()));
     s.poll();
     assert_eq!(s.tab_count(), 1);

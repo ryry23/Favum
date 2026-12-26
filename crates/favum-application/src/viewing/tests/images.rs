@@ -170,3 +170,22 @@ fn explorer_opens_only_the_target_without_navigating() {
     assert!(!s.can_navigate(Step::Back));
     assert_eq!(s.generation(), generation);
 }
+
+#[test]
+fn show_list_returns_to_folder_list_on_new_image_tab() {
+    let (mut s, io, _) = setup();
+    s.execute(ViewerCommand::OpenRoot("root".into()));
+    s.poll();
+    folder(&io, 1, "root", 2);
+    s.poll();
+    // Open the first image at item index 1 in a new background tab.
+    s.execute(ViewerCommand::BackgroundItem(1));
+    s.execute(ViewerCommand::SelectTab(1));
+    assert!(s.state().viewing);
+    assert!(!s.can_navigate(Step::Back));
+    assert!(s.can_navigate(Step::Up));
+    s.execute(ViewerCommand::ShowList);
+    assert!(!s.state().viewing);
+    assert_eq!(s.folder().cloned(), Some("root".into()));
+    assert_eq!(s.list_selection(), Some(1));
+}
