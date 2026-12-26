@@ -8,8 +8,10 @@ use favum_application::{
     navigation::{Destination, Visit},
 };
 use favum_domain::{image::Image, navigation::contains};
-use natural::{name_order, sort_by_name};
+#[cfg(test)]
+use natural::name_order;
 pub(super) use natural::{natural_cmp_path, natural_key};
+use natural::{sort_by_name, sort_paths_by_name};
 use std::fmt;
 use std::fs;
 use std::path::{Path, PathBuf};
@@ -293,7 +295,7 @@ pub(super) fn child_folders(root: &Path, path: &Path) -> Vec<PathBuf> {
         }
         folders.push(entry.path());
     }
-    folders.sort_by_cached_key(|path| name_order(path));
+    sort_paths_by_name(&mut folders);
     folders
 }
 
