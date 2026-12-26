@@ -4,7 +4,7 @@ use std::path::PathBuf;
 mod nav;
 pub use nav::{NavExpand, legacy_expand};
 
-pub const THUMBNAIL_EDGES: [u32; 5] = [96, 128, 160, 224, 320];
+pub const THUMBNAIL_EDGES: [u32; 7] = [96, 128, 160, 224, 320, 448, 560];
 pub const THUMBNAIL_EDGE: u32 = 224;
 pub const THUMBNAIL_GAP: u32 = 6;
 pub const MEDIA_POSITION_LIMIT: usize = 200;
@@ -112,7 +112,9 @@ mod tests {
         assert_eq!(step_thumbnail_edge(224, 1), 320);
         assert_eq!(step_thumbnail_edge(224, -1), 160);
         assert_eq!(step_thumbnail_edge(96, -5), 96);
-        assert_eq!(step_thumbnail_edge(320, 3), 320);
+        assert_eq!(step_thumbnail_edge(320, 1), 448);
+        assert_eq!(step_thumbnail_edge(448, 1), 560);
+        assert_eq!(step_thumbnail_edge(560, 3), 560);
         assert_eq!(thumbnail_pitch(224), 230.);
         assert_eq!(AppSettings::default().thumbnail_edge, 224);
         assert_eq!(AppSettings::default().volume, 1.);

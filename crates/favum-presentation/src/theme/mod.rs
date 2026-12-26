@@ -274,7 +274,6 @@ pub(super) const RADIUS_SM: f32 = 8.;
 pub(super) const RADIUS_THUMB: f32 = 8.;
 pub(super) const RADIUS_UI: f32 = 16.;
 
-pub(super) const BAR_HEIGHT: f32 = 28.;
 pub(super) const ROW_HEIGHT: f32 = 28.;
 pub(super) const NAV_PILL_INSET_X: f32 = 8.;
 pub(super) const ICON_BUTTON_W: f32 = 24.;

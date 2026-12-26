@@ -63,7 +63,11 @@ impl ScrollbarMetrics {
 }
 
 pub(crate) const MIN_COL_WIDTH: f32 = 56.;
-pub(crate) const MAX_COL_WIDTH: f32 = 220.;
+pub(crate) const MAX_COL_WIDTH: f32 = 260.;
+
+const EXTRA_COL_RATIO: f32 = 0.20;
+const SIZE_COL_RATIO: f32 = 0.16;
+const DATE_COL_RATIO: f32 = 0.18;
 
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub(crate) struct ListColWidths {
@@ -72,14 +76,26 @@ pub(crate) struct ListColWidths {
     pub(crate) date: f32,
 }
 
-impl Default for ListColWidths {
-    fn default() -> Self {
-        // Keep right-side metadata columns compact so the left name/tag column gets maximum space.
-        Self {
-            extra: 76.,
-            size: 76.,
-            date: 92.,
-        }
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
+pub(crate) struct ListColOverrides {
+    extra: Option<f32>,
+    size: Option<f32>,
+}
+
+impl ListColOverrides {
+    /// Resolve right-side column widths from the pane's content width using
+    /// the default 46% / 20% / 16% / 18% split (Name / Extra / Size / Date),
+    /// keeping any user-dragged overrides.
+    pub(crate) fn resolve(self, content_width: f32) -> ListColWidths {
+        let content_width = content_width.max(0.);
+        let extra = self
+            .extra
+            .unwrap_or((content_width * EXTRA_COL_RATIO).clamp(80., MAX_COL_WIDTH));
+        let size = self
+            .size
+            .unwrap_or((content_width * SIZE_COL_RATIO).clamp(72., MAX_COL_WIDTH));
+        let date = (content_width * DATE_COL_RATIO).clamp(96., MAX_COL_WIDTH);
+        ListColWidths { extra, size, date }
     }
 }
 
@@ -111,7 +127,7 @@ pub(crate) struct Browser {
     hovered: Option<usize>,
     scrollbar: Option<ScrollbarMetrics>,
     scrollbar_drag: Option<f32>,
-    col_widths: ListColWidths,
+    col_widths: ListColOverrides,
     col_drag: Option<ColDrag>,
 }
 impl Browser {
@@ -274,16 +290,17 @@ impl Browser {
     pub(crate) fn thumbnail_wheel_steps(&mut self, y: f32, precise: bool) -> i32 {
         layout::thumbnail_scroll_steps(&mut self.thumbnail_wheel, y, precise)
     }
-    pub(crate) fn col_widths(&self) -> ListColWidths {
-        self.col_widths
+    pub(crate) fn col_widths(&self, content_width: f32) -> ListColWidths {
+        self.col_widths.resolve(content_width)
     }
     pub(crate) fn is_dragging_col(&self) -> bool {
         self.col_drag.is_some()
     }
-    pub(crate) fn start_col_drag(&mut self, kind: ListColKind, x: f32) {
+    pub(crate) fn start_col_drag(&mut self, kind: ListColKind, x: f32, content_width: f32) {
+        let resolved = self.col_widths.resolve(content_width);
         let start_width = match kind {
-            ListColKind::Extra => self.col_widths.extra,
-            ListColKind::Size => self.col_widths.size,
+            ListColKind::Extra => resolved.extra,
+            ListColKind::Size => resolved.size,
         };
         self.col_drag = Some(ColDrag {
             kind,
@@ -299,16 +316,20 @@ impl Browser {
         let next = (drag.start_width - (x - drag.start_x)).clamp(MIN_COL_WIDTH, MAX_COL_WIDTH);
         match drag.kind {
             ListColKind::Extra => {
-                if (self.col_widths.extra - next).abs() < 0.5 {
+                if self
+                    .col_widths
+                    .extra
+                    .is_some_and(|w| (w - next).abs() < 0.5)
+                {
                     return false;
                 }
-                self.col_widths.extra = next;
+                self.col_widths.extra = Some(next);
             }
             ListColKind::Size => {
-                if (self.col_widths.size - next).abs() < 0.5 {
+                if self.col_widths.size.is_some_and(|w| (w - next).abs() < 0.5) {
                     return false;
                 }
-                self.col_widths.size = next;
+                self.col_widths.size = Some(next);
             }
         }
         true
@@ -334,7 +355,7 @@ impl Default for Browser {
             hovered: None,
             scrollbar: None,
             scrollbar_drag: None,
-            col_widths: ListColWidths::default(),
+            col_widths: ListColOverrides::default(),
             col_drag: None,
         }
     }
@@ -389,7 +410,25 @@ pub(super) fn empty_list_message(error: Option<String>) -> Div {
 
 #[cfg(test)]
 mod tests {
-    use super::{SCROLLBAR_MIN_THUMB, ScrollbarMetrics, visible};
+    use super::{ListColOverrides, SCROLLBAR_MIN_THUMB, ScrollbarMetrics, visible};
+    #[test]
+    fn list_col_overrides_resolve_to_46_20_16_18_ratio() {
+        let cols = ListColOverrides::default().resolve(1000.);
+        assert_eq!(cols.extra, 200.);
+        assert_eq!(cols.size, 160.);
+        assert_eq!(cols.date, 180.);
+        // Remaining space for Name is 1000 - (200 + 160 + 180) = 460 (46%).
+        assert_eq!(1000. - cols.extra - cols.size - cols.date, 460.);
+
+        let custom = ListColOverrides {
+            extra: Some(120.),
+            size: Some(90.),
+        }
+        .resolve(1000.);
+        assert_eq!(custom.extra, 120.);
+        assert_eq!(custom.size, 90.);
+        assert_eq!(custom.date, 180.);
+    }
     #[test]
     fn scrollbar_hidden_when_content_fits_and_clamps_thumb_and_drag() {
         assert_eq!(ScrollbarMetrics::compute(400., 400., 0., 36.), None);

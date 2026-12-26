@@ -155,9 +155,10 @@ impl Viewer {
         pane = pane.children(crumb);
         let style = self.service.view_model().list_view_style();
         let is_list = style == favum_domain::viewing::ListViewStyle::List;
+        let col_content_width = list_row::col_content_width(width);
         let top = if is_list {
-            let cols = self.browser.read(cx).col_widths();
-            pane = pane.child(self.list_header(split, crumb_top, cols, cx));
+            let cols = self.browser.read(cx).col_widths(col_content_width);
+            pane = pane.child(self.list_header(split, crumb_top, cols, col_content_width, cx));
             crumb_top + list_row::HEADER_HEIGHT
         } else {
             crumb_top
@@ -217,7 +218,7 @@ impl Viewer {
                 row_height: list_row_height,
                 pitch: list_pitch,
                 request_edge,
-                cols: self.browser.read(cx).col_widths(),
+                cols: self.browser.read(cx).col_widths(col_content_width),
             });
             for i in range {
                 let item = TileItem {
