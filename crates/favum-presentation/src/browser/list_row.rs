@@ -247,7 +247,7 @@ impl Viewer {
                 let el = if let Some(image) = cover.as_ref().and_then(|req| cache.get(req)) {
                     img(image)
                         .size_full()
-                        .rounded(px(5.))
+                        .rounded(px(theme::RADIUS_TAB))
                         .object_fit(ObjectFit::Cover)
                         .into_any_element()
                 } else {
@@ -258,7 +258,14 @@ impl Viewer {
                 }
                 el
             }
-            RowKind::Document => icons::document_icon().into_any_element(),
+            RowKind::Document => {
+                if layout.thumb < 60. {
+                    icons::small_glyph_icon("\u{e736}", (layout.thumb * 0.45).clamp(14., 22.))
+                        .into_any_element()
+                } else {
+                    icons::document_icon().into_any_element()
+                }
+            }
             RowKind::Image | RowKind::Media | RowKind::Executable => {
                 let is_image = matches!(kind, RowKind::Image);
                 let cache = self.image_cache.read(cx);
@@ -270,7 +277,7 @@ impl Viewer {
                 let el = if let Some(image) = cache.get(&req) {
                     img(image)
                         .size_full()
-                        .rounded(px(5.))
+                        .rounded(px(theme::RADIUS_TAB))
                         .object_fit(if is_image {
                             ObjectFit::Cover
                         } else {
@@ -278,9 +285,19 @@ impl Viewer {
                         })
                         .into_any_element()
                 } else if matches!(kind, RowKind::Executable) {
-                    icons::executable_icon().into_any_element()
+                    if layout.thumb < 60. {
+                        icons::small_glyph_icon("\u{e756}", (layout.thumb * 0.45).clamp(14., 22.))
+                            .into_any_element()
+                    } else {
+                        icons::executable_icon().into_any_element()
+                    }
                 } else if matches!(kind, RowKind::Media) {
-                    icons::media_icon().into_any_element()
+                    if layout.thumb < 60. {
+                        icons::small_glyph_icon("\u{e768}", (layout.thumb * 0.45).clamp(14., 22.))
+                            .into_any_element()
+                    } else {
+                        icons::media_icon().into_any_element()
+                    }
                 } else {
                     div().size_full().into_any_element()
                 };
@@ -291,7 +308,7 @@ impl Viewer {
         div()
             .flex_none()
             .size(px(layout.thumb))
-            .rounded(px(5.))
+            .rounded(px(theme::RADIUS_TAB))
             .overflow_hidden()
             .bg(rgb(theme::bg_home_card()))
             .border_1()

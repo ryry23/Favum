@@ -311,14 +311,11 @@ pub(super) struct GridLayout {
 }
 
 pub(super) fn empty_list_message(error: Option<String>) -> Div {
-    let message = if error.is_some() {
-        div()
-            .text_sm()
-            .text_color(rgb(theme::text_warm()))
-            .child(super::super::text::FOLDER_OPEN_FAILED)
+    let message = if let Some(detail) = error {
+        ui::error_card(super::super::text::FOLDER_OPEN_FAILED, Some(detail))
     } else {
         div()
-            .text_sm()
+            .text_size(px(theme::TEXT_SIZE_MD))
             .text_color(rgb(theme::text_muted()))
             .child(super::super::text::EMPTY_FOLDER)
     };
@@ -327,6 +324,7 @@ pub(super) fn empty_list_message(error: Option<String>) -> Div {
         .flex()
         .items_center()
         .justify_center()
+        .p(px(24.))
         .child(message)
 }
 

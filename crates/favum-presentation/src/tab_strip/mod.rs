@@ -18,9 +18,7 @@ pub(crate) use metrics::{
 fn tab_icon(kind: TabKind, active: bool, icon_size: f32) -> Div {
     let glyph = match kind {
         TabKind::Home => "\u{e80f}",
-        TabKind::Folder => {
-            return icons::folder_icon(false, active).w(px(icon_size));
-        }
+        TabKind::Folder => theme::ICON_FOLDER,
         TabKind::Image => "\u{eb9f}",
         TabKind::Document => "\u{e736}",
         TabKind::Media => "\u{e768}",
@@ -30,7 +28,11 @@ fn tab_icon(kind: TabKind, active: bool, icon_size: f32) -> Div {
         .font_family(theme::FONT_ICON)
         .text_size(px(icon_size))
         .text_color(rgb(if active {
-            theme::text_primary()
+            if kind == TabKind::Folder {
+                theme::sand()
+            } else {
+                theme::text_primary()
+            }
         } else {
             theme::text_muted()
         }))
@@ -239,7 +241,7 @@ impl Viewer {
             );
         if dragging {
             tab = tab
-                .opacity(0.6)
+                .opacity(theme::OPACITY_DRAGGING)
                 .border_t_2()
                 .border_color(rgb(theme::sand()));
         }
@@ -317,8 +319,8 @@ fn tab_close_button(
                 .text_color(rgb(theme::text_primary()))
         })
         .font_family(theme::FONT_ICON)
-        .text_size(px(9.))
-        .child("\u{e8bb}")
+        .text_size(px(theme::TEXT_SIZE_XS))
+        .child(theme::ICON_CLOSE)
         .on_click(move |_, window, cx| {
             on_close(window, cx);
         })

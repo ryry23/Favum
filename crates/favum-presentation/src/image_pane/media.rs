@@ -205,9 +205,9 @@ fn audio_track_overlay(rect: [f32; 4], title: String, subtitle: Option<String>) 
             div()
                 .w_full()
                 .truncate()
-                .text_size(px(16.))
+                .text_size(px(theme::TEXT_SIZE_LG))
                 .font_weight(FontWeight::SEMIBOLD)
-                .text_color(rgb(theme::AUDIO_OVERLAY_TITLE))
+                .text_color(rgb(theme::audio_overlay_title()))
                 .child(title),
         );
     if let Some(sub) = subtitle {
@@ -216,8 +216,8 @@ fn audio_track_overlay(rect: [f32; 4], title: String, subtitle: Option<String>) 
                 .w_full()
                 .mt(px(2.))
                 .truncate()
-                .text_size(px(12.))
-                .text_color(rgb(theme::AUDIO_OVERLAY_SUBTITLE))
+                .text_size(px(theme::TEXT_SIZE_SM))
+                .text_color(rgb(theme::audio_overlay_subtitle()))
                 .child(sub),
         );
     }

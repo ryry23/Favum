@@ -17,7 +17,7 @@ fn reveal_button(
     let color = if can_reveal {
         theme::text_secondary()
     } else {
-        theme::text_subtle()
+        theme::text_disabled()
     };
     let mut btn =
         ui::small_icon_button(id, ACTION_BTN_W, ACTION_BTN_H).child(icons::reveal_icon(color));
@@ -25,7 +25,7 @@ fn reveal_button(
         btn = btn
             .cursor_pointer()
             .tooltip(|_, cx| ui::tip_view(text::NAV_REVEAL_CURRENT, cx))
-            .hover(|s| s.bg(rgb(theme::bg_icon_hover())))
+            .hover(|s| s.bg(rgb(theme::bg_control_hover())))
             .on_click(move |_, window, cx| {
                 on_reveal(window, cx);
             });
@@ -39,7 +39,7 @@ fn collapse_all_button(
     on_collapse_all: impl Fn(&mut Window, &mut App) + 'static,
 ) -> Stateful<Div> {
     let color = if disabled {
-        theme::text_subtle()
+        theme::text_disabled()
     } else {
         theme::text_secondary()
     };
@@ -49,7 +49,7 @@ fn collapse_all_button(
         btn = btn
             .cursor_pointer()
             .tooltip(|_, cx| ui::tip_view(text::NAV_COLLAPSE_ALL, cx))
-            .hover(|s| s.bg(rgb(theme::bg_icon_hover())))
+            .hover(|s| s.bg(rgb(theme::bg_control_hover())))
             .on_click(move |_, window, cx| {
                 on_collapse_all(window, cx);
             });
@@ -71,7 +71,7 @@ pub(super) fn render_nav_action_bar(
     let reveal_btn = reveal_button("nav-reveal-current", can_reveal, on_reveal);
     let collapse_btn = collapse_all_button("nav-collapse-all", disabled, on_collapse_all);
     let hide_color = if disabled {
-        theme::text_subtle()
+        theme::text_disabled()
     } else {
         theme::text_secondary()
     };
@@ -81,7 +81,7 @@ pub(super) fn render_nav_action_bar(
         hide_btn = hide_btn
             .cursor_pointer()
             .tooltip(|_, cx| ui::tip_view(text::SIDEBAR_HIDE, cx))
-            .hover(|s| s.bg(rgb(theme::bg_icon_hover())))
+            .hover(|s| s.bg(rgb(theme::bg_control_hover())))
             .on_click(move |_, window, cx| {
                 on_collapse_sidebar(window, cx);
             });
@@ -96,11 +96,9 @@ pub(super) fn render_nav_action_bar(
         .flex()
         .items_center()
         .justify_end()
-        .bg(rgb(theme::bg_sidebar()))
+        .bg(rgb(theme::bg_toolbar()))
         .border_b_1()
         .border_color(rgb(theme::border_subtle()))
-        .text_size(px(11.5))
-        .text_color(rgb(theme::text_subtle()))
         .child(
             div()
                 .flex()
@@ -170,7 +168,7 @@ pub(super) fn render_nav_rail(
     } = props;
     let can_reveal = can_reveal && !disabled;
     let show_color = if disabled {
-        theme::text_subtle()
+        theme::text_disabled()
     } else {
         theme::text_secondary()
     };
@@ -180,7 +178,7 @@ pub(super) fn render_nav_rail(
         show_btn = show_btn
             .cursor_pointer()
             .tooltip(|_, cx| ui::tip_view(text::SIDEBAR_SHOW, cx))
-            .hover(|s| s.bg(rgb(theme::bg_icon_hover())))
+            .hover(|s| s.bg(rgb(theme::bg_control_hover())))
             .on_click(move |_, window, cx| {
                 on_expand_sidebar(window, cx);
             });
@@ -188,12 +186,13 @@ pub(super) fn render_nav_rail(
     let reveal_btn = reveal_button("nav-rail-reveal-current", can_reveal, on_reveal);
     let collapse_btn = collapse_all_button("nav-rail-collapse-all", disabled, on_collapse_all);
     let mut folder_btn = ui::small_icon_button("nav-rail-folder", ACTION_BTN_W, ACTION_BTN_H)
+        .when(disabled, |d| d.opacity(theme::OPACITY_DRAGGING))
         .child(icons::folder_icon(false, false));
     if !disabled {
         folder_btn = folder_btn
             .cursor_pointer()
             .tooltip(move |_, cx| ui::tip_view(folder_tooltip.clone(), cx))
-            .hover(|s| s.bg(rgb(theme::bg_icon_hover())))
+            .hover(|s| s.bg(rgb(theme::bg_control_hover())))
             .on_click(move |_, window, cx| {
                 on_folder_click(window, cx);
             });

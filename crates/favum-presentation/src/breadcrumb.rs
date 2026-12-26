@@ -160,10 +160,17 @@ fn bookmark_toggle(
     disabled: bool,
     on_toggle: impl Fn(PathBuf, &mut Window, &mut App) + 'static,
 ) -> gpui::Stateful<Div> {
+    let color = if disabled {
+        theme::text_disabled()
+    } else if bookmarked {
+        theme::sand()
+    } else {
+        theme::text_secondary()
+    };
     let mut toggle = ui::small_icon_button("breadcrumb-bookmark-toggle", 30., 28.)
         .flex_none()
         .mr(px(2.))
-        .child(icons::bookmark_icon(bookmarked, bookmarked));
+        .child(icons::bookmark_icon(bookmarked, color));
     if !disabled {
         toggle = toggle
             .cursor_pointer()
@@ -177,12 +184,58 @@ fn bookmark_toggle(
                     cx,
                 )
             })
-            .hover(|s| s.bg(rgb(theme::bg_hover())))
+            .hover(|s| s.bg(rgb(theme::bg_control_hover())))
             .on_mouse_down(MouseButton::Left, move |_, window, cx| {
                 on_toggle(target_path.clone(), window, cx);
             });
     }
     toggle
+}
+
+fn ellipsis_button(
+    hidden: &[Segment],
+    disabled: bool,
+    on_ellipsis: impl Fn(gpui::Point<gpui::Pixels>, Vec<(String, PathBuf)>, &mut Window, &mut App)
+    + 'static,
+) -> gpui::Stateful<Div> {
+    let tip = hidden
+        .iter()
+        .map(|s| s.label.as_str())
+        .collect::<Vec<_>>()
+        .join(" \u{203a} ");
+    let items: Vec<(String, PathBuf)> = hidden
+        .iter()
+        .map(|s| (s.label.clone(), s.path.clone()))
+        .collect();
+    let mut ellipsis = div()
+        .id("breadcrumb-ellipsis")
+        .px(px(4.))
+        .py(px(2.))
+        .rounded(px(theme::RADIUS_SM))
+        .text_color(rgb(if disabled {
+            theme::text_disabled()
+        } else {
+            theme::text_muted()
+        }))
+        .child(theme::ELLIPSIS);
+    if !disabled {
+        ellipsis = ellipsis
+            .cursor_pointer()
+            .tooltip(move |_, cx| ui::tip_view(tip.clone(), cx))
+            .hover(|s| {
+                s.bg(rgb(theme::bg_control_hover()))
+                    .text_color(rgb(theme::text_primary()))
+            })
+            .on_mouse_down(MouseButton::Left, move |event, window, cx| {
+                on_ellipsis(
+                    gpui::point(event.position.x, px(crate::title_bar::HEIGHT + HEIGHT)),
+                    items.clone(),
+                    window,
+                    cx,
+                );
+            });
+    }
+    ellipsis
 }
 
 pub(super) fn render_breadcrumb_view(
@@ -206,7 +259,7 @@ pub(super) fn render_breadcrumb_view(
     let mut row = div()
         .h(px(HEIGHT))
         .w_full()
-        .bg(rgb(theme::bg_home_card()))
+        .bg(rgb(theme::bg_toolbar()))
         .border_b_1()
         .border_color(rgb(theme::border_subtle()))
         .px(px(8.))
@@ -226,45 +279,14 @@ pub(super) fn render_breadcrumb_view(
     }
 
     if !hidden.is_empty() {
-        let tip = hidden
-            .iter()
-            .map(|s| s.label.as_str())
-            .collect::<Vec<_>>()
-            .join(" \u{203a} ");
-        let items: Vec<(String, PathBuf)> = hidden
-            .iter()
-            .map(|s| (s.label.clone(), s.path.clone()))
-            .collect();
-        let mut ellipsis = div()
-            .id("breadcrumb-ellipsis")
-            .px(px(4.))
-            .py(px(2.))
-            .rounded(px(theme::RADIUS_SM))
-            .text_color(rgb(theme::text_muted()))
-            .child("…");
-        if !disabled {
-            ellipsis = ellipsis
-                .cursor_pointer()
-                .tooltip(move |_, cx| ui::tip_view(tip.clone(), cx))
-                .hover(|s| {
-                    s.bg(rgb(theme::bg_active()))
-                        .text_color(rgb(theme::text_primary()))
-                })
-                .on_mouse_down(MouseButton::Left, move |event, window, cx| {
-                    on_ellipsis(
-                        gpui::point(event.position.x, px(crate::title_bar::HEIGHT + HEIGHT)),
-                        items.clone(),
-                        window,
-                        cx,
-                    );
-                });
-        }
-        row = row.child(ellipsis).child(
-            div()
-                .px(px(3.))
-                .text_color(rgb(theme::text_muted()))
-                .child("›"),
-        );
+        row = row
+            .child(ellipsis_button(hidden, disabled, on_ellipsis))
+            .child(
+                div()
+                    .px(px(3.))
+                    .text_color(rgb(theme::text_muted()))
+                    .child("›"),
+            );
     }
 
     for (idx, seg) in shown.iter().enumerate() {
@@ -293,7 +315,11 @@ pub(super) fn render_breadcrumb_view(
                 .px(px(4.))
                 .py(px(2.))
                 .rounded(px(theme::RADIUS_SM))
-                .text_color(rgb(theme::text_secondary()))
+                .text_color(rgb(if disabled {
+                    theme::text_disabled()
+                } else {
+                    theme::text_secondary()
+                }))
                 .whitespace_nowrap();
             if !disabled {
                 let on_open = on_open.clone();
@@ -301,7 +327,7 @@ pub(super) fn render_breadcrumb_view(
                 item = item
                     .cursor_pointer()
                     .hover(|s| {
-                        s.bg(rgb(theme::bg_active()))
+                        s.bg(rgb(theme::bg_control_hover()))
                             .text_color(rgb(theme::text_primary()))
                     })
                     .on_mouse_down(MouseButton::Left, move |_, window, cx| {
@@ -385,7 +411,7 @@ fn view_style_switcher(current: ListViewStyle, disabled: bool, cx: &mut Context<
                 .id(id)
                 .w(px(34.))
                 .h_full()
-                .rounded(px(4.))
+                .rounded(px(theme::RADIUS_XS))
                 .flex()
                 .items_center()
                 .justify_center()
@@ -394,9 +420,11 @@ fn view_style_switcher(current: ListViewStyle, disabled: bool, cx: &mut Context<
                 .bg(rgb(if active {
                     theme::bg_active()
                 } else {
-                    theme::bg_sidebar()
+                    theme::bg_toolbar()
                 }))
-                .text_color(rgb(if active {
+                .text_color(rgb(if disabled {
+                    theme::text_disabled()
+                } else if active {
                     theme::text_white()
                 } else {
                     theme::text_secondary()
@@ -409,7 +437,7 @@ fn view_style_switcher(current: ListViewStyle, disabled: bool, cx: &mut Context<
                         s.bg(rgb(if active {
                             theme::bg_active()
                         } else {
-                            theme::bg_hover()
+                            theme::bg_control_hover()
                         }))
                         .text_color(rgb(theme::text_primary()))
                     })
@@ -431,8 +459,8 @@ fn view_style_switcher(current: ListViewStyle, disabled: bool, cx: &mut Context<
         .h(px(28.))
         .p(px(2.))
         .gap(px(2.))
-        .rounded(px(6.))
-        .bg(rgb(theme::bg_sidebar()))
+        .rounded(px(theme::RADIUS_SM))
+        .bg(rgb(theme::bg_toolbar()))
         .border_1()
         .border_color(rgb(theme::border_subtle()))
         .child(button(

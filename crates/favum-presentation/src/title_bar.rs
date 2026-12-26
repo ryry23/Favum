@@ -19,7 +19,6 @@ pub(super) struct TitleBar {
     pub(super) hover_tab: Option<usize>,
     pub(super) preview: TabPreview,
     pub(super) tip_at: Option<Instant>,
-    pub(super) hover_nav: Option<usize>,
     pub(super) highlight_tab: Option<usize>,
     pub(super) highlight_at: Option<Instant>,
     pub(super) highlight_seq: u64,
@@ -28,16 +27,12 @@ pub(super) struct TitleBar {
 
 impl TitleBar {
     pub(super) fn clear_hover(&mut self) {
-        self.hover_nav = None;
         self.hover_tab = None;
         self.tip_at = None;
     }
     pub(super) fn clear_tab_hover(&mut self) {
         self.hover_tab = None;
         self.tip_at = None;
-    }
-    pub(super) fn clear_nav_hover(&mut self) {
-        self.hover_nav = None;
     }
     pub(super) fn cancel_drag(&mut self) -> bool {
         self.drag.take().is_some()
@@ -197,7 +192,7 @@ fn window_controls(window: &Window) -> [Stateful<Div>; 3] {
         (
             "window-close",
             WindowControlArea::Close,
-            "\u{e8bb}",
+            theme::ICON_CLOSE,
             theme::bg_close_hover(),
         ),
     ]
@@ -210,7 +205,7 @@ fn window_controls(window: &Window) -> [Stateful<Div>; 3] {
             .items_center()
             .justify_center()
             .font_family(theme::FONT_ICON)
-            .text_size(px(10.))
+            .text_size(px(theme::TEXT_SIZE_XS))
             .text_color(rgb(theme::text_title_button()))
             .hover(move |b| b.bg(rgb(color)))
             .child(icon)
@@ -228,10 +223,9 @@ struct NavButton {
 fn nav_button(
     spec: NavButton,
     service: &ViewerService,
-    title_bar: &Entity<TitleBar>,
     menu_open: bool,
     cx: &mut Context<Viewer>,
-) -> (Stateful<Div>, Option<Div>) {
+) -> Stateful<Div> {
     let NavButton {
         index: i,
         icon,
@@ -253,33 +247,14 @@ fn nav_button(
         .text_color(rgb(if enabled {
             theme::text_title_button()
         } else {
-            theme::text_title_button_disabled()
+            theme::text_disabled()
         }))
         .child(icon);
-    let mut tip = None;
     if enabled {
         button = button
             .cursor_pointer()
             .hover(|b| b.bg(rgb(theme::bg_title_button_hover())))
-            .on_hover(cx.listener(move |v, over: &bool, _, cx| {
-                let changed = v.title_bar.update(cx, |t, _| {
-                    if *over {
-                        let changed = t.hover_nav != Some(i);
-                        t.hover_nav = Some(i);
-                        changed
-                    } else if t.hover_nav == Some(i) {
-                        t.hover_nav = None;
-                        true
-                    } else {
-                        false
-                    }
-                });
-                if changed {
-                    cx.notify();
-                }
-            }))
             .on_click(cx.listener(move |v, _, _, cx| {
-                v.title_bar.update(cx, |t, _| t.hover_nav = None);
                 if let Some(step) = step {
                     v.command(ViewerCommand::Navigate(step), cx);
                 } else if !v.service.view_model().is_picking() {
@@ -288,19 +263,11 @@ fn nav_button(
                     cx.notify();
                 }
             }));
-        if title_bar.read(cx).hover_nav == Some(i) && !menu_open {
-            tip = Some(
-                ui::tooltip()
-                    .absolute()
-                    .top(px(HEIGHT + 3.))
-                    .left(px(i as f32 * 38.))
-                    .px_2()
-                    .py_1()
-                    .child(label),
-            );
+        if !menu_open {
+            button = button.tooltip(move |_, cx| ui::tip_view(label, cx));
         }
     }
-    (button, tip)
+    button
 }
 
 pub(super) fn title_bar(viewer: &Viewer, window: &Window, cx: &mut Context<Viewer>) -> Div {
@@ -315,7 +282,7 @@ pub(super) fn title_bar(viewer: &Viewer, window: &Window, cx: &mut Context<Viewe
     let mut tip = None;
     let menu_open = viewer.menu.is_some();
     for (index, (icon, label, step)) in BUTTONS.into_iter().enumerate() {
-        let (button, nav_tip) = nav_button(
+        let button = nav_button(
             NavButton {
                 index,
                 icon,
@@ -323,13 +290,9 @@ pub(super) fn title_bar(viewer: &Viewer, window: &Window, cx: &mut Context<Viewe
                 step,
             },
             &viewer.service,
-            &viewer.title_bar,
             menu_open,
             cx,
         );
-        if nav_tip.is_some() {
-            tip = nav_tip;
-        }
         bar = bar.child(button);
     }
     let count = viewer.service.view_model().tab_count();
@@ -393,9 +356,9 @@ fn new_home_tab_button(disabled: bool, pressed: bool, cx: &mut Context<Viewer>) 
         .items_center()
         .justify_center()
         .font_family(theme::FONT_ICON)
-        .text_size(px(12.))
+        .text_size(px(theme::TEXT_SIZE_SM))
         .text_color(rgb(if disabled {
-            theme::text_title_button_disabled()
+            theme::text_disabled()
         } else {
             theme::text_title_button()
         }))

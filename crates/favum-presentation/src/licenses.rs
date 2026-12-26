@@ -12,7 +12,7 @@ pub(super) fn modal(width: f32, height: f32, cx: &mut Context<Viewer>) -> Statef
         .flex()
         .items_center()
         .justify_center()
-        .bg(rgba(theme::bg_footer_floating()))
+        .bg(rgba(theme::bg_modal_scrim()))
         .on_mouse_down(
             MouseButton::Left,
             cx.listener(|v, _, _, cx| {
@@ -25,16 +25,13 @@ pub(super) fn modal(width: f32, height: f32, cx: &mut Context<Viewer>) -> Statef
             cx.stop_propagation();
         })
         .child(
-            div()
+            ui::popup()
                 .id("licenses-dialog")
                 .w(px(dialog_w))
                 .h(px(dialog_h))
                 .flex()
                 .flex_col()
-                .rounded_md()
-                .border_1()
-                .border_color(rgb(theme::border_popup()))
-                .bg(rgb(theme::bg_popup()))
+                .overflow_hidden()
                 .on_mouse_down(MouseButton::Left, |_, _, cx| {
                     cx.stop_propagation();
                 })
@@ -50,29 +47,27 @@ pub(super) fn modal(width: f32, height: f32, cx: &mut Context<Viewer>) -> Statef
                         .border_color(rgb(theme::border_popup()))
                         .child(
                             div()
-                                .text_sm()
+                                .text_size(px(theme::TEXT_SIZE_MD))
                                 .font_weight(FontWeight::SEMIBOLD)
-                                .text_color(rgb(theme::text_white()))
+                                .text_color(rgb(theme::text_primary()))
                                 .child(text::LICENSES),
                         )
                         .child(
-                            div()
-                                .id("licenses-close")
-                                .px_2()
-                                .py_1()
-                                .rounded_sm()
-                                .text_xs()
+                            ui::small_icon_button("licenses-close", 28., 28.)
+                                .font_family(theme::FONT_ICON)
+                                .text_size(px(theme::TEXT_SIZE_XS))
                                 .text_color(rgb(theme::text_muted()))
                                 .cursor_pointer()
                                 .hover(|b| {
-                                    b.bg(rgb(theme::bg_title_button_hover()))
-                                        .text_color(rgb(theme::text_white()))
+                                    b.bg(rgb(theme::bg_control_hover()))
+                                        .text_color(rgb(theme::text_primary()))
                                 })
+                                .tooltip(|_, cx| ui::tip_view(text::CLOSE, cx))
                                 .on_click(cx.listener(|v, _, _, cx| {
                                     v.licenses_open = false;
                                     cx.notify();
                                 }))
-                                .child(text::CLOSE),
+                                .child(theme::ICON_CLOSE),
                         ),
                 )
                 .child(
@@ -82,8 +77,8 @@ pub(super) fn modal(width: f32, height: f32, cx: &mut Context<Viewer>) -> Statef
                         .min_h_0()
                         .overflow_y_scroll()
                         .p_4()
-                        .text_xs()
-                        .text_color(rgb(theme::text_white()))
+                        .text_size(px(theme::TEXT_SIZE_SM))
+                        .text_color(rgb(theme::text_primary()))
                         .child(LICENSES_TEXT),
                 ),
         )

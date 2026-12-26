@@ -17,8 +17,6 @@ pub(super) struct Palette {
     pub(super) bg_popup: u32,
     pub(super) bg_nav_divider: u32,
     pub(super) bg_home_divider: u32,
-    pub(super) bg_volume_active: u32,
-    pub(super) bg_icon_hover: u32,
     pub(super) bg_title_button_hover: u32,
     pub(super) bg_title_button_pressed: u32,
     pub(super) bg_error: u32,
@@ -46,14 +44,12 @@ pub(super) struct Palette {
     pub(super) text_nav_child: u32,
     pub(super) text_white: u32,
     pub(super) text_home_heading: u32,
-    pub(super) text_warm: u32,
     pub(super) text_icon: u32,
     pub(super) text_dim: u32,
     pub(super) text_subtle: u32,
     pub(super) text_title_button: u32,
     pub(super) text_title_button_disabled: u32,
     pub(super) text_volume_button: u32,
-    pub(super) text_volume_button_disabled: u32,
 
     pub(super) sand: u32,
     pub(super) rule: u32,
@@ -123,9 +119,6 @@ pub(super) fn bg_black() -> u32 {
 pub(super) fn bg_list() -> u32 {
     active_palette().bg_list
 }
-pub(super) fn bg_seek_rail() -> u32 {
-    active_palette().bg_seek_rail
-}
 pub(super) fn bg_footer_floating() -> u32 {
     active_palette().bg_footer_floating
 }
@@ -143,12 +136,6 @@ pub(super) fn bg_nav_divider() -> u32 {
 }
 pub(super) fn bg_home_divider() -> u32 {
     active_palette().bg_home_divider
-}
-pub(super) fn bg_volume_active() -> u32 {
-    active_palette().bg_volume_active
-}
-pub(super) fn bg_icon_hover() -> u32 {
-    active_palette().bg_icon_hover
 }
 pub(super) fn bg_title_button_hover() -> u32 {
     active_palette().bg_title_button_hover
@@ -227,9 +214,6 @@ pub(super) fn text_white() -> u32 {
 pub(super) fn text_home_heading() -> u32 {
     active_palette().text_home_heading
 }
-pub(super) fn text_warm() -> u32 {
-    active_palette().text_warm
-}
 pub(super) fn text_icon() -> u32 {
     active_palette().text_icon
 }
@@ -242,14 +226,8 @@ pub(super) fn text_subtle() -> u32 {
 pub(super) fn text_title_button() -> u32 {
     active_palette().text_title_button
 }
-pub(super) fn text_title_button_disabled() -> u32 {
-    active_palette().text_title_button_disabled
-}
 pub(super) fn text_volume_button() -> u32 {
     active_palette().text_volume_button
-}
-pub(super) fn text_volume_button_disabled() -> u32 {
-    active_palette().text_volume_button_disabled
 }
 
 pub(super) fn sand() -> u32 {
@@ -268,17 +246,43 @@ pub(super) fn image_label_overlay_bg() -> u32 {
     (active_palette().bg_seek_rail << 8) | 0xdc
 }
 
-pub(super) const AUDIO_OVERLAY_TITLE: u32 = 0xf4f6f9;
-pub(super) const AUDIO_OVERLAY_SUBTITLE: u32 = 0xd0d6df;
+pub(super) fn bg_toolbar() -> u32 {
+    active_palette().bg_sidebar
+}
+
+pub(super) fn bg_control_hover() -> u32 {
+    active_palette().bg_hover
+}
+
+pub(super) fn bg_modal_scrim() -> u32 {
+    (active_palette().bg_black << 8) | 0xa8
+}
+
+pub(super) fn text_disabled() -> u32 {
+    active_palette().text_title_button_disabled
+}
+
+pub(super) fn audio_overlay_title() -> u32 {
+    active_palette().text_white
+}
+
+pub(super) fn audio_overlay_subtitle() -> u32 {
+    active_palette().text_secondary
+}
+
 pub(super) const AUDIO_OVERLAY_SCRIM_CLEAR: u32 = 0x00000000;
 pub(super) const AUDIO_OVERLAY_SCRIM_MID: u32 = 0x00000073;
 pub(super) const AUDIO_OVERLAY_SCRIM_DARK: u32 = 0x000000eb;
 
+pub(super) const RADIUS_XS: f32 = 4.;
 pub(super) const RADIUS_TAB: f32 = 6.;
 pub(super) const RADIUS_NAV: f32 = 6.;
 pub(super) const RADIUS_SM: f32 = 8.;
 pub(super) const RADIUS_THUMB: f32 = 8.;
+pub(super) const RADIUS_PREVIEW: f32 = 10.;
 pub(super) const RADIUS_UI: f32 = 16.;
+
+pub(super) const OPACITY_DRAGGING: f32 = 0.45;
 
 pub(super) const ROW_HEIGHT: f32 = 28.;
 pub(super) const NAV_PILL_INSET_X: f32 = 8.;
@@ -286,8 +290,16 @@ pub(super) const TOGGLE_W: f32 = 23.;
 
 pub(super) const FONT_UI: &str = "Meiryo";
 pub(super) const FONT_ICON: &str = "Segoe MDL2 Assets";
+pub(super) const TEXT_SIZE_XS: f32 = 10.;
 pub(super) const TEXT_SIZE_SM: f32 = 12.;
 pub(super) const TEXT_SIZE_NAV: f32 = 13.;
+pub(super) const TEXT_SIZE_MD: f32 = 14.;
+pub(super) const TEXT_SIZE_LG: f32 = 16.;
+
+pub(super) const ICON_CLOSE: &str = "\u{e8bb}";
+pub(super) const ICON_WARNING: &str = "\u{e783}";
+pub(super) const ICON_FOLDER: &str = "\u{e8b7}";
+pub(super) const ELLIPSIS: &str = "…";
 
 #[cfg(test)]
 mod tests {
@@ -332,6 +344,20 @@ mod tests {
             assert!(track < thumb, "thumb should be brighter than track");
             assert!(thumb < hover, "hover should be brighter than thumb");
             assert!(hover < active, "active should be brighter than hover");
+        }
+    }
+
+    #[test]
+    fn text_hierarchy_keeps_disabled_below_subtle_and_icon() {
+        for palette in [SLATE, CHARCOAL, NAVY, MOSS, CURRENT] {
+            assert!(
+                luma(palette.text_title_button_disabled) < luma(palette.text_subtle),
+                "disabled text should be dimmer than subtle text"
+            );
+            assert!(
+                luma(palette.text_subtle) < luma(palette.text_icon),
+                "subtle text should be dimmer than icon ink"
+            );
         }
     }
 }

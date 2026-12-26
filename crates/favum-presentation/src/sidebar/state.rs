@@ -137,14 +137,6 @@ impl Default for Sidebar {
 
 impl EventEmitter<ViewerCommand> for Sidebar {}
 
-pub(super) struct FullPathTip(pub(super) String);
-
-impl Render for FullPathTip {
-    fn render(&mut self, _: &mut Window, _: &mut Context<Self>) -> impl IntoElement {
-        crate::ui::tooltip().px_2().py_1().child(self.0.clone())
-    }
-}
-
 #[cfg(test)]
 mod tests {
     use super::{MAX_AUTO_FIT_WIDTH, MIN_WIDTH, Sidebar};
