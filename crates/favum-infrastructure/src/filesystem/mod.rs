@@ -33,17 +33,19 @@ pub(super) enum FsError {
 impl fmt::Display for FsError {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self {
-            Self::ExplorerUnavailable => f.write_str("エクスプローラを開けません"),
-            Self::ExplorerSpawnFailed(e) => write!(f, "エクスプローラを開けません ({e})"),
+            Self::ExplorerUnavailable => f.write_str("cannot open explorer"),
+            Self::ExplorerSpawnFailed(e) => write!(f, "cannot open explorer ({e})"),
             #[cfg(not(windows))]
-            Self::ExplorerUnsupported => f.write_str("この環境ではエクスプローラを利用できません"),
-            Self::SystemRootMissing => f.write_str("Windowsの場所を取得できません"),
-            Self::ExecutableUnavailable => f.write_str("実行ファイルを起動できません"),
-            Self::ExecutableSpawnFailed(e) => write!(f, "実行ファイルを起動できません ({e})"),
+            Self::ExplorerUnsupported => f.write_str("explorer unavailable on this platform"),
+            Self::SystemRootMissing => f.write_str("system root unavailable"),
+            Self::ExecutableUnavailable => f.write_str("cannot launch executable"),
+            Self::ExecutableSpawnFailed(e) => write!(f, "cannot launch executable ({e})"),
             #[cfg(not(windows))]
-            Self::ExecutableUnsupported => f.write_str("この環境では実行ファイルを起動できません"),
-            Self::FolderUnavailable => f.write_str("フォルダを開けません"),
-            Self::RestoreUnavailable => f.write_str("前回のフォルダを開けません"),
+            Self::ExecutableUnsupported => {
+                f.write_str("executable launch unavailable on this platform")
+            }
+            Self::FolderUnavailable => f.write_str("cannot open folder"),
+            Self::RestoreUnavailable => f.write_str("cannot restore previous folder"),
             Self::Io(e) => f.write_str(e),
         }
     }
@@ -135,7 +137,7 @@ pub(super) fn visit(destination: Destination) -> Result<Visit, FsError> {
 pub(super) fn scan(root: &Path, path: &Path) -> FolderContents {
     if !valid(root, path) || !clean_within(root, path) {
         return FolderContents {
-            error: Some("フォルダを開けません".into()),
+            error: Some("cannot open folder".into()),
             ..Default::default()
         };
     }

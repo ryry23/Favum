@@ -78,7 +78,7 @@ pub(super) fn decode_scoped(
     animate: bool,
 ) -> Result<DecodedImage, String> {
     if !super::super::filesystem::valid(root, path) {
-        return Err("画像を開けません".into());
+        return Err("cannot open image".into());
     }
     if let Some(frame) = frame {
         super::super::document::decode_frame(path, frame, width, height).map_err(|e| e.to_string())
@@ -121,7 +121,7 @@ pub(super) fn preview_worker(
                 )
                 .map(|image| image.in_order(order))
             }))
-            .unwrap_or_else(|_| Err("画像を開けません".into()));
+            .unwrap_or_else(|_| Err("cannot open image".into()));
             if receiver.is_closed() {
                 break;
             }

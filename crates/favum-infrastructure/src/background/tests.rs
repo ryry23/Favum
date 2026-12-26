@@ -386,5 +386,5 @@ fn decode_scoped_routes_audio_to_cover_decoder_even_when_animate_is_true() {
         Ok(_) => panic!("expected missing cover error"),
     };
     let _ = std::fs::remove_dir_all(&dir);
-    assert_eq!(err, "カバー画像がありません");
+    assert_eq!(err, "cover image not found");
 }

@@ -117,7 +117,7 @@ impl WorkerBackend {
                                 load(&request).map(|image| image.in_order(order))
                             })) {
                                 Ok(res) => res,
-                                Err(_) => Err("画像の読み込み中に内部エラーが発生しました".into()),
+                                Err(_) => Err("image decode panicked".into()),
                             }
                         });
                     let done_at = started_at.map(|_| Instant::now());
