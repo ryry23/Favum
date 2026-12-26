@@ -49,11 +49,18 @@ fn save_window_bounds(store: &WindowStateStore, state: WindowBounds) {
 }
 
 fn main() {
-    #[cfg(not(debug_assertions))]
-    std::panic::set_hook(Box::new(|info| {
-        let dir = data_dir();
-        let _ = std::fs::create_dir_all(&dir);
-        let _ = std::fs::write(dir.join("crash.log"), format!("{info}\n"));
+    #[cfg(debug_assertions)]
+    let default_hook = std::panic::take_hook();
+    std::panic::set_hook(Box::new(move |info| {
+        infrastructure::persistence::abort_settings_saves();
+        #[cfg(not(debug_assertions))]
+        {
+            let dir = data_dir();
+            let _ = std::fs::create_dir_all(&dir);
+            let _ = std::fs::write(dir.join("crash.log"), format!("{info}\n"));
+        }
+        #[cfg(debug_assertions)]
+        default_hook(info);
     }));
     if infrastructure::perf::enabled() {
         presentation::install_perf_sink(Arc::new(|fields| {

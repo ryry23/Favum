@@ -23,11 +23,11 @@
 
 | 区分 | プロファイル | 主な設定 | 用途 |
 | --- | --- | --- | --- |
-| 開発用 | `dev` | `debug = "line-tables-only"`、画像4クレート `opt-level = 3` | 日常開発・`./verify.ps1 -Fast`・`clippy` |
+| 開発用 | `dev` | `debug = "line-tables-only"`、画像・文書処理クレート `opt-level = 3` | 日常開発・`./verify.ps1 -Fast`・`clippy` |
 | ローカル確認用 | `release-fast` | `release` 継承、`lto = false`、`codegen-units = 16` | 最適化確認・非 `-Fast` 時のテスト・`./verify.ps1 -ReleaseFast`・`./scripts/bench.ps1` |
-| リリース配布用 | `release` | `opt-level = "s"`、`strip = true`、`lto = "fat"`、`codegen-units = 1`、画像4クレート `opt-level = 3` | 配布ビルド・`./verify.ps1 -Scope All` の最終ビルド・`./build.ps1` |
+| リリース配布用 | `release` | `opt-level = "s"`、`strip = true`、`lto = "fat"`、`codegen-units = 1`、画像・文書処理クレート `opt-level = 3` | 配布ビルド・`./verify.ps1 -Scope All` の最終ビルド・`./build.ps1` |
 
-`panic = "abort"` は使わず、画像処理4クレート（`image`, `jpeg-decoder`, `fast_image_resize`, `png`）は全区分で `opt-level = 3` を維持する。
+`panic = "abort"` は使わず、画像・文書処理クレート群（`Cargo.toml`・[ARCHITECTURE.md](ARCHITECTURE.md) 参照）は全区分で `opt-level = 3` を維持する。
 
 既定では HEAD との差分（ステージ済み・未ステージ・未追跡）を見る。コミット済み変更は `-BaseRef HEAD~1` 等で比較する。差分なし・未知のファイルは全件確認する。
 

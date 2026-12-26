@@ -5,10 +5,27 @@ use favum_application::{ports::SettingsStore, settings::AppSettings};
 use std::{
     collections::HashMap,
     path::{Path, PathBuf},
-    sync::{Arc, Condvar, Mutex},
+    sync::{
+        Arc, Condvar, Mutex, MutexGuard,
+        atomic::{AtomicBool, Ordering},
+    },
     thread,
     time::Duration,
 };
+
+static PROCESS_ABORTING: AtomicBool = AtomicBool::new(false);
+
+pub fn abort_settings_saves() {
+    PROCESS_ABORTING.store(true, Ordering::Release);
+}
+
+fn is_aborted(flag: &AtomicBool) -> bool {
+    thread::panicking() || PROCESS_ABORTING.load(Ordering::Acquire) || flag.load(Ordering::Acquire)
+}
+
+fn lock_unpoisoned<T>(mutex: &Mutex<T>) -> MutexGuard<'_, T> {
+    mutex.lock().unwrap_or_else(|e| e.into_inner())
+}
 
 pub fn data_dir() -> PathBuf {
     let base = std::env::current_exe()
@@ -40,21 +57,22 @@ struct SaveSlot {
 struct StoreInner {
     directory: PathBuf,
     slot: Arc<(Mutex<SaveSlot>, Condvar)>,
+    aborted: Arc<AtomicBool>,
     writer: Mutex<Option<thread::JoinHandle<()>>>,
 }
 
 impl Drop for StoreInner {
     fn drop(&mut self) {
         let (lock, wake) = &*self.slot;
-        let mut slot = lock.lock().unwrap();
-        if thread::panicking() {
+        let mut slot = lock_unpoisoned(lock);
+        if is_aborted(&self.aborted) {
             slot.pending = None;
         }
         slot.hurry = true;
         slot.stop = true;
         wake.notify_one();
         drop(slot);
-        if let Some(writer) = self.writer.lock().unwrap().take() {
+        if let Some(writer) = lock_unpoisoned(&self.writer).take() {
             let _ = writer.join();
         }
     }
@@ -77,36 +95,48 @@ impl FileSettingsStore {
             }),
             Condvar::new(),
         ));
+        let aborted = Arc::new(AtomicBool::new(false));
         let shared = slot.clone();
+        let writer_aborted = aborted.clone();
         let writing = directory.clone();
-        let writer = thread::spawn(move || write_settings(writing, shared));
+        let writer = thread::spawn(move || write_settings(writing, shared, writer_aborted));
         Self(Arc::new(StoreInner {
             directory,
             slot,
+            aborted,
             writer: Mutex::new(Some(writer)),
         }))
     }
 
     #[cfg(test)]
+    fn abort(&self) {
+        self.0.aborted.store(true, Ordering::Release);
+    }
+
+    #[cfg(test)]
     fn flush(&self) {
         let (lock, wake) = &*self.0.slot;
-        let mut slot = lock.lock().unwrap();
+        let mut slot = lock_unpoisoned(lock);
         let target = slot.queued;
         slot.hurry = true;
         wake.notify_one();
         while slot.done < target || slot.pending.is_some() {
-            slot = wake.wait(slot).unwrap();
+            slot = wake.wait(slot).unwrap_or_else(|e| e.into_inner());
         }
         slot.hurry = false;
     }
 }
 
-fn write_settings(directory: PathBuf, slot: Arc<(Mutex<SaveSlot>, Condvar)>) {
+fn write_settings(
+    directory: PathBuf,
+    slot: Arc<(Mutex<SaveSlot>, Condvar)>,
+    aborted: Arc<AtomicBool>,
+) {
     let (lock, wake) = &*slot;
     loop {
-        let mut guard = lock.lock().unwrap();
+        let mut guard = lock_unpoisoned(lock);
         while guard.pending.is_none() && !guard.stop {
-            guard = wake.wait(guard).unwrap();
+            guard = wake.wait(guard).unwrap_or_else(|e| e.into_inner());
         }
         if guard.pending.is_none() {
             break;
@@ -119,9 +149,11 @@ fn write_settings(directory: PathBuf, slot: Arc<(Mutex<SaveSlot>, Condvar)>) {
                     break;
                 }
                 let wait = remaining.min(Duration::from_millis(200));
-                let (next, _timeout) = wake.wait_timeout(guard, wait).unwrap();
+                let (next, _timeout) = wake
+                    .wait_timeout(guard, wait)
+                    .unwrap_or_else(|e| e.into_inner());
                 guard = next;
-                if guard.hurry || guard.stop {
+                if guard.hurry || guard.stop || is_aborted(&aborted) {
                     break;
                 }
             }
@@ -131,14 +163,21 @@ fn write_settings(directory: PathBuf, slot: Arc<(Mutex<SaveSlot>, Condvar)>) {
         };
         let mark = guard.queued;
         drop(guard);
-        if let Err(err) = write_file(&directory, settings) {
-            eprintln!("failed to save settings: {err}");
-        }
-        let mut guard = lock.lock().unwrap();
+        let wrote = if is_aborted(&aborted) {
+            false
+        } else {
+            if let Err(err) = write_file(&directory, settings, &aborted) {
+                eprintln!("failed to save settings: {err}");
+            }
+            true
+        };
+        let mut guard = lock_unpoisoned(lock);
         #[cfg(test)]
-        {
+        if wrote {
             guard.writes += 1;
         }
+        #[cfg(not(test))]
+        let _ = wrote;
         if guard.done < mark {
             guard.done = mark;
         }
@@ -149,8 +188,8 @@ fn write_settings(directory: PathBuf, slot: Arc<(Mutex<SaveSlot>, Condvar)>) {
     }
 }
 
-fn write_file(directory: &Path, settings: AppSettings) -> Result<(), String> {
-    if thread::panicking() {
+fn write_file(directory: &Path, settings: AppSettings, aborted: &AtomicBool) -> Result<(), String> {
+    if is_aborted(aborted) {
         return Err("aborted settings update during panic".into());
     }
     std::fs::create_dir_all(directory).map_err(|e| e.to_string())?;
@@ -204,13 +243,13 @@ impl SettingsStore for FileSettingsStore {
         settings: &AppSettings,
     ) -> Result<(), favum_application::error::ViewerError> {
         use favum_application::error::ViewerError;
-        if thread::panicking() {
+        if is_aborted(&self.0.aborted) {
             return Err(ViewerError::SettingsSave(
                 "aborted settings update during panic".into(),
             ));
         }
         let (lock, wake) = &*self.0.slot;
-        let mut slot = lock.lock().unwrap();
+        let mut slot = lock_unpoisoned(lock);
         slot.pending = Some(settings.clone());
         slot.queued += 1;
         wake.notify_one();

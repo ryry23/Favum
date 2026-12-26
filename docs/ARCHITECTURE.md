@@ -26,7 +26,7 @@ src/main.rs：具体的な実装を生成して接続する Composition Root
 
 - `src/main.rs` が `ViewerService`、`WorkerBackend`、`FileSettingsStore` を接続し、`WindowStateStore`（`infrastructure/window_state.rs`）経由でウィンドウ状態を復元・保存する。
 - `build.rs` は Windows の配布 EXE へ `assets/favum.ico` と Common Controls 6.0 マニフェストを埋め込む。
-- ビルドプロファイルは `dev`（`debug = "line-tables-only"`）、`release-fast`（`release` 継承、`lto = false`、`codegen-units = 16`）、`release`（`opt-level = "s"`、`strip = true`、`lto = "fat"`、`codegen-units = 1`）の 3 区分。`image` / `jpeg-decoder` / `fast_image_resize` / `png` / `fdeflate` / `simd-adler32` / `crc32fast` / `image-webp` / `gif` / `weezl` / `tiff` / `hayro`（`hayro-interpret`・`hayro-syntax`・`vello_cpu`） / `flate2` / `miniz_oxide` / `zip` は全区分で `opt-level = 3`。`panic = "abort"` は使わない。
+- ビルドプロファイルは `dev`（`debug = "line-tables-only"`）、`release-fast`（`release` 継承、`lto = false`、`codegen-units = 16`）、`release`（`opt-level = "s"`、`strip = true`、`lto = "fat"`、`codegen-units = 1`）の 3 区分。`image` / `jpeg-decoder` / `zune-jpeg` / `zune-core` / `fast_image_resize` / `png` / `fdeflate` / `simd-adler32` / `crc32fast` / `image-webp` / `gif` / `weezl` / `tiff` / `hayro`（`hayro-interpret`・`hayro-syntax`・`vello_cpu`） / `flate2` / `miniz_oxide` / `zip` は全区分で `opt-level = 3`。`panic = "abort"` は使わない。
 
 ## モジュール配置
 
@@ -35,6 +35,7 @@ src/main.rs：具体的な実装を生成して接続する Composition Root
 | パス | 責務 |
 | --- | --- |
 | `shelf.rs` | `Shelf`（本棚）：`bookmarks` / `roots` / `recent` をまとめて保持 |
+| `media.rs` | 音声・動画拡張子の判定（`is_audio` / `is_video`） |
 | `image/mod.rs` | `Image` / `ImageList` / `ImageMetadata` |
 | `navigation/mod.rs` | 起点・パス構成要素の照合、`NavigationHistory`、`HistoryEntry`、`Step` |
 | `viewing/mod.rs`, `viewing/display_unit.rs` | `DisplayMode` / `DisplayUnit` / 表示単位の組み合わせと循環移動 |
@@ -63,9 +64,9 @@ src/main.rs：具体的な実装を生成して接続する Composition Root
 | `runtime.rs`, `window_state.rs`, `exe_icon.rs`, `bench.rs`, `perf.rs` | 実行補助、`window.ron` 読み書き、`.exe` 埋め込みアイコン取得、計測 |
 | `background/{mod,workers,image_pool,priority,timings,tests}.rs` | `WorkerBackend`、デコードワーカー（2〜4 本）・`COVER_WORKERS`（2 本）・独立プレビューワーカー（1 本）、重複排除キュー、バックグラウンド低優先度化 |
 | `filesystem/{mod,natural,os,tests}.rs` | フォルダ走査、自然順比較、Explorer 起動・OS 連携 |
-| `imaging/{mod,jpeg,raster,row_binner,exif_thumb,gif,raw_preview,tests}.rs` | 画像デコード・縮小（`fast_image_resize`）・JPEG 縮小展開・行縮小・EXIF サムネイル・GIF アニメ・RAW プレビュー・BGRA 変換 |
+| `imaging/{mod,header,jpeg,raster,row_binner,exif_thumb,gif,raw_preview,tests}.rs` | 画像ヘッダー解析・デコード・縮小（`fast_image_resize`）・JPEG 縮小展開・行縮小・EXIF サムネイル・GIF アニメ・RAW プレビュー・BGRA 変換 |
 | `document/{mod,epub,archive,pdf,cache,tests}.rs` | EPUB / ZIP・CBZ / PDF（`hayro`）フレーム取得、`PDF_CACHE` / `ZIP_CACHE` / `EpubIndex` キャッシュ |
-| `playback/{mod,state,worker,reader,audio,audio_stream,video_stream,mf,sync,engine,fallback,cover,reader_tests}.rs` | Media Foundation / WASAPI 再生スレッド、`Playback`、音声カバー画像抽出、環境別 `Engine` |
+| `playback/{mod,state,worker,reader,audio,audio_stream,video_stream,video_thumb,mf,sync,engine,fallback,cover,reader_tests}.rs` | Media Foundation / WASAPI 再生スレッド、`Playback`、音声カバー画像・動画サムネイル抽出、環境別 `Engine` |
 | `persistence/{mod,dto,tests}.rs` | `app-settings.ron`（1000ms デバウンス、旧 `settings.ron` フォールバック）および旧 DTO 互換変換 |
 
 ### `crates/favum-presentation/src/`
