@@ -45,6 +45,10 @@ impl<'a> ViewModel<'a> {
         self.service.tab_folder(index)
     }
 
+    pub fn tab_name(&self, index: usize) -> Option<String> {
+        self.service.tab_name(index)
+    }
+
     pub fn tab_label(&self, index: usize) -> String {
         self.service.tab_label(index)
     }
@@ -179,6 +183,10 @@ impl<'a> ViewModel<'a> {
 
     pub fn error(&self) -> Option<String> {
         self.service.error()
+    }
+
+    pub fn error_ref(&self) -> Option<&crate::error::ViewerError> {
+        self.service.error_ref()
     }
 
     pub fn is_picking(&self) -> bool {

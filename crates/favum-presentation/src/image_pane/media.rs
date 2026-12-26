@@ -29,8 +29,13 @@ impl Viewer {
         let mut media = self.service.view_model().media().clone();
         // Release this local Arc reference before media_image consumes the frame via Arc::try_unwrap.
         media.bgra = None;
-        let media_error = media.error.as_ref().map(|e| e.to_string());
-        if let Some(error) = media_error.or_else(|| self.service.view_model().error()) {
+        let media_error = media.error.as_ref().map(text::error_message);
+        if let Some(error) = media_error.or_else(|| {
+            self.service
+                .view_model()
+                .error_ref()
+                .map(text::error_message)
+        }) {
             self.image_pane
                 .update(cx, |p, _| p.clear_media_frame(window));
             return root.child(media_error_overlay(placement, error));

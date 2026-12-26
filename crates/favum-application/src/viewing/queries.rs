@@ -64,6 +64,9 @@ impl ViewerService {
     pub fn error(&self) -> Option<String> {
         self.model.error.as_ref().map(ToString::to_string)
     }
+    pub fn error_ref(&self) -> Option<&crate::error::ViewerError> {
+        self.model.error.as_ref()
+    }
     pub fn generation(&self) -> u64 {
         self.model.loading.generation().get()
     }
@@ -174,6 +177,9 @@ impl ViewerService {
     }
     pub fn tab_tip_path(&self, i: usize) -> Option<&PathBuf> {
         self.model.tab_at(i)?.tip_path()
+    }
+    pub fn tab_name(&self, i: usize) -> Option<String> {
+        self.model.tab_at(i).and_then(TabState::display_name)
     }
     pub fn tab_label(&self, i: usize) -> String {
         self.model

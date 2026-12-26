@@ -32,6 +32,8 @@ pub(super) const LICENSES: &str = "ライセンス";
 pub(super) const QUIT: &str = "終了";
 
 // タイトルバー・ナビゲーション
+pub(super) const TAB_HOME: &str = "ホーム";
+pub(super) const TAB_LIST: &str = "一覧";
 pub(super) const NAV_MENU: &str = "メニュー";
 pub(super) const NAV_BACK: &str = "戻る（Alt + ←）";
 pub(super) const NAV_FORWARD: &str = "進む（Alt + →）";
@@ -57,3 +59,41 @@ pub(super) const MEDIA_PLAY: &str = "再生 (Space)";
 pub(super) const MEDIA_PAUSE: &str = "一時停止 (Space)";
 pub(super) const MEDIA_MUTE: &str = "ミュート (M)";
 pub(super) const MEDIA_UNMUTE: &str = "ミュート解除 (M)";
+
+pub(super) fn tab_label(kind: favum_application::viewing::TabKind, name: Option<String>) -> String {
+    match kind {
+        favum_application::viewing::TabKind::Home => TAB_HOME.into(),
+        _ => name.unwrap_or_else(|| TAB_LIST.into()),
+    }
+}
+
+pub(super) fn error_message(error: &favum_application::error::ViewerError) -> String {
+    use favum_application::error::ViewerError;
+    match error {
+        ViewerError::FolderUnavailable => "フォルダを開けません".into(),
+        ViewerError::LastFolderUnavailable => "前回のフォルダを開けません".into(),
+        ViewerError::FileUnavailable(None) => "ファイルを開けません".into(),
+        ViewerError::FileUnavailable(Some(detail)) => format!("ファイルを開けません: {detail}"),
+        ViewerError::ImageUnreadable => IMAGE_LOAD_FAILED.into(),
+        ViewerError::NoImages => "このファイルには画像がありません".into(),
+        ViewerError::Protected => "このファイルは保護されています".into(),
+        ViewerError::PlaybackUnavailable => "再生できません".into(),
+        ViewerError::PlaybackUnsupportedEnvironment => "この環境では再生できません".into(),
+        ViewerError::AudioUnavailable => "音声を出力できません".into(),
+        ViewerError::SeekFailed => "再生位置を移動できません".into(),
+        ViewerError::ExplorerUnavailable(None) => "エクスプローラを開けません".into(),
+        ViewerError::ExplorerUnavailable(Some(detail)) => {
+            format!("エクスプローラを開けません: {detail}")
+        }
+        ViewerError::ExplorerUnsupportedEnvironment => {
+            "この環境ではエクスプローラを開けません".into()
+        }
+        ViewerError::ExecutableUnavailable(None) => "実行ファイルを起動できません".into(),
+        ViewerError::ExecutableUnavailable(Some(detail)) => {
+            format!("実行ファイルを起動できません: {detail}")
+        }
+        ViewerError::KnownFolderUnavailable => "Windowsの場所を取得できません".into(),
+        ViewerError::SettingsLoad(detail) => format!("設定を読み込めません: {detail}"),
+        ViewerError::SettingsSave(detail) => format!("設定を保存できません: {detail}"),
+    }
+}

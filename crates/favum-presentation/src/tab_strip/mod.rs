@@ -177,8 +177,8 @@ impl Viewer {
         let active = index == self.service.view_model().active_index();
         let highlighted = self.title_bar.read(cx).highlight_tab == Some(index)
             && tab_highlight_active(self.title_bar.read(cx).highlight_at, Instant::now());
-        let label = self.service.view_model().tab_label(index);
         let kind = self.service.view_model().tab_kind(index);
+        let label = text::tab_label(kind, self.service.view_model().tab_name(index));
         let compact = width < 60.;
         let icon_size = if compact {
             12f32.min((width - 4.).max(1.))

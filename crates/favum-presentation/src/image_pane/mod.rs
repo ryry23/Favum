@@ -136,7 +136,12 @@ impl Viewer {
             .collect();
         let viewing = state.viewing;
         let error_text = (viewing && indices.is_empty())
-            .then(|| self.service.view_model().error())
+            .then(|| {
+                self.service
+                    .view_model()
+                    .error_ref()
+                    .map(text::error_message)
+            })
             .flatten();
         if viewing {
             let is_picking = self.service.view_model().is_picking();

@@ -85,7 +85,7 @@ impl Viewer {
         }
         let (left, limit) = tip_bounds(width, left_origin);
         let kind = self.service.view_model().tab_kind(index);
-        let name = self.service.view_model().tab_label(index);
+        let name = text::tab_label(kind, self.service.view_model().tab_name(index));
         let progress = self
             .service
             .view_model()
