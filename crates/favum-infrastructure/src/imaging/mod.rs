@@ -1,11 +1,14 @@
 mod exif_thumb;
 mod gif;
+mod header;
 mod jpeg;
 mod row_binner;
 use gif::decode_gif_animated;
 mod raster;
 mod raw_preview;
-use jpeg::{ScaledJpeg, decode_jpeg_file, scaled_jpeg};
+#[cfg(test)]
+use jpeg::{ScaledJpeg, scaled_jpeg};
+use jpeg::{decode_jpeg_bytes_fast, decode_jpeg_file};
 
 use favum_application::loading::{DecodedImage, fit_long_side};
 use favum_domain::image::ImageMetadata;
@@ -95,6 +98,9 @@ fn extension_is(path: &Path, candidates: &[&str]) -> bool {
         })
 }
 fn read_header(path: &Path) -> Option<ImageMetadata> {
+    if let Some(meta) = header::read_file_header(path) {
+        return Some(meta);
+    }
     let reader = ImageReader::open(path).ok()?.with_guessed_format().ok()?;
     let mut decoder = reader.into_decoder().ok()?;
     let (mut width, mut height) = decoder.dimensions();
@@ -244,6 +250,9 @@ pub(super) fn bytes_metadata(bytes: &[u8]) -> Option<ImageMetadata> {
     bytes_header(bytes).map(|(meta, _, _)| meta)
 }
 fn bytes_header(bytes: &[u8]) -> Option<(ImageMetadata, Orientation, Option<ImageFormat>)> {
+    if let Some((meta, orientation, format)) = header::parse_bytes_header(bytes) {
+        return Some((meta, orientation, Some(format)));
+    }
     let reader = ImageReader::new(Cursor::new(bytes))
         .with_guessed_format()
         .ok()?;
@@ -251,13 +260,7 @@ fn bytes_header(bytes: &[u8]) -> Option<(ImageMetadata, Orientation, Option<Imag
     let mut decoder = reader.into_decoder().ok()?;
     let (mut width, mut height) = decoder.dimensions();
     let orientation = decoder.orientation().unwrap_or(Orientation::NoTransforms);
-    if matches!(
-        orientation,
-        Orientation::Rotate90
-            | Orientation::Rotate270
-            | Orientation::Rotate90FlipH
-            | Orientation::Rotate270FlipH
-    ) {
+    if swaps_axes(orientation) {
         std::mem::swap(&mut width, &mut height);
     }
     Some((ImageMetadata { width, height }, orientation, format))
@@ -286,17 +289,13 @@ pub(super) fn decode_bytes(
             if let Some(img) = exif_thumb::decode_exif_thumbnail(bytes, edge) {
                 return Ok(fit(img, edge));
             }
-            return match scaled_jpeg(bytes, edge) {
-                ScaledJpeg::Ready(img) => Ok(fit(img, edge)),
-                ScaledJpeg::Full => full(
-                    ImageReader::with_format(Cursor::new(bytes), ImageFormat::Jpeg),
-                    edge,
-                ),
-                ScaledJpeg::Limited => Err(std::io::Error::other(
-                    "size of decoded image exceeds maximum allowed size",
-                )
-                .into()),
-            };
+            if let Some(decoded) = decode_jpeg_bytes_fast(bytes, frame_w, frame_h) {
+                return decoded.map_err(|e| e.to_string().into());
+            }
+            return full(
+                ImageReader::with_format(Cursor::new(bytes), ImageFormat::Jpeg),
+                edge,
+            );
         }
         let reader = match format {
             Some(fmt) => ImageReader::with_format(Cursor::new(bytes), fmt),
@@ -322,7 +321,7 @@ fn full<R: BufRead + Seek>(
 }
 fn fit(img: DynamicImage, edge: u32) -> DecodedImage {
     // The view scales up at draw time, so a smaller file stays at its own size.
-    raster::shrink(img.into_rgba8(), edge)
+    raster::shrink_dynamic(img, edge)
 }
 fn exceeds_alloc(width: u32, height: u32, channels: u64) -> bool {
     u64::from(width)
