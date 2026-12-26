@@ -22,12 +22,14 @@ fn left_to_right_puts_the_first_ratio_on_the_left() {
     assert!((ltr[0][0] - (1100. - (ltr[1][0] + ltr[1][2]))).abs() < 0.001);
 }
 #[test]
-fn thumbnail_request_stays_at_256() {
+fn thumbnail_request_uses_256_up_to_320_and_512_above() {
     assert_eq!(thumbnail_request(160., 1.), 256);
     assert_eq!(thumbnail_request(160., 2.), 256);
     assert_eq!(thumbnail_request(224., 2.), 256);
     assert_eq!(thumbnail_request(320., 2.), 256);
     assert_eq!(thumbnail_request(320., 4.), 256);
+    assert_eq!(thumbnail_request(448., 1.), 512);
+    assert_eq!(thumbnail_request(560., 2.), 512);
 }
 #[test]
 fn anchored_offset_keeps_the_first_visible_item_near_the_top() {

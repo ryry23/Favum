@@ -43,9 +43,9 @@ pub(super) fn view_bound(logical_px: f32, scale: f32) -> u32 {
     px.max(1).div_ceil(256).saturating_mul(256).clamp(256, 4096)
 }
 
-/// Thumbnail decode edge. Always decode at 256px and let the GPU scale larger cells.
-pub(super) fn thumbnail_request(_edge: f32, _scale: f32) -> u32 {
-    256
+/// Thumbnail decode edge. Use 512px for large tile steps above 320px and 256px otherwise.
+pub(super) fn thumbnail_request(edge: f32, _scale: f32) -> u32 {
+    if edge > 320. { 512 } else { 256 }
 }
 
 /// Keep the first visible item near the top after the cell pitch changes.

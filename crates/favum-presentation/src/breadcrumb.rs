@@ -7,7 +7,7 @@ use gpui::{
 };
 use std::path::{Component, Path, PathBuf};
 
-pub(super) const HEIGHT: f32 = theme::BAR_HEIGHT;
+pub(super) const HEIGHT: f32 = 36.;
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub(super) struct Segment {
@@ -160,7 +160,7 @@ fn bookmark_toggle(
     disabled: bool,
     on_toggle: impl Fn(PathBuf, &mut Window, &mut App) + 'static,
 ) -> gpui::Stateful<Div> {
-    let mut toggle = ui::small_icon_button("breadcrumb-bookmark-toggle", 22., theme::ICON_BUTTON_H)
+    let mut toggle = ui::small_icon_button("breadcrumb-bookmark-toggle", 30., 28.)
         .flex_none()
         .mr(px(2.))
         .child(icons::bookmark_icon(bookmarked, bookmarked));
@@ -199,8 +199,8 @@ pub(super) fn render_breadcrumb_view(
         bookmarked,
         disabled,
     } = props;
-    const TOGGLE_WIDTH: f32 = 24.;
-    const SWITCHER_WIDTH: f32 = 64.;
+    const TOGGLE_WIDTH: f32 = 32.;
+    const SWITCHER_WIDTH: f32 = 76.;
     let (hidden, shown) = split_segments(segments, (width - TOGGLE_WIDTH - SWITCHER_WIDTH).max(0.));
     let current_path = segments.last().map(|s| s.path.clone());
     let mut row = div()
@@ -213,7 +213,7 @@ pub(super) fn render_breadcrumb_view(
         .flex()
         .items_center()
         .gap(px(2.))
-        .text_xs()
+        .text_size(px(theme::TEXT_SIZE_NAV))
         .overflow_hidden();
 
     if let Some(target_path) = current_path {
@@ -383,14 +383,14 @@ fn view_style_switcher(current: ListViewStyle, disabled: bool, cx: &mut Context<
             let active = current == style;
             let mut btn = div()
                 .id(id)
-                .w(px(24.))
+                .w(px(34.))
                 .h_full()
-                .rounded(px(3.))
+                .rounded(px(4.))
                 .flex()
                 .items_center()
                 .justify_center()
                 .font_family(theme::FONT_ICON)
-                .text_size(px(11.))
+                .text_size(px(15.))
                 .bg(rgb(if active {
                     theme::bg_active()
                 } else {
@@ -399,7 +399,7 @@ fn view_style_switcher(current: ListViewStyle, disabled: bool, cx: &mut Context<
                 .text_color(rgb(if active {
                     theme::text_white()
                 } else {
-                    theme::text_muted()
+                    theme::text_secondary()
                 }))
                 .child(icon);
             if !disabled {
@@ -428,10 +428,10 @@ fn view_style_switcher(current: ListViewStyle, disabled: bool, cx: &mut Context<
         .flex_none()
         .flex()
         .items_center()
-        .h(px(20.))
+        .h(px(28.))
         .p(px(2.))
         .gap(px(2.))
-        .rounded(px(5.))
+        .rounded(px(6.))
         .bg(rgb(theme::bg_sidebar()))
         .border_1()
         .border_color(rgb(theme::border_subtle()))

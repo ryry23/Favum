@@ -141,9 +141,9 @@ pub(super) fn bookmark_icon(filled: bool, accent: bool) -> Div {
     let color = rgb(if accent {
         theme::sand()
     } else {
-        theme::text_icon()
+        theme::text_secondary()
     });
-    div().flex_none().w(px(12.)).h(px(14.)).child(
+    div().flex_none().w(px(14.)).h(px(16.)).child(
         canvas(
             |_, _, _| (),
             move |bounds, (), window, _| {
@@ -152,11 +152,11 @@ pub(super) fn bookmark_icon(filled: bool, accent: bool) -> Div {
                 let top = bounds.top() + px(1.);
                 let bottom = bounds.bottom() - px(1.);
                 let mid_x = (left + right) / 2.;
-                let notch_y = bottom - px(3.5);
+                let notch_y = bottom - px(4.);
                 let mut builder = if filled {
                     PathBuilder::fill()
                 } else {
-                    PathBuilder::stroke(px(1.25))
+                    PathBuilder::stroke(px(1.4))
                 };
                 builder.move_to(point(left, top));
                 builder.line_to(point(right, top));

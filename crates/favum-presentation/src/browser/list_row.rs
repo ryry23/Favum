@@ -12,6 +12,13 @@ const ROW_PAD_X: f32 = 12.;
 const ROW_INSET_X: f32 = 8.;
 const COL_GAP: f32 = 12.;
 
+const HANDLE_W: f32 = 6.;
+
+/// Returns the inner horizontal width available for list columns (excluding padding, gaps, and resize handles).
+pub(super) fn col_content_width(pane_width: f32) -> f32 {
+    (pane_width - (ROW_INSET_X + ROW_PAD_X) * 2. - COL_GAP * 3. - HANDLE_W * 2.).max(0.)
+}
+
 /// Returns `(thumb_edge, row_height, pitch)` for a stored `list_row_edge` step.
 pub(crate) fn row_metrics(edge: u32) -> (f32, f32, f32) {
     match favum_application::settings::thumbnail_edge(edge) {
@@ -19,6 +26,8 @@ pub(crate) fn row_metrics(edge: u32) -> (f32, f32, f32) {
         128 => (32., 46., 46.),
         160 => (38., 52., 52.),
         320 => (56., 70., 70.),
+        448 => (112., 128., 128.),
+        560 => (160., 176., 176.),
         _ => (44., 58., 58.),
     }
 }
@@ -123,12 +132,13 @@ enum RowKind {
 fn col_resize_handle(
     id: &'static str,
     kind: ListColKind,
+    content_width: f32,
     cx: &mut Context<Viewer>,
 ) -> Stateful<Div> {
     div()
         .id(id)
         .flex_none()
-        .w(px(6.))
+        .w(px(HANDLE_W))
         .h_full()
         .flex()
         .items_center()
@@ -140,7 +150,8 @@ fn col_resize_handle(
             cx.listener(move |v, e: &MouseDownEvent, _, cx| {
                 cx.stop_propagation();
                 let x = f32::from(e.position.x);
-                v.browser.update(cx, |b, _| b.start_col_drag(kind, x));
+                v.browser
+                    .update(cx, |b, _| b.start_col_drag(kind, x, content_width));
             }),
         )
         .child(div().w(px(1.)).h(px(14.)).bg(rgb(theme::border_popup())))
@@ -152,6 +163,7 @@ impl Viewer {
         split: f32,
         top: f32,
         cols: ListColWidths,
+        content_width: f32,
         cx: &mut Context<Self>,
     ) -> Div {
         div()
@@ -179,6 +191,7 @@ impl Viewer {
             .child(col_resize_handle(
                 "list-col-resize-extra",
                 ListColKind::Extra,
+                content_width,
                 cx,
             ))
             .child(
@@ -192,6 +205,7 @@ impl Viewer {
             .child(col_resize_handle(
                 "list-col-resize-size",
                 ListColKind::Size,
+                content_width,
                 cx,
             ))
             .child(
@@ -477,6 +491,8 @@ mod tests {
         assert_eq!(row_metrics(160), (38., 52., 52.));
         assert_eq!(row_metrics(224), (44., 58., 58.));
         assert_eq!(row_metrics(320), (56., 70., 70.));
+        assert_eq!(row_metrics(448), (112., 128., 128.));
+        assert_eq!(row_metrics(560), (160., 176., 176.));
         assert_eq!(row_metrics(999), (44., 58., 58.));
     }
 
