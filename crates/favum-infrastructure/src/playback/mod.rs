@@ -21,6 +21,7 @@ mod state;
 mod sync;
 #[cfg(windows)]
 mod video_stream;
+pub(super) mod video_thumb;
 
 use favum_application::{error::ViewerError, ports::MediaSnapshot};
 use std::{
@@ -148,18 +149,8 @@ impl Drop for MediaPlayer {
     }
 }
 
-const VIDEO_EXT: &[&str] = &["mp4", "m4v", "mov", "wmv", "avi", "3gp", "mkv"];
-
 pub(super) fn is_media(path: &Path) -> bool {
-    cover::is_audio(path)
-        || path
-            .extension()
-            .and_then(|ext| ext.to_str())
-            .is_some_and(|ext| {
-                VIDEO_EXT
-                    .iter()
-                    .any(|known| ext.eq_ignore_ascii_case(known))
-            })
+    cover::is_audio(path) || favum_domain::media::is_video(path)
 }
 
 #[cfg(test)]

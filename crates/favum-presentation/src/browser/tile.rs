@@ -306,7 +306,7 @@ impl Viewer {
         image_wanted: &mut Vec<ImageRequest>,
         cx: &mut Context<Self>,
     ) -> AnyElement {
-        let icon = if favum_domain::media::is_audio(&path) {
+        let icon = if favum_domain::media::is_audio(&path) || favum_domain::media::is_video(&path) {
             let cache = self.image_cache.read(cx);
             let req = cache.resolve(&self.service.request(
                 path.clone(),
