@@ -205,7 +205,7 @@ pub(super) fn cover_pool(
 
 /// Folder scan already rejected links and checked the root, so each image skips canonicalize.
 /// The list stays in its original order. Two threads split it; either half aborting drops the result.
-pub(super) fn header_list(
+pub(crate) fn header_list(
     contents: Arc<favum_application::browsing::FolderContents>,
     generation: u64,
     token: &Arc<AtomicU64>,

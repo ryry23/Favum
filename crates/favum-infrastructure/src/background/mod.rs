@@ -24,9 +24,8 @@ use std::{
     time::Instant,
 };
 use timings::{CoverTimings, ImageTiming, ImageTimings, log_poll_batch, log_skipped_image};
-use workers::{
-    CoverJob, Queue, cover_pool, decode_scoped, decoder_count, header_list, preview_worker,
-};
+pub(crate) use workers::header_list;
+use workers::{CoverJob, Queue, cover_pool, decode_scoped, decoder_count, preview_worker};
 
 type Wake = Arc<dyn Fn() + Send + Sync>;
 

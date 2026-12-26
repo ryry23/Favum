@@ -1,3 +1,4 @@
+use crate::alloc_counter::{AllocStats, measure_alloc};
 use favum_application::{
     ids::{Epoch, Generation},
     loading::{DecodedImage, ImageRequest, PixelOrder},
@@ -9,7 +10,7 @@ use std::{
     path::{Path, PathBuf},
     sync::{
         Arc, Condvar, Mutex,
-        atomic::{AtomicUsize, Ordering},
+        atomic::{AtomicBool, AtomicU64, AtomicUsize, Ordering},
     },
     time::{Duration, Instant},
 };
@@ -20,7 +21,7 @@ fn percentile_ms(sorted: &[Duration], pct: f64) -> f64 {
     sorted[idx.saturating_sub(1).min(count - 1)].as_secs_f64() * 1000.0
 }
 
-fn report_bench(name: &str, warmup: usize, mut samples: Vec<Duration>) {
+fn report_bench(name: &str, warmup: usize, (mut samples, alloc): (Vec<Duration>, AllocStats)) {
     assert!(!samples.is_empty(), "{name}: no samples");
     samples.sort();
     let count = samples.len();
@@ -33,11 +34,19 @@ fn report_bench(name: &str, warmup: usize, mut samples: Vec<Duration>) {
     let max_ms = samples[count - 1].as_secs_f64() * 1000.0;
     let iqr_ms = (p75_ms - p25_ms).max(0.0);
     println!(
-        "BENCH {name}: n={count} warmup={warmup} avg={avg_ms:.3}ms p50={p50_ms:.3}ms p95={p95_ms:.3}ms max={max_ms:.3}ms iqr={iqr_ms:.3}ms"
+        "BENCH {name}: n={count} warmup={warmup} avg={avg_ms:.3}ms p50={p50_ms:.3}ms p95={p95_ms:.3}ms max={max_ms:.3}ms iqr={iqr_ms:.3}ms allocs={} alloc_kb={:.1}KB peak_kb={:.1}KB",
+        alloc.allocs,
+        alloc.alloc_kb(),
+        alloc.peak_kb()
     );
 }
 
-fn report_bench_with_mp(name: &str, warmup: usize, pixels: u64, mut samples: Vec<Duration>) {
+fn report_bench_with_mp(
+    name: &str,
+    warmup: usize,
+    pixels: u64,
+    (mut samples, alloc): (Vec<Duration>, AllocStats),
+) {
     assert!(!samples.is_empty(), "{name}: no samples");
     samples.sort();
     let count = samples.len();
@@ -55,7 +64,10 @@ fn report_bench_with_mp(name: &str, warmup: usize, pixels: u64, mut samples: Vec
         0.0
     };
     println!(
-        "BENCH {name}: n={count} warmup={warmup} avg={avg_ms:.3}ms p50={p50_ms:.3}ms p95={p95_ms:.3}ms max={max_ms:.3}ms iqr={iqr_ms:.3}ms mp_s={mp_s:.1}"
+        "BENCH {name}: n={count} warmup={warmup} avg={avg_ms:.3}ms p50={p50_ms:.3}ms p95={p95_ms:.3}ms max={max_ms:.3}ms iqr={iqr_ms:.3}ms mp_s={mp_s:.1} allocs={} alloc_kb={:.1}KB peak_kb={:.1}KB",
+        alloc.allocs,
+        alloc.alloc_kb(),
+        alloc.peak_kb()
     );
 }
 
@@ -65,10 +77,11 @@ fn measure_samples(
     max_iters: usize,
     min_duration: Duration,
     mut f: impl FnMut(),
-) -> Vec<Duration> {
+) -> (Vec<Duration>, AllocStats) {
     for _ in 0..warmup {
         f();
     }
+    let (_, alloc) = measure_alloc(&mut f);
     let mut samples = Vec::with_capacity(min_iters);
     let started = Instant::now();
     while samples.len() < min_iters
@@ -78,7 +91,7 @@ fn measure_samples(
         f();
         samples.push(t0.elapsed());
     }
-    samples
+    (samples, alloc)
 }
 
 fn median_f64(values: &mut [f64]) -> f64 {
@@ -139,6 +152,47 @@ fn encode_jpeg_exif_orientation_6(width: u32, height: u32) -> Vec<u8> {
     out.extend_from_slice(&exif);
     out.extend_from_slice(&raw[2..]);
     raw.clear();
+    out
+}
+
+fn encode_jpeg_with_exif_thumb(main_w: u32, main_h: u32, thumb_w: u32, thumb_h: u32) -> Vec<u8> {
+    let main = encode_synthetic(image::ImageFormat::Jpeg, main_w, main_h);
+    let thumb = encode_synthetic(image::ImageFormat::Jpeg, thumb_w, thumb_h);
+    let mut tiff = Vec::with_capacity(64 + thumb.len());
+    tiff.extend_from_slice(b"MM");
+    tiff.extend_from_slice(&42u16.to_be_bytes());
+    tiff.extend_from_slice(&8u32.to_be_bytes());
+    // IFD0: 1 entry (Orientation = 1), next IFD1 at offset 26
+    tiff.extend_from_slice(&1u16.to_be_bytes());
+    tiff.extend_from_slice(&0x0112u16.to_be_bytes());
+    tiff.extend_from_slice(&3u16.to_be_bytes());
+    tiff.extend_from_slice(&1u32.to_be_bytes());
+    tiff.extend_from_slice(&1u16.to_be_bytes());
+    tiff.extend_from_slice(&0u16.to_be_bytes());
+    tiff.extend_from_slice(&26u32.to_be_bytes());
+    // IFD1: 2 entries (JPEGInterchangeFormat=0x0201, Length=0x0202), thumb data at offset 56
+    tiff.extend_from_slice(&2u16.to_be_bytes());
+    tiff.extend_from_slice(&0x0201u16.to_be_bytes());
+    tiff.extend_from_slice(&4u16.to_be_bytes());
+    tiff.extend_from_slice(&1u32.to_be_bytes());
+    tiff.extend_from_slice(&56u32.to_be_bytes());
+    tiff.extend_from_slice(&0x0202u16.to_be_bytes());
+    tiff.extend_from_slice(&4u16.to_be_bytes());
+    tiff.extend_from_slice(&1u32.to_be_bytes());
+    tiff.extend_from_slice(&(thumb.len() as u32).to_be_bytes());
+    tiff.extend_from_slice(&0u32.to_be_bytes());
+    tiff.extend_from_slice(&thumb);
+
+    let mut exif = Vec::with_capacity(6 + tiff.len());
+    exif.extend_from_slice(b"Exif\0\0");
+    exif.extend_from_slice(&tiff);
+    let seg_len = (exif.len() + 2) as u16;
+    let mut out = Vec::with_capacity(main.len() + exif.len() + 4);
+    out.extend_from_slice(&main[..2]);
+    out.extend_from_slice(&[0xFF, 0xE1]);
+    out.extend_from_slice(&seg_len.to_be_bytes());
+    out.extend_from_slice(&exif);
+    out.extend_from_slice(&main[2..]);
     out
 }
 
@@ -378,6 +432,15 @@ fn bench_image_decode_matrix_1080p() {
         (1920, 1080),
         (3, 10, 30),
     );
+    let bmp = dir.join("sample.bmp");
+    std::fs::write(&bmp, encode_synthetic(image::ImageFormat::Bmp, 1920, 1080)).unwrap();
+    bench_decode_case(
+        "infra.decode_1080p_bmp_thumb",
+        &bmp,
+        px,
+        (256, 256),
+        (3, 12, 40),
+    );
 
     let _ = std::fs::remove_dir_all(&dir);
 }
@@ -387,10 +450,14 @@ fn bench_image_decode_matrix_1080p() {
 fn bench_image_decode_matrix_4k() {
     let dir = temp_bench_dir("matrix-4k");
     let jpg = dir.join("sample_4k.jpg");
+    let jpg_exif = dir.join("sample_4k_exif.jpg");
     let png = dir.join("sample_4k.png");
+    let bmp = dir.join("sample_4k.bmp");
 
     std::fs::write(&jpg, encode_synthetic(image::ImageFormat::Jpeg, 3840, 2160)).unwrap();
+    std::fs::write(&jpg_exif, encode_jpeg_with_exif_thumb(3840, 2160, 320, 180)).unwrap();
     std::fs::write(&png, encode_synthetic(image::ImageFormat::Png, 3840, 2160)).unwrap();
+    std::fs::write(&bmp, encode_synthetic(image::ImageFormat::Bmp, 3840, 2160)).unwrap();
 
     let px = 3840 * 2160;
     bench_decode_case(
@@ -399,6 +466,13 @@ fn bench_image_decode_matrix_4k() {
         px,
         (256, 256),
         (2, 8, 20),
+    );
+    bench_decode_case(
+        "infra.decode_4k_jpeg_exif_thumb",
+        &jpg_exif,
+        px,
+        (256, 256),
+        (3, 15, 50),
     );
     bench_decode_case(
         "infra.decode_4k_jpeg_display",
@@ -420,6 +494,13 @@ fn bench_image_decode_matrix_4k() {
         px,
         (1920, 1080),
         (2, 6, 15),
+    );
+    bench_decode_case(
+        "infra.decode_4k_bmp_thumb",
+        &bmp,
+        px,
+        (256, 256),
+        (2, 8, 20),
     );
 
     let _ = std::fs::remove_dir_all(&dir);
@@ -554,6 +635,31 @@ fn bench_natural_sort_10000() {
         std::hint::black_box(items);
     });
     report_bench("infra.natural_sort_cmp_10000", 3, cmp_samples);
+}
+
+#[test]
+#[ignore]
+fn bench_header_list_500() {
+    let dir = temp_bench_dir("header-list-500");
+    let root = std::fs::canonicalize(&dir).expect("canonicalize temp dir");
+    let jpeg_bytes = encode_synthetic(image::ImageFormat::Jpeg, 640, 480);
+    for i in 0..500 {
+        let file = root.join(format!("img_{i:04}.jpg"));
+        std::fs::write(&file, &jpeg_bytes).expect("write jpg");
+    }
+    let contents = Arc::new(crate::filesystem::scan(&root, &root));
+    assert_eq!(contents.images.len(), 500);
+    let token = Arc::new(AtomicU64::new(1));
+    let stopped = Arc::new(AtomicBool::new(false));
+
+    let samples = measure_samples(1, 6, 15, Duration::from_millis(300), || {
+        let meta = crate::background::header_list(Arc::clone(&contents), 1, &token, &stopped)
+            .expect("header_list");
+        assert_eq!(meta.len(), 500);
+        std::hint::black_box(meta);
+    });
+    report_bench("infra.header_list_500", 1, samples);
+    let _ = std::fs::remove_dir_all(&dir);
 }
 
 fn write_cbz(path: &Path, pages: usize, img_bytes: &[u8]) {
