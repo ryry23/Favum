@@ -411,14 +411,7 @@ impl ViewerService {
                 tabs::open_item(&mut self.model, &mut *self.store, i, false);
             }
             ViewerCommand::ShowList if self.state().viewing => {
-                let same_folder_back = self
-                    .folder()
-                    .is_some_and(|f| self.model.tab.nav.history.target(Step::Back) == Some(f));
-                if same_folder_back {
-                    tabs::local_step(&mut self.model, &mut *self.store, Step::Back);
-                } else {
-                    tabs::show_image_folder(&mut self.model, &mut *self.store);
-                }
+                tabs::show_image_folder(&mut self.model, &mut *self.store);
             }
             ViewerCommand::Next | ViewerCommand::Previous => self.execute_step_command(command),
             ViewerCommand::Seek(index) if self.state().viewing && !self.viewing_media() => {

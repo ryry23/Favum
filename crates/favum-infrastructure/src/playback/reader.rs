@@ -274,6 +274,13 @@ impl Opened {
     }
 
     pub(super) fn start_audio(&mut self) -> Result<(), PlaybackError> {
+        if self.audio.is_none() {
+            return Ok(());
+        }
+        // Pre-roll before opening AudioOut so initial FormatChanged settles
+        // without tearing down and reopening the WASAPI client, and so the
+        // buffer is already populated before client.Start().
+        self.enqueue_audio()?;
         let Some(audio) = &mut self.audio else {
             return Ok(());
         };
@@ -283,6 +290,10 @@ impl Opened {
             audio.out = Some(out);
         }
         if let Some(out) = &audio.out {
+            out.write(&mut audio.pending)?;
+            if audio.eos && audio.pending.len() < out.block_align() {
+                audio.pending.clear();
+            }
             out.start()?;
         }
         Ok(())
@@ -426,6 +437,10 @@ impl Opened {
             drop(old_out);
             let mut out = AudioOut::open(audio.sample_rate, audio.channels)?;
             out.set_volume(self.volume);
+            out.write(&mut audio.pending)?;
+            if audio.eos && audio.pending.len() < out.block_align() {
+                audio.pending.clear();
+            }
             out.start()?;
             audio.out = Some(out);
         }
