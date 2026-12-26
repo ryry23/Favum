@@ -61,7 +61,13 @@ impl Viewer {
                         .object_fit(ObjectFit::Contain),
                 );
                 if let Some((title, subtitle)) = audio_overlay_lines(&media) {
-                    root = root.child(audio_track_overlay(cover_rect, title, subtitle));
+                    let pane_w = (width - left).max(0.);
+                    let pane_h = (height - top).max(0.);
+                    root = root.child(audio_track_overlay(
+                        [left, top, pane_w, pane_h],
+                        title,
+                        subtitle,
+                    ));
                 }
             }
             return root;
