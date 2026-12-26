@@ -130,6 +130,20 @@ fn downsample(
             edge,
         )
     };
+    // Fast 1-pass 2x2 box average + RGBA->BGRA conversion for PDF 2x supersampling.
+    // Avoids `fast_image_resize`'s per-output-pixel Vec<i16> allocations (w + h allocs)
+    // and eliminates the subsequent RGBA->BGRA swap pass.
+    if (width == dst_w * 2 || width == dst_w * 2 + 1)
+        && (height == dst_h * 2 || height == dst_h * 2 + 1)
+    {
+        return Ok(downsample_2x_rgba_to_bgra(
+            width as usize,
+            height as usize,
+            &rgba,
+            dst_w as usize,
+            dst_h as usize,
+        ));
+    }
     use fast_image_resize::{
         FilterType, PixelType, ResizeAlg, ResizeOptions, Resizer, images::Image,
     };
@@ -147,6 +161,47 @@ fn downsample(
         [dst_w as usize, dst_h as usize],
         dest.into_vec(),
     ))
+}
+
+fn downsample_2x_rgba_to_bgra(
+    src_w: usize,
+    _src_h: usize,
+    src: &[u8],
+    dst_w: usize,
+    dst_h: usize,
+) -> DecodedImage {
+    let mut bgra = vec![0u8; dst_w * dst_h * 4];
+    let src_stride = src_w * 4;
+    for dy in 0..dst_h {
+        let row0 = &src[(dy * 2) * src_stride..][..dst_w * 8];
+        let row1 = &src[(dy * 2 + 1) * src_stride..][..dst_w * 8];
+        let dst_row = &mut bgra[dy * dst_w * 4..(dy + 1) * dst_w * 4];
+        for dx in 0..dst_w {
+            let sx = dx * 8;
+            let p00 = &row0[sx..sx + 4];
+            let p01 = &row0[sx + 4..sx + 8];
+            let p10 = &row1[sx..sx + 4];
+            let p11 = &row1[sx + 4..sx + 8];
+            let r =
+                (u32::from(p00[0]) + u32::from(p01[0]) + u32::from(p10[0]) + u32::from(p11[0]) + 2)
+                    >> 2;
+            let g =
+                (u32::from(p00[1]) + u32::from(p01[1]) + u32::from(p10[1]) + u32::from(p11[1]) + 2)
+                    >> 2;
+            let b =
+                (u32::from(p00[2]) + u32::from(p01[2]) + u32::from(p10[2]) + u32::from(p11[2]) + 2)
+                    >> 2;
+            let a =
+                (u32::from(p00[3]) + u32::from(p01[3]) + u32::from(p10[3]) + u32::from(p11[3]) + 2)
+                    >> 2;
+            let o = dx * 4;
+            dst_row[o] = b as u8;
+            dst_row[o + 1] = g as u8;
+            dst_row[o + 2] = r as u8;
+            dst_row[o + 3] = a as u8;
+        }
+    }
+    DecodedImage::bgra([dst_w, dst_h], bgra)
 }
 
 const MAX_PDF_BYTES: u64 = 512 * 1024 * 1024;
