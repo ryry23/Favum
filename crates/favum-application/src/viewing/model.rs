@@ -9,7 +9,7 @@ use crate::{
 use favum_domain::{
     navigation::Step,
     shelf::Shelf,
-    viewing::{Direction, DisplayMode},
+    viewing::{Direction, DisplayMode, ListViewStyle},
 };
 use std::{
     path::{Path, PathBuf},
@@ -42,6 +42,7 @@ pub struct Model {
     pub(super) restoring: Option<Restore>,
     pub(super) visit_id: VisitId,
     pub(super) display_mode: DisplayMode,
+    pub(super) list_view_style: ListViewStyle,
     pub(super) spread_cover: bool,
     pub(super) sidebar_visible: bool,
     pub(super) thumbnail_edge: u32,

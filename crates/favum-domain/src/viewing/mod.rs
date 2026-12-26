@@ -18,6 +18,13 @@ impl DisplayMode {
     }
 }
 
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum ListViewStyle {
+    #[default]
+    Tile,
+    List,
+}
+
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Direction {
     Next,

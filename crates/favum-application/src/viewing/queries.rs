@@ -1,8 +1,12 @@
 use super::{TabKind, ViewerService, ViewerState, media, tab::TabState};
-use crate::{browsing::FolderContents, loading::ImageRequest, ports::MediaSnapshot};
+use crate::{
+    browsing::{FolderContents, ListItemMeta},
+    loading::ImageRequest,
+    ports::MediaSnapshot,
+};
 use favum_domain::{
     navigation::Step,
-    viewing::{Direction, DisplayMode},
+    viewing::{Direction, DisplayMode, ListViewStyle},
 };
 use std::{
     path::{Path, PathBuf},
@@ -48,6 +52,12 @@ impl ViewerService {
     }
     pub fn display_mode(&self) -> DisplayMode {
         self.model.display_mode
+    }
+    pub fn list_view_style(&self) -> ListViewStyle {
+        self.model.list_view_style
+    }
+    pub fn item_meta(&self, path: &Path) -> Option<&ListItemMeta> {
+        self.model.tab.browser.item_meta.get(path)
     }
     pub fn spread_cover(&self) -> bool {
         self.model.spread_cover

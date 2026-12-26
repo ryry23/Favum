@@ -1,3 +1,4 @@
+mod list_row;
 mod state;
 mod tile;
 
@@ -142,9 +143,15 @@ impl Viewer {
         let (top, crumb) = self.browser_breadcrumb(split, width, cx);
         pane = pane.children(crumb);
         let height = (h - top).max(0.);
+        let style = self.service.view_model().list_view_style();
+        let is_list = style == favum_domain::viewing::ListViewStyle::List;
         let edge = self.service.view_model().thumbnail_edge();
-        let pitch = favum_application::settings::thumbnail_pitch(edge);
-        let columns = ((width / pitch).floor() as usize).max(1);
+        let (pitch, columns) = if is_list {
+            (list_row::ROW_PITCH, 1)
+        } else {
+            let pitch = favum_application::settings::thumbnail_pitch(edge);
+            (pitch, ((width / pitch).floor() as usize).max(1))
+        };
         let contents = self.service.view_model().current_contents();
         let count = contents.as_ref().map_or(0, |c| c.item_count());
         let selected = self.service.view_model().list_selection();
@@ -155,12 +162,17 @@ impl Viewer {
         let scrollbar = self
             .browser
             .update(cx, |b, _| b.update_scrollbar(total_height, height, top));
+        let request_edge = if is_list {
+            layout::thumbnail_request(96., window.scale_factor())
+        } else {
+            layout::thumbnail_request(edge as f32, window.scale_factor())
+        };
         let grid_layout = GridLayout {
             columns,
             pitch,
             drawn: (width - favum_application::settings::THUMBNAIL_GAP as f32)
                 .clamp(1., edge as f32),
-            request_edge: layout::thumbnail_request(edge as f32, window.scale_factor()),
+            request_edge,
             gutter: ((width - columns as f32 * pitch) / 2.).max(0.),
             inset: favum_application::settings::THUMBNAIL_GAP as f32 / 2.,
             offset: self.browser.read(cx).offset(),
@@ -176,17 +188,22 @@ impl Viewer {
                 grid = grid.child(empty_list_message(c.error.clone()));
             }
             for i in range {
-                if let Some(tile) = self.thumbnail_tile(
-                    &c,
-                    TileItem {
-                        index: i,
-                        is_selected: selected == Some(i),
-                    },
-                    &grid_layout,
-                    &mut image_wanted,
-                    cx,
-                ) {
-                    grid = grid.child(tile);
+                let item = TileItem {
+                    index: i,
+                    is_selected: selected == Some(i),
+                };
+                let element = if is_list {
+                    let row_layout = list_row::ListRowLayout {
+                        width,
+                        offset: grid_layout.offset,
+                        request_edge,
+                    };
+                    self.list_row_item(&c, item, &row_layout, &mut image_wanted, cx)
+                } else {
+                    self.thumbnail_tile(&c, item, &grid_layout, &mut image_wanted, cx)
+                };
+                if let Some(el) = element {
+                    grid = grid.child(el);
                 }
             }
         }

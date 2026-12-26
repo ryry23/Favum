@@ -390,7 +390,12 @@ impl Viewer {
             cx,
         ))
     }
-    fn open_list_menu(&mut self, index: usize, position: Point<Pixels>, cx: &mut Context<Self>) {
+    pub(super) fn open_list_menu(
+        &mut self,
+        index: usize,
+        position: Point<Pixels>,
+        cx: &mut Context<Self>,
+    ) {
         if self.service.view_model().is_picking() {
             return;
         }

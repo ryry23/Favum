@@ -105,6 +105,16 @@ impl FolderContents {
             })
     }
 }
+/// Lightweight per-item metadata shown in the list view style.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct ListItemMeta {
+    pub size_bytes: Option<u64>,
+    pub modified_secs: Option<i64>,
+    pub artist: Option<String>,
+    pub album: Option<String>,
+    pub duration_secs: Option<u64>,
+}
+
 #[derive(Default)]
 pub struct BrowserState {
     pub selection: Option<usize>,
@@ -112,11 +122,14 @@ pub struct BrowserState {
     pub contents: HashMap<PathBuf, Arc<FolderContents>>,
     /// First image path found for a child folder that has not been fully scanned.
     pub covers: HashMap<PathBuf, Option<PathBuf>>,
+    pub item_meta: HashMap<PathBuf, ListItemMeta>,
     pub pending: HashSet<PathBuf>,
     pub pending_covers: HashSet<PathBuf>,
+    pub pending_item_meta: HashSet<PathBuf>,
 }
 const MAX_CACHED_FOLDERS: usize = 128;
 const MAX_CACHED_COVERS: usize = 512;
+const MAX_CACHED_ITEM_META: usize = 1024;
 
 fn evict_excess<V>(map: &mut HashMap<PathBuf, V>, max: usize, keep: &std::path::Path) {
     while map.len() >= max {
@@ -132,8 +145,10 @@ impl BrowserState {
         self.epoch = self.epoch.next();
         self.contents.clear();
         self.covers.clear();
+        self.item_meta.clear();
         self.pending.clear();
         self.pending_covers.clear();
+        self.pending_item_meta.clear();
     }
     pub fn accept(&mut self, epoch: Epoch, folder: PathBuf, contents: FolderContents) {
         if epoch == self.epoch {
@@ -151,6 +166,15 @@ impl BrowserState {
                 evict_excess(&mut self.covers, MAX_CACHED_COVERS, &folder);
             }
             self.covers.insert(folder, image);
+        }
+    }
+    pub fn accept_item_meta(&mut self, epoch: Epoch, path: PathBuf, meta: ListItemMeta) {
+        if epoch == self.epoch {
+            self.pending_item_meta.remove(&path);
+            if !self.item_meta.contains_key(&path) {
+                evict_excess(&mut self.item_meta, MAX_CACHED_ITEM_META, &path);
+            }
+            self.item_meta.insert(path, meta);
         }
     }
     /// Share scanned tree nodes with `self`, retaining `keep` inside `old` if present.

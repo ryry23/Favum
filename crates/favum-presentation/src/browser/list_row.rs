@@ -1,0 +1,399 @@
+use super::super::*;
+use super::tile::TileItem;
+use favum_application::{
+    browsing::{FolderContents, ListItemMeta},
+    loading::ImageRequest,
+};
+use std::path::{Path, PathBuf};
+
+pub(super) const ROW_HEIGHT: f32 = 44.;
+pub(super) const ROW_GAP: f32 = 2.;
+pub(super) const ROW_PITCH: f32 = ROW_HEIGHT + ROW_GAP;
+const ROW_THUMB: f32 = 32.;
+const ROW_PAD_X: f32 = 10.;
+const ROW_INSET_X: f32 = 12.;
+
+pub(super) fn format_size(bytes: Option<u64>) -> String {
+    let Some(bytes) = bytes else {
+        return text::LIST_META_EMPTY.into();
+    };
+    const KB: f64 = 1024.;
+    const MB: f64 = KB * 1024.;
+    const GB: f64 = MB * 1024.;
+    let b = bytes as f64;
+    if b >= GB {
+        format!("{:.1} GB", b / GB)
+    } else if b >= MB {
+        format!("{:.1} MB", b / MB)
+    } else if b >= KB {
+        format!("{:.0} KB", b / KB)
+    } else {
+        format!("{bytes} B")
+    }
+}
+
+pub(super) fn format_duration(secs: Option<u64>) -> Option<String> {
+    let secs = secs?;
+    let h = secs / 3600;
+    let m = (secs % 3600) / 60;
+    let s = secs % 60;
+    if h > 0 {
+        Some(format!("{h}:{m:02}:{s:02}"))
+    } else {
+        Some(format!("{m}:{s:02}"))
+    }
+}
+
+/// Convert UNIX seconds to UTC `YYYY-MM-DD` without external crates.
+pub(super) fn format_date(secs: Option<i64>) -> String {
+    let Some(secs) = secs else {
+        return text::LIST_META_EMPTY.into();
+    };
+    let days = secs.div_euclid(86_400);
+    // Howard Hinnant civil-from-days algorithm
+    let z = days + 719_468;
+    let era = if z >= 0 { z } else { z - 146_096 } / 146_097;
+    let doe = (z - era * 146_097) as u64;
+    let yoe = (doe - doe / 1460 + doe / 36_524 - doe / 146_096) / 365;
+    let y = (yoe as i64) + era * 400;
+    let doy = doe - (365 * yoe + yoe / 4 - yoe / 100);
+    let mp = (5 * doy + 2) / 153;
+    let d = doy - (153 * mp + 2) / 5 + 1;
+    let m = if mp < 10 { mp + 3 } else { mp - 9 };
+    let y = if m <= 2 { y + 1 } else { y };
+    format!("{y:04}-{m:02}-{d:02}")
+}
+
+pub(super) fn audio_tag_line(meta: Option<&ListItemMeta>) -> Option<String> {
+    let meta = meta?;
+    match (meta.artist.as_deref(), meta.album.as_deref()) {
+        (Some(a), Some(b)) => Some(format!("{a}{}{b}", text::LIST_META_SEP)),
+        (Some(a), None) => Some(a.to_string()),
+        (None, Some(b)) => Some(b.to_string()),
+        (None, None) => None,
+    }
+}
+
+fn display_name(path: &Path) -> String {
+    path.file_name()
+        .map(|name| name.to_string_lossy().into_owned())
+        .unwrap_or_default()
+}
+
+fn row_extra(path: &Path, meta: Option<&ListItemMeta>, is_folder: bool) -> String {
+    if is_folder {
+        return text::LIST_META_EMPTY.into();
+    }
+    if let Some(duration) = format_duration(meta.and_then(|m| m.duration_secs)) {
+        return duration;
+    }
+    path.extension()
+        .map(|ext| ext.to_string_lossy().to_ascii_uppercase())
+        .unwrap_or_else(|| text::LIST_META_EMPTY.into())
+}
+
+pub(super) struct ListRowLayout {
+    pub(super) width: f32,
+    pub(super) offset: f32,
+    pub(super) request_edge: u32,
+}
+
+#[derive(Clone, Copy)]
+enum RowKind {
+    Folder,
+    Executable,
+    Document,
+    Media,
+    Image,
+}
+
+impl Viewer {
+    pub(super) fn list_row_item(
+        &mut self,
+        c: &FolderContents,
+        item: TileItem,
+        layout: &ListRowLayout,
+        image_wanted: &mut Vec<ImageRequest>,
+        cx: &mut Context<Self>,
+    ) -> Option<AnyElement> {
+        let i = item.index;
+        let path = c.path_at(i)?.to_path_buf();
+        let kind = if c.folders.get(i).is_some() {
+            RowKind::Folder
+        } else if c.executable_index(i).is_some() {
+            RowKind::Executable
+        } else if c.document_index(i).is_some() {
+            RowKind::Document
+        } else if c.media_index(i).is_some() {
+            RowKind::Media
+        } else {
+            RowKind::Image
+        };
+        let is_folder = matches!(kind, RowKind::Folder);
+        let is_exec = matches!(kind, RowKind::Executable);
+        let is_audio = matches!(kind, RowKind::Media) && favum_domain::media::is_audio(&path);
+
+        self.service.request_item_meta(path.clone());
+        let meta = self.service.view_model().item_meta(&path).cloned();
+
+        let thumb = self.row_thumb(&path, kind, layout.request_edge, image_wanted, cx);
+        let name = display_name(&path);
+        let tag_line = if is_audio {
+            audio_tag_line(meta.as_ref())
+        } else {
+            None
+        };
+        let extra = row_extra(&path, meta.as_ref(), is_folder);
+        let size = format_size(meta.as_ref().and_then(|m| m.size_bytes));
+        let date = format_date(meta.as_ref().and_then(|m| m.modified_secs));
+
+        let row = self
+            .row_shell(i, layout, item.is_selected, path, is_exec, cx)
+            .child(thumb)
+            .child(
+                div()
+                    .flex_1()
+                    .min_w_0()
+                    .flex()
+                    .flex_col()
+                    .justify_center()
+                    .child(
+                        div()
+                            .text_color(rgb(theme::text_primary()))
+                            .text_xs()
+                            .truncate()
+                            .child(name),
+                    )
+                    .children(tag_line.map(|line| {
+                        div()
+                            .text_color(rgb(theme::text_dim()))
+                            .text_xs()
+                            .truncate()
+                            .child(line)
+                    })),
+            )
+            .child(
+                div()
+                    .flex_none()
+                    .w(px(64.))
+                    .text_right()
+                    .text_xs()
+                    .text_color(rgb(theme::text_muted()))
+                    .child(extra),
+            )
+            .child(
+                div()
+                    .flex_none()
+                    .w(px(68.))
+                    .text_right()
+                    .text_xs()
+                    .text_color(rgb(theme::text_dim()))
+                    .child(size),
+            )
+            .child(
+                div()
+                    .flex_none()
+                    .w(px(82.))
+                    .text_right()
+                    .text_xs()
+                    .text_color(rgb(theme::text_muted()))
+                    .child(date),
+            );
+        Some(row.into_any_element())
+    }
+
+    fn row_thumb(
+        &mut self,
+        path: &Path,
+        kind: RowKind,
+        request_edge: u32,
+        image_wanted: &mut Vec<ImageRequest>,
+        cx: &Context<Self>,
+    ) -> Div {
+        let content = match kind {
+            RowKind::Folder => {
+                let cache = self.image_cache.read(cx);
+                let cover = self.service.view_model().cover_image(path).map(|p| {
+                    cache.resolve(&self.service.request(
+                        p.to_path_buf(),
+                        request_edge,
+                        request_edge,
+                    ))
+                });
+                if cover.is_none() {
+                    self.service.request_cover(path.to_path_buf());
+                }
+                let el = if let Some(image) = cover.as_ref().and_then(|req| cache.get(req)) {
+                    img(image)
+                        .size_full()
+                        .rounded(px(5.))
+                        .object_fit(ObjectFit::Cover)
+                        .into_any_element()
+                } else {
+                    icons::folder_icon(false, false).into_any_element()
+                };
+                if let Some(req) = cover {
+                    image_wanted.push(req);
+                }
+                el
+            }
+            RowKind::Document => icons::document_icon().into_any_element(),
+            RowKind::Image | RowKind::Media | RowKind::Executable => {
+                let is_image = matches!(kind, RowKind::Image);
+                let cache = self.image_cache.read(cx);
+                let req = cache.resolve(&self.service.request(
+                    path.to_path_buf(),
+                    request_edge,
+                    request_edge,
+                ));
+                let el = if let Some(image) = cache.get(&req) {
+                    img(image)
+                        .size_full()
+                        .rounded(px(5.))
+                        .object_fit(if is_image {
+                            ObjectFit::Cover
+                        } else {
+                            ObjectFit::Contain
+                        })
+                        .into_any_element()
+                } else if matches!(kind, RowKind::Executable) {
+                    icons::executable_icon().into_any_element()
+                } else if matches!(kind, RowKind::Media) {
+                    icons::media_icon().into_any_element()
+                } else {
+                    div().size_full().into_any_element()
+                };
+                image_wanted.push(req);
+                el
+            }
+        };
+        div()
+            .flex_none()
+            .size(px(ROW_THUMB))
+            .rounded(px(5.))
+            .overflow_hidden()
+            .bg(rgb(theme::bg_home_card()))
+            .border_1()
+            .border_color(rgb(theme::border_subtle()))
+            .flex()
+            .items_center()
+            .justify_center()
+            .child(content)
+    }
+
+    fn row_shell(
+        &self,
+        index: usize,
+        layout: &ListRowLayout,
+        is_selected: bool,
+        path: PathBuf,
+        is_exec: bool,
+        cx: &mut Context<Self>,
+    ) -> Stateful<Div> {
+        let row_w = (layout.width - ROW_INSET_X * 2.).max(1.);
+        let top = index as f32 * ROW_PITCH + ROW_GAP - layout.offset;
+        let base = div()
+            .id(("list-row", index))
+            .absolute()
+            .left(px(ROW_INSET_X))
+            .top(px(top))
+            .w(px(row_w))
+            .h(px(ROW_HEIGHT))
+            .px(px(ROW_PAD_X))
+            .flex()
+            .items_center()
+            .gap(px(12.))
+            .rounded(px(theme::RADIUS_TAB))
+            .border_1()
+            .border_color(rgb(if is_selected {
+                theme::sand()
+            } else {
+                theme::bg_list()
+            }))
+            .bg(rgb(if is_selected {
+                theme::bg_active()
+            } else {
+                theme::bg_list()
+            }))
+            .hover(move |s| {
+                s.bg(rgb(if is_selected {
+                    theme::bg_active()
+                } else {
+                    theme::bg_hover()
+                }))
+            })
+            .cursor_pointer()
+            .on_mouse_down(
+                MouseButton::Right,
+                cx.listener(move |v, event: &MouseDownEvent, _, cx| {
+                    cx.stop_propagation();
+                    v.open_list_menu(index, event.position, cx);
+                }),
+            );
+        if is_exec {
+            base.on_mouse_down(
+                MouseButton::Left,
+                cx.listener(move |v, event: &MouseDownEvent, _, cx| {
+                    cx.stop_propagation();
+                    if event.click_count == 2 {
+                        v.command(ViewerCommand::LaunchExecutable(path.clone()), cx);
+                    } else {
+                        v.command(ViewerCommand::SelectItem(index), cx);
+                    }
+                }),
+            )
+        } else {
+            base.on_mouse_down(
+                MouseButton::Middle,
+                cx.listener(move |v, _, _, cx| {
+                    cx.stop_propagation();
+                    v.command(ViewerCommand::BackgroundItem(index), cx);
+                }),
+            )
+            .on_click(cx.listener(move |v, _, _, cx| {
+                cx.stop_propagation();
+                v.command(ViewerCommand::OpenItem(index), cx);
+            }))
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[::core::prelude::v1::test]
+    fn formats_size_duration_and_date() {
+        assert_eq!(format_size(None), "—");
+        assert_eq!(format_size(Some(512)), "512 B");
+        assert_eq!(format_size(Some(2048)), "2 KB");
+        assert_eq!(format_size(Some(5 * 1024 * 1024)), "5.0 MB");
+        assert_eq!(format_duration(None), None);
+        assert_eq!(format_duration(Some(65)), Some("1:05".into()));
+        assert_eq!(format_duration(Some(3665)), Some("1:01:05".into()));
+        assert_eq!(format_date(None), "—");
+        assert_eq!(format_date(Some(0)), "1970-01-01");
+        assert_eq!(format_date(Some(1_767_225_600)), "2026-01-01");
+    }
+
+    #[::core::prelude::v1::test]
+    fn audio_tag_line_handles_missing_fields() {
+        assert_eq!(audio_tag_line(None), None);
+        let both = ListItemMeta {
+            artist: Some("Aoi".into()),
+            album: Some("Midnight".into()),
+            ..Default::default()
+        };
+        assert_eq!(audio_tag_line(Some(&both)), Some("Aoi — Midnight".into()));
+        let artist_only = ListItemMeta {
+            artist: Some("Aoi".into()),
+            ..Default::default()
+        };
+        assert_eq!(audio_tag_line(Some(&artist_only)), Some("Aoi".into()));
+        let album_only = ListItemMeta {
+            album: Some("Midnight".into()),
+            ..Default::default()
+        };
+        assert_eq!(audio_tag_line(Some(&album_only)), Some("Midnight".into()));
+    }
+}

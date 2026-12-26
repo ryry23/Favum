@@ -1,11 +1,11 @@
 use crate::{
-    browsing::FolderContents,
+    browsing::{FolderContents, ListItemMeta},
     ports::MediaSnapshot,
     viewing::{TabKind, ViewerService, ViewerState},
 };
 use favum_domain::{
     navigation::Step,
-    viewing::{Direction, DisplayMode},
+    viewing::{Direction, DisplayMode, ListViewStyle},
 };
 use std::{
     path::{Path, PathBuf},
@@ -167,6 +167,14 @@ impl<'a> ViewModel<'a> {
 
     pub fn display_mode(&self) -> DisplayMode {
         self.service.display_mode()
+    }
+
+    pub fn list_view_style(&self) -> ListViewStyle {
+        self.service.list_view_style()
+    }
+
+    pub fn item_meta(&self, path: &Path) -> Option<&'a ListItemMeta> {
+        self.service.item_meta(path)
     }
 
     pub fn spread_cover(&self) -> bool {

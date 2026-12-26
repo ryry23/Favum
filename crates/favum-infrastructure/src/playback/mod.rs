@@ -2,6 +2,7 @@ mod worker;
 use worker::run;
 #[cfg(windows)]
 mod audio;
+pub(super) mod audio_meta;
 #[cfg(windows)]
 mod audio_stream;
 pub(super) mod cover;

@@ -281,6 +281,9 @@ pub(super) fn adopt(
         BackgroundEvent::Cover { epoch, path, image } => {
             model.tab.browser.accept_cover(epoch, path, image);
         }
+        BackgroundEvent::ItemMeta { epoch, path, meta } => {
+            model.tab.browser.accept_item_meta(epoch, path, meta);
+        }
         BackgroundEvent::Tree {
             epoch,
             path,
