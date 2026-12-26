@@ -277,6 +277,7 @@ fn bench_image_cache_scroll_1000() {
     let warmup = 15usize;
     let steps = 100usize;
     let mut samples = Vec::with_capacity(steps);
+    let mut alloc = crate::alloc_counter::AllocStats::default();
     for step in 0..(warmup + steps) {
         let start_idx = (step * 8) % (all.len() - window);
         let current = &all[start_idx..start_idx + window];
@@ -286,15 +287,26 @@ fn bench_image_cache_scroll_1000() {
             .cloned()
             .map(|r| vec![r])
             .collect();
-        let t0 = Instant::now();
-        for r in current {
-            std::hint::black_box(cache.resolve(r));
-        }
-        let (keep, missing) = cache.prepare_view(current, &groups, false, |_| {});
-        std::hint::black_box((keep, missing));
-        let elapsed = t0.elapsed();
-        if step >= warmup {
-            samples.push(elapsed);
+        if step == warmup {
+            let (_, stats) = crate::alloc_counter::measure_alloc(|| {
+                for r in current {
+                    std::hint::black_box(cache.resolve(r));
+                }
+                let (keep, missing) = cache.prepare_view(current, &groups, false, |_| {});
+                std::hint::black_box((keep, missing));
+            });
+            alloc = stats;
+        } else {
+            let t0 = Instant::now();
+            for r in current {
+                std::hint::black_box(cache.resolve(r));
+            }
+            let (keep, missing) = cache.prepare_view(current, &groups, false, |_| {});
+            std::hint::black_box((keep, missing));
+            let elapsed = t0.elapsed();
+            if step > warmup {
+                samples.push(elapsed);
+            }
         }
     }
     samples.sort();
@@ -311,6 +323,9 @@ fn bench_image_cache_scroll_1000() {
     let max_ms = samples[count - 1].as_secs_f64() * 1000.0;
     let iqr_ms = (p75_ms - p25_ms).max(0.0);
     println!(
-        "BENCH pres.image_cache_scroll_1000: n={count} warmup={warmup} avg={avg_ms:.3}ms p50={p50_ms:.3}ms p95={p95_ms:.3}ms max={max_ms:.3}ms iqr={iqr_ms:.3}ms"
+        "BENCH pres.image_cache_scroll_1000: n={count} warmup={warmup} avg={avg_ms:.4}ms p50={p50_ms:.4}ms p95={p95_ms:.4}ms max={max_ms:.4}ms iqr={iqr_ms:.4}ms allocs={} alloc_kb={:.1}KB peak_kb={:.1}KB",
+        alloc.allocs,
+        alloc.alloc_kb(),
+        alloc.peak_kb()
     );
 }

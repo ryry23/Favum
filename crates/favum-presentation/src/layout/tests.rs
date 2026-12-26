@@ -216,3 +216,60 @@ fn rects_returns_empty_for_non_positive_viewport() {
     assert!(rects(100., 0., &[1.0]).is_empty());
     assert!(rects(100., 100., &[0.0]).is_empty());
 }
+
+#[test]
+#[ignore]
+fn bench_layout_spread_and_frame() {
+    use std::time::{Duration, Instant};
+
+    let ratios = [0.707_f32, 0.707_f32];
+    let warmup = 10usize;
+    let batches = 50usize;
+    let batch = 2000usize;
+
+    let run_batch = || {
+        for i in 0..batch {
+            let w = 1280.0 + (i % 64) as f32;
+            let h = 720.0 + (i % 32) as f32;
+            let frame = compute_frame(w, h, 36., 220., false, true);
+            let cw = w - frame.left;
+            let ch = frame.bottom - frame.top;
+            let p = placed(cw, ch, &ratios, i % 2 == 0);
+            let single = fit_rect(cw, ch, 1.5);
+            std::hint::black_box((frame, p, single));
+        }
+    };
+
+    for _ in 0..warmup {
+        run_batch();
+    }
+    let (_, alloc) = crate::alloc_counter::measure_alloc(run_batch);
+    let mut samples = Vec::with_capacity(batches);
+    for _ in 0..batches {
+        let t0 = Instant::now();
+        run_batch();
+        samples.push(t0.elapsed());
+    }
+    samples.sort();
+    let count = samples.len();
+    let total: Duration = samples.iter().copied().sum();
+    let avg_ms = total.as_secs_f64() * 1000.0 / (count * batch) as f64;
+    let p25_idx = ((count as f64) * 0.25).ceil() as usize;
+    let p75_idx = ((count as f64) * 0.75).ceil() as usize;
+    let p95_idx = ((count as f64) * 0.95).ceil() as usize;
+    let p25_ms =
+        samples[p25_idx.saturating_sub(1).min(count - 1)].as_secs_f64() * 1000.0 / batch as f64;
+    let p50_ms = samples[count / 2].as_secs_f64() * 1000.0 / batch as f64;
+    let p75_ms =
+        samples[p75_idx.saturating_sub(1).min(count - 1)].as_secs_f64() * 1000.0 / batch as f64;
+    let p95_ms =
+        samples[p95_idx.saturating_sub(1).min(count - 1)].as_secs_f64() * 1000.0 / batch as f64;
+    let max_ms = samples[count - 1].as_secs_f64() * 1000.0 / batch as f64;
+    let iqr_ms = (p75_ms - p25_ms).max(0.0);
+    let ns_op = p50_ms * 1_000_000.0;
+    let allocs_per_op = alloc.allocs / batch;
+    println!(
+        "BENCH pres.layout_spread_and_frame: n={count} batch={batch} warmup={warmup} avg={avg_ms:.5}ms p50={p50_ms:.5}ms p95={p95_ms:.5}ms max={max_ms:.5}ms iqr={iqr_ms:.5}ms ns_op={ns_op:.1}ns allocs={allocs_per_op} alloc_kb={:.2}KB",
+        alloc.alloc_kb() / batch as f64
+    );
+}

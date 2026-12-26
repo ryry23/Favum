@@ -30,7 +30,7 @@ function Parse-BenchLines {
             if ($token -match '^([a-zA-Z0-9_]+)=(.+)$') {
                 $key = $Matches[1]
                 $raw = $Matches[2]
-                $numStr = $raw -replace '(ms|s|%|MP/s|items/s)$', ''
+                $numStr = $raw -replace '(ms|ns|s|%|KB|MB|MP/s|items/s)$', ''
                 $parsed = 0.0
                 if ([double]::TryParse(
                         $numStr,
@@ -106,6 +106,14 @@ function Pick-PrimaryMetric {
     return $null
 }
 
+function Format-MetricValue {
+    param([double]$Value)
+    if ($Value -gt 0.0 -and $Value -lt 0.1) {
+        return ("{0:F4}" -f $Value)
+    }
+    return ("{0:F3}" -f $Value)
+}
+
 function Show-Comparison {
     param(
         $Base,
@@ -116,8 +124,8 @@ function Show-Comparison {
     Write-Host ""
     $meta = if ($Base.GitCommit) { " (commit=$($Base.GitCommit), profile=$($Base.Profile))" } else { "" }
     Write-Host "Comparison vs $($Base.Source)$meta [threshold=+/-$ThresholdPct%]:"
-    Write-Host ("{0,-44} {1,-7} {2,10} {3,10} {4,9} {5}" -f "Benchmark", "Metric", "Base(ms)", "Curr(ms)", "Delta", "Status")
-    Write-Host ("-" * 92)
+    Write-Host ("{0,-40} {1,-6} {2,10} {3,10} {4,9} {5,-7} {6}" -f "Benchmark", "Metric", "Base(ms)", "Curr(ms)", "Delta", "Status", "AllocDelta")
+    Write-Host ("-" * 102)
 
     $improved = 0
     $regressed = 0
@@ -129,16 +137,34 @@ function Show-Comparison {
         $key = Pick-PrimaryMetric -Metrics $curr
         if ($null -eq $key) { continue }
         $currVal = [double]$curr[$key]
+        $currStr = Format-MetricValue -Value $currVal
+
+        $allocInfo = "-"
+        if ($curr.Contains("allocs") -and $Base.Benchmarks.Contains($name) -and $Base.Benchmarks[$name].Contains("allocs")) {
+            $bAlloc = [int][double]$Base.Benchmarks[$name]["allocs"]
+            $cAlloc = [int][double]$curr["allocs"]
+            $dAlloc = $cAlloc - $bAlloc
+            if ($dAlloc -eq 0) {
+                $allocInfo = "0 ($cAlloc)"
+            } elseif ($dAlloc -gt 0) {
+                $allocInfo = "+$dAlloc ($cAlloc)"
+            } else {
+                $allocInfo = "$dAlloc ($cAlloc)"
+            }
+        } elseif ($curr.Contains("allocs")) {
+            $allocInfo = "$(([int][double]$curr['allocs']))"
+        }
 
         if (-not $Base.Benchmarks.Contains($name) -or -not $Base.Benchmarks[$name].Contains($key)) {
             $added++
-            Write-Host ("{0,-44} {1,-7} {2,10} {3,10:F3} {4,9} {5}" -f $name, $key, "-", $currVal, "-", "NEW")
+            Write-Host ("{0,-40} {1,-6} {2,10} {3,10} {4,9} {5,-7} {6}" -f $name, $key, "-", $currStr, "-", "NEW", $allocInfo)
             continue
         }
 
         $baseVal = [double]$Base.Benchmarks[$name][$key]
+        $baseStr = Format-MetricValue -Value $baseVal
         if ($baseVal -le 0.0) {
-            Write-Host ("{0,-44} {1,-7} {2,10:F3} {3,10:F3} {4,9} {5}" -f $name, $key, $baseVal, $currVal, "n/a", "SAME")
+            Write-Host ("{0,-40} {1,-6} {2,10} {3,10} {4,9} {5,-7} {6}" -f $name, $key, $baseStr, $currStr, "n/a", "SAME", $allocInfo)
             $unchanged++
             continue
         }
@@ -155,10 +181,10 @@ function Show-Comparison {
             $status = "SAME"
             $unchanged++
         }
-        Write-Host ("{0,-44} {1,-7} {2,10:F3} {3,10:F3} {4,9} {5}" -f $name, $key, $baseVal, $currVal, $deltaStr, $status)
+        Write-Host ("{0,-40} {1,-6} {2,10} {3,10} {4,9} {5,-7} {6}" -f $name, $key, $baseStr, $currStr, $deltaStr, $status, $allocInfo)
     }
 
-    Write-Host ("-" * 92)
+    Write-Host ("-" * 102)
     Write-Host "Summary: faster=$improved slower=$regressed same=$unchanged new=$added"
 }
 

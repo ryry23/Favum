@@ -10,4 +10,6 @@ pub mod runtime;
 pub mod window_state;
 
 #[cfg(test)]
+mod alloc_counter;
+#[cfg(test)]
 mod bench;

@@ -445,15 +445,29 @@ mod tests {
         let warmup = 20usize;
         let iters = 200usize;
         let mut samples = Vec::with_capacity(iters);
+        let mut alloc = crate::alloc_counter::AllocStats::default();
         for step in 0..(warmup + iters) {
             let offset = ((step * 173) as f32 * super::NAV_ROW) % max_offset;
-            let t0 = Instant::now();
-            let sticky = super::sticky_nav_items(&rows, &heights, offset, super::NAV_STICKY_MAX);
-            let reveal = super::reveal_nav_offset(&rows, &heights, offset, super::NAV_STICKY_MAX);
-            std::hint::black_box((sticky, reveal));
-            let elapsed = t0.elapsed();
-            if step >= warmup {
-                samples.push(elapsed);
+            if step == warmup {
+                let (_, stats) = crate::alloc_counter::measure_alloc(|| {
+                    let sticky =
+                        super::sticky_nav_items(&rows, &heights, offset, super::NAV_STICKY_MAX);
+                    let reveal =
+                        super::reveal_nav_offset(&rows, &heights, offset, super::NAV_STICKY_MAX);
+                    std::hint::black_box((sticky, reveal));
+                });
+                alloc = stats;
+            } else {
+                let t0 = Instant::now();
+                let sticky =
+                    super::sticky_nav_items(&rows, &heights, offset, super::NAV_STICKY_MAX);
+                let reveal =
+                    super::reveal_nav_offset(&rows, &heights, offset, super::NAV_STICKY_MAX);
+                std::hint::black_box((sticky, reveal));
+                let elapsed = t0.elapsed();
+                if step > warmup {
+                    samples.push(elapsed);
+                }
             }
         }
         samples.sort();
@@ -470,7 +484,10 @@ mod tests {
         let max_ms = samples[count - 1].as_secs_f64() * 1000.0;
         let iqr_ms = (p75_ms - p25_ms).max(0.0);
         println!(
-            "BENCH pres.nav_tree_sticky_5000: n={count} warmup={warmup} avg={avg_ms:.3}ms p50={p50_ms:.3}ms p95={p95_ms:.3}ms max={max_ms:.3}ms iqr={iqr_ms:.3}ms"
+            "BENCH pres.nav_tree_sticky_5000: n={count} warmup={warmup} avg={avg_ms:.4}ms p50={p50_ms:.4}ms p95={p95_ms:.4}ms max={max_ms:.4}ms iqr={iqr_ms:.4}ms allocs={} alloc_kb={:.1}KB peak_kb={:.1}KB",
+            alloc.allocs,
+            alloc.alloc_kb(),
+            alloc.peak_kb()
         );
     }
 }
