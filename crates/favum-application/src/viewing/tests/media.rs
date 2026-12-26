@@ -318,3 +318,38 @@ fn new_tab_media_forward_then_escape_then_forward_clears_forward_history() {
     assert_eq!(s.folder(), Some(&PathBuf::from("r")));
     assert!(!s.can_navigate(Step::Forward));
 }
+
+#[test]
+fn up_from_media_does_not_duplicate_folder_history_entry() {
+    let (mut s, io, _) = setup();
+    s.execute(ViewerCommand::OpenRoot("root".into()));
+    s.poll();
+    folder(&io, s.generation(), "root", 0);
+    if let BackgroundEvent::Folder { contents, .. } = &mut io.borrow_mut().events[0] {
+        contents.folders.push(PathBuf::from("root/b"));
+    }
+    s.poll();
+
+    s.execute(ViewerCommand::OpenFolder("root/b".into()));
+    s.poll();
+    folder(&io, s.generation(), "root/b", 0);
+    if let BackgroundEvent::Folder { contents, .. } = &mut io.borrow_mut().events[0] {
+        contents.media.push(PathBuf::from("root/b/song.mp3"));
+    }
+    s.poll();
+
+    s.execute(ViewerCommand::OpenItem(0));
+    s.poll();
+    assert_eq!(s.media_path(), Some(&PathBuf::from("root/b/song.mp3")));
+
+    s.execute(ViewerCommand::Navigate(Step::Up));
+    s.poll();
+    assert!(!s.viewing_media());
+    assert_eq!(s.folder(), Some(&PathBuf::from("root/b")));
+    assert!(s.can_navigate(Step::Back));
+
+    // A single Back must return to folder A (root), not a duplicate folder B entry.
+    s.execute(ViewerCommand::Navigate(Step::Back));
+    s.poll();
+    assert_eq!(s.folder(), Some(&PathBuf::from("root")));
+}

@@ -394,6 +394,13 @@ pub(super) fn show_image_folder(model: &mut Model, store: &mut dyn SettingsStore
     if !model.tab.content.is_viewing() {
         return;
     }
+    let same_folder_back = model
+        .folder()
+        .is_some_and(|f| model.tab.nav.history.target(Step::Back) == Some(f));
+    if same_folder_back {
+        local_step(model, store, Step::Back);
+        return;
+    }
     let image = model.tab.image().cloned();
     let contents = model.current_contents();
     visit::suspend(model);
