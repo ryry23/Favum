@@ -1,27 +1,74 @@
 use favum_application::loading::{DecodedImage, PixelOrder};
 pub(super) use favum_domain::media::is_audio;
-use lofty::{file::TaggedFileExt, picture::PictureType, probe::Probe};
+use lofty::{file::TaggedFileExt, picture::PictureType, probe::Probe, tag::Accessor};
 use std::path::Path;
 
 const MAX_COVER_EDGE: u32 = 2048;
 const MAX_COVER_FILE_BYTES: u64 = 256 * 1024 * 1024;
+
+#[derive(Default)]
+pub(super) struct AudioDetails {
+    pub(super) cover: Option<(u32, u32, Vec<u8>)>,
+    pub(super) title: Option<String>,
+    pub(super) artist: Option<String>,
+    pub(super) album: Option<String>,
+}
 
 pub(crate) fn decode_cover(path: &Path, width: u32, height: u32) -> Result<DecodedImage, String> {
     let bytes = read_cover_bytes(path).ok_or_else(|| "cover image not found".to_string())?;
     decode_cover_bytes(&bytes, width, height).ok_or_else(|| "cannot open image".to_string())
 }
 
-pub(super) fn extract_cover(path: &Path) -> Option<(u32, u32, Vec<u8>)> {
-    let decoded = decode_cover(path, MAX_COVER_EDGE, MAX_COVER_EDGE)
-        .ok()?
-        .in_order(PixelOrder::Bgra);
-    let [width, height] = decoded.size;
-    if width == 0 || height == 0 {
-        return None;
+pub(super) fn extract_audio_details(path: &Path) -> AudioDetails {
+    let mut details = AudioDetails::default();
+    if !is_audio(path) {
+        return details;
     }
-    let width = u32::try_from(width).ok()?;
-    let height = u32::try_from(height).ok()?;
-    Some((width, height, decoded.rgba))
+    let Ok(meta) = std::fs::metadata(path) else {
+        return details;
+    };
+    if meta.len() > MAX_COVER_FILE_BYTES {
+        return details;
+    }
+    let Ok(tagged_file) = Probe::open(path).and_then(|p| p.read()) else {
+        return details;
+    };
+    if let Some(tag) = tagged_file
+        .primary_tag()
+        .or_else(|| tagged_file.tags().first())
+    {
+        details.title = non_empty(tag.title());
+        details.artist = non_empty(tag.artist());
+        details.album = non_empty(tag.album());
+    }
+    if let Some(picture) = tagged_file
+        .primary_tag()
+        .filter(|t| !t.pictures().is_empty())
+        .or_else(|| tagged_file.tags().iter().find(|t| !t.pictures().is_empty()))
+        .and_then(|tag| {
+            tag.pictures()
+                .iter()
+                .find(|p| p.pic_type() == PictureType::CoverFront)
+                .or_else(|| tag.pictures().first())
+        })
+        && let Some(decoded) = decode_cover_bytes(picture.data(), MAX_COVER_EDGE, MAX_COVER_EDGE)
+    {
+        let decoded = decoded.in_order(PixelOrder::Bgra);
+        let [w, h] = decoded.size;
+        if let (Ok(w), Ok(h)) = (u32::try_from(w), u32::try_from(h))
+            && w > 0
+            && h > 0
+        {
+            details.cover = Some((w, h, decoded.rgba));
+        }
+    }
+    details
+}
+
+fn non_empty(value: Option<std::borrow::Cow<'_, str>>) -> Option<String> {
+    value
+        .map(|s| s.trim().to_string())
+        .filter(|s| !s.is_empty())
 }
 
 fn read_cover_bytes(path: &Path) -> Option<Vec<u8>> {
