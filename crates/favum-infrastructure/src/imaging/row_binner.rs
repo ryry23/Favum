@@ -20,17 +20,7 @@ impl RowBinner {
         Self::with_layout(width, height, dst_w, dst_h, channels, false, false)
     }
 
-    pub(super) fn new_bmp(
-        width: u32,
-        height: u32,
-        dst_w: u32,
-        dst_h: u32,
-        channels: usize,
-    ) -> Self {
-        Self::with_layout(width, height, dst_w, dst_h, channels, true, true)
-    }
-
-    fn with_layout(
+    pub(super) fn with_layout(
         width: u32,
         height: u32,
         dst_w: u32,

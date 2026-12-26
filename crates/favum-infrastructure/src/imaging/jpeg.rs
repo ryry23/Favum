@@ -1,9 +1,10 @@
-use super::{ImagingError, MAX_ALLOC, MAX_SIDE, exceeds_alloc, fit, raster, swaps_axes};
+use super::{ImagingError, MAX_ALLOC, MAX_SIDE, exceeds_alloc, fit, header, raster, swaps_axes};
 use favum_application::loading::{DecodedImage, fit_long_side};
-use image::{DynamicImage, metadata::Orientation};
+use image::{DynamicImage, ImageFormat, ImageReader, metadata::Orientation};
 use jpeg_decoder::PixelFormat;
-use std::path::Path;
+use std::{io::Cursor, path::Path};
 
+#[cfg(test)]
 pub(super) enum ScaledJpeg {
     Ready(DynamicImage),
     /// The full decoder owns the limits and error text for this file.
@@ -127,14 +128,32 @@ pub(super) fn decode_jpeg_file(
     super::decode_bytes(&bytes, frame_w, frame_h)
 }
 
-/// Fast single-pass JPEG decoder using `jpeg_decoder` directly so we avoid
-/// re-parsing the header through `image::ImageReader` and `guess_format`.
+/// Fast single-pass JPEG decoder: uses `zune-jpeg` (via `image`) when full-resolution
+/// decoding is needed, and `jpeg-decoder` DCT scaling when the image is >= 2x the target edge.
 /// Returns `None` when the file should fall back to the generic `decode_bytes` path.
-fn decode_jpeg_bytes_fast(
+pub(super) fn decode_jpeg_bytes_fast(
     bytes: &[u8],
     frame_w: u32,
     frame_h: u32,
 ) -> Option<Result<DecodedImage, ImagingError>> {
+    if let Some((meta, orientation, ImageFormat::Jpeg)) = header::parse_bytes_header(bytes) {
+        let edge = fit_long_side(meta.width, meta.height, frame_w, frame_h);
+        if meta.width.max(meta.height) < edge.saturating_mul(2)
+            && meta.width <= MAX_SIDE
+            && meta.height <= MAX_SIDE
+            && !exceeds_alloc(meta.width, meta.height, 4)
+        {
+            let mut limits = image::Limits::default();
+            limits.max_alloc = Some(MAX_ALLOC);
+            limits.max_image_width = Some(MAX_SIDE);
+            limits.max_image_height = Some(MAX_SIDE);
+            let mut reader = ImageReader::with_format(Cursor::new(bytes), ImageFormat::Jpeg);
+            reader.limits(limits);
+            if let Ok(img) = reader.decode() {
+                return Some(Ok(raster::orient(fit(img, edge), orientation)));
+            }
+        }
+    }
     match decode_dct_core(
         bytes,
         |mut w, mut h, orientation| {
@@ -164,6 +183,7 @@ fn decode_jpeg_bytes_fast(
 /// `edge`. The allocation cap is the scaled buffer, not the original raster.
 /// An 8-bit gray or RGB file whose original raster exceeds the cap does not
 /// fall back to the full decoder.
+#[cfg(test)]
 pub(super) fn scaled_jpeg(bytes: &[u8], edge: u32) -> ScaledJpeg {
     match decode_dct_core(bytes, |_, _, _| edge, false) {
         DctResult::Ready {

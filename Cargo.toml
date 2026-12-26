@@ -72,6 +72,12 @@ opt-level = 3
 [profile.dev.package.jpeg-decoder]
 opt-level = 3
 
+[profile.dev.package.zune-jpeg]
+opt-level = 3
+
+[profile.dev.package.zune-core]
+opt-level = 3
+
 [profile.dev.package.fast_image_resize]
 opt-level = 3
 
@@ -135,6 +141,12 @@ codegen-units = 16
 opt-level = 3
 
 [profile.release.package.jpeg-decoder]
+opt-level = 3
+
+[profile.release.package.zune-jpeg]
+opt-level = 3
+
+[profile.release.package.zune-core]
 opt-level = 3
 
 [profile.release.package.fast_image_resize]
