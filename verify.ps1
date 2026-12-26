@@ -92,7 +92,10 @@ try {
         exit 0
     }
     Invoke-Check 'diff' $gitExe @('diff', '--check', $BaseRef, '--')
-    Invoke-ScriptCheck 'selection' { & "$PSScriptRoot/scripts/test-verification-plan.ps1" }
+    Invoke-ScriptCheck 'selection' {
+        & "$PSScriptRoot/scripts/test-verification-plan.ps1"
+        & "$PSScriptRoot/scripts/test-prune-target.ps1"
+    }
     if ($Scope -ne 'Docs') {
         $shell = (Get-Process -Id $PID).Path
         . "$PSScriptRoot/scripts/toolchain.ps1"
@@ -123,6 +126,11 @@ try {
         ConvertTo-Json -Depth 5 | Set-Content -LiteralPath "$logDir/summary.json" -Encoding utf8
     Write-Output "PASS: scope=$Scope; fast=$($Fast.IsPresent); Rust tests=$passed; release=$(-not $buildSkipped); elapsed=$([math]::Round($timer.Elapsed.TotalSeconds, 1))s"
     Write-Output "Logs: $logDir"
+    try {
+        & "$PSScriptRoot/scripts/prune-target.ps1" -Quiet
+    } catch {
+        Write-Warning "Prune target skipped: $($_.Exception.Message)"
+    }
 } catch {
     if (Test-Path $logDir) {
         @{ status = 'failed'; scope = $Scope; error = $_.Exception.Message; steps = $steps } |
