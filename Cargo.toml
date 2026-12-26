@@ -11,8 +11,8 @@ image = { version = "0.25", default-features = false, features = ["jpeg", "png",
 jpeg-decoder = { version = "0.3", default-features = false }
 lofty = "0.26"
 png = "0.18"
-roxmltree = "0.20"
-zip = { version = "2", default-features = false, features = ["deflate"] }
+roxmltree = "0.21"
+zip = { version = "9", default-features = false, features = ["deflate"] }
 rfd = "0.18"
 serde = { version = "1", features = ["derive"] }
 ron = "0.12"
