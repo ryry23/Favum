@@ -25,13 +25,17 @@ use std::{
 };
 use timings::{CoverTimings, ImageTiming, ImageTimings, log_poll_batch, log_skipped_image};
 pub(crate) use workers::header_list;
-use workers::{CoverJob, Queue, cover_pool, decode_scoped, decoder_count, preview_worker};
+use workers::{
+    CoverJob, ItemMetaJob, Queue, cover_pool, decode_scoped, decoder_count, item_meta_pool,
+    preview_worker,
+};
 
 type Wake = Arc<dyn Fn() + Send + Sync>;
 
 pub struct WorkerBackend {
     preview: async_channel::Sender<Option<TabPreviewRequest>>,
     cover_tx: Option<async_channel::Sender<CoverJob>>,
+    item_meta_tx: Option<async_channel::Sender<ItemMetaJob>>,
     scope: Arc<Mutex<Arc<std::path::Path>>>,
     images: ImagePool,
     cover_timings: CoverTimings,
@@ -170,9 +174,12 @@ impl WorkerBackend {
         handles.push(preview_handle);
         let (cover_tx, cover_handles) = cover_pool(tx.clone(), wake.clone(), cover_timings.clone());
         handles.extend(cover_handles);
+        let (item_meta_tx, item_meta_handle) = item_meta_pool(tx.clone(), wake.clone());
+        handles.push(item_meta_handle);
         Self {
             preview,
             cover_tx: Some(cover_tx),
+            item_meta_tx: Some(item_meta_tx),
             scope: Arc::new(Mutex::new(Arc::from(std::path::Path::new("")))),
             images: ImagePool {
                 queue,
@@ -292,6 +299,15 @@ impl BackgroundPort for WorkerBackend {
                 root: scope,
                 path,
                 enqueued_at,
+            });
+        }
+    }
+    fn scan_item_meta(&mut self, epoch: Epoch, scope: PathBuf, path: PathBuf) {
+        if let Some(item_meta_tx) = &self.item_meta_tx {
+            let _ = item_meta_tx.send_blocking(ItemMetaJob {
+                epoch,
+                root: scope,
+                path,
             });
         }
     }
@@ -441,6 +457,7 @@ impl Drop for WorkerBackend {
     fn drop(&mut self) {
         self.preview.close();
         self.cover_tx.take();
+        self.item_meta_tx.take();
         self.stopped.store(true, Ordering::Relaxed);
         self.player.stop();
         self.images.close();

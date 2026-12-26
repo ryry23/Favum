@@ -205,6 +205,40 @@ pub(super) fn cover_pool(
     (job_tx, handles)
 }
 
+pub(super) struct ItemMetaJob {
+    pub(super) epoch: Epoch,
+    pub(super) root: PathBuf,
+    pub(super) path: PathBuf,
+}
+
+pub(super) fn item_meta_pool(
+    tx: mpsc::Sender<BackgroundEvent>,
+    wake: Wake,
+) -> (async_channel::Sender<ItemMetaJob>, thread::JoinHandle<()>) {
+    let (job_tx, job_rx) = async_channel::unbounded::<ItemMetaJob>();
+    let handle = thread::spawn(move || {
+        super::priority::lower_current_thread();
+        while let Ok(job) = job_rx.recv_blocking() {
+            let meta = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+                super::super::playback::audio_meta::read_item_meta(&job.root, &job.path)
+            }))
+            .unwrap_or_default();
+            if tx
+                .send(BackgroundEvent::ItemMeta {
+                    epoch: job.epoch,
+                    path: job.path,
+                    meta,
+                })
+                .is_err()
+            {
+                return;
+            }
+            wake();
+        }
+    });
+    (job_tx, handle)
+}
+
 /// Folder scan already rejected links and checked the root, so each image skips canonicalize.
 /// The list stays in its original order. Two threads split it; either half aborting drops the result.
 pub(crate) fn header_list(

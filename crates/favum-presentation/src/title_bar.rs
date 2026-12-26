@@ -161,10 +161,14 @@ const BUTTONS: [(&str, &str, Option<Step>); 4] = [
     ("\u{e74a}", text::NAV_UP, Some(Step::Up)),
 ];
 pub(super) const CONTROLS: f32 = 3. * 46.;
+pub(super) const SWITCHER_RESERVE: f32 = 76.;
 pub(super) const DRAG: f32 = 28.;
 
 pub(super) fn split_width(width: f32, desired: f32) -> f32 {
-    desired.clamp(4. * 38., (width - CONTROLS - DRAG - 80.).max(4. * 38.))
+    desired.clamp(
+        4. * 38.,
+        (width - CONTROLS - SWITCHER_RESERVE - DRAG - 80.).max(4. * 38.),
+    )
 }
 
 fn drag(width: f32) -> Div {
@@ -371,6 +375,10 @@ pub(super) fn title_bar(viewer: &Viewer, window: &Window, cx: &mut Context<Viewe
         viewer.title_bar.read(cx).plus_pressed,
         cx,
     ));
+    let show_switcher = {
+        let vm = viewer.service.view_model();
+        !vm.is_picking() && !vm.is_home() && !vm.state().viewing && count > 0
+    };
     bar = bar
         .child(
             div()
@@ -378,9 +386,97 @@ pub(super) fn title_bar(viewer: &Viewer, window: &Window, cx: &mut Context<Viewe
                 .h_full()
                 .window_control_area(WindowControlArea::Drag),
         )
+        .children(
+            show_switcher.then(|| {
+                list_view_style_switcher(viewer.service.view_model().list_view_style(), cx)
+            }),
+        )
         .children(window_controls(window))
         .children(tip);
     bar
+}
+
+fn list_view_style_switcher(
+    current: favum_domain::viewing::ListViewStyle,
+    cx: &mut Context<Viewer>,
+) -> Div {
+    use favum_domain::viewing::ListViewStyle;
+    let button =
+        |id: &'static str, icon: &'static str, label: &'static str, style: ListViewStyle| {
+            let active = current == style;
+            div()
+                .id(id)
+                .w(px(28.))
+                .h_full()
+                .rounded(px(4.))
+                .flex()
+                .items_center()
+                .justify_center()
+                .font_family(theme::FONT_ICON)
+                .text_size(px(12.))
+                .cursor_pointer()
+                .bg(rgb(if active {
+                    theme::bg_active()
+                } else {
+                    theme::bg_sidebar()
+                }))
+                .text_color(rgb(if active {
+                    theme::text_white()
+                } else {
+                    theme::text_muted()
+                }))
+                .hover(move |s| {
+                    s.bg(rgb(if active {
+                        theme::bg_active()
+                    } else {
+                        theme::bg_hover()
+                    }))
+                    .text_color(rgb(theme::text_primary()))
+                })
+                .tooltip(move |_, cx| ui::tip_view(label, cx))
+                .on_click(cx.listener(move |v, _, _, cx| {
+                    v.command(ViewerCommand::SetListViewStyle(style), cx);
+                }))
+                .child(icon)
+        };
+    div()
+        .flex_none()
+        .h_full()
+        .flex()
+        .items_center()
+        .gap(px(8.))
+        .pr(px(4.))
+        .child(
+            div()
+                .flex()
+                .items_center()
+                .h(px(24.))
+                .p(px(2.))
+                .gap(px(2.))
+                .rounded(px(theme::RADIUS_TAB))
+                .bg(rgb(theme::bg_sidebar()))
+                .border_1()
+                .border_color(rgb(theme::border_subtle()))
+                .child(button(
+                    "view-style-tile",
+                    "\u{f0e2}",
+                    text::VIEW_TILE,
+                    ListViewStyle::Tile,
+                ))
+                .child(button(
+                    "view-style-list",
+                    "\u{e8fd}",
+                    text::VIEW_LIST,
+                    ListViewStyle::List,
+                )),
+        )
+        .child(
+            div()
+                .flex_none()
+                .w(px(1.))
+                .h(px(16.))
+                .bg(rgb(theme::border_subtle())),
+        )
 }
 
 fn new_home_tab_button(disabled: bool, pressed: bool, cx: &mut Context<Viewer>) -> Stateful<Div> {

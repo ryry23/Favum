@@ -111,6 +111,7 @@ fn allowed_while_picking(cmd: &ViewerCommand) -> bool {
         | ViewerCommand::SelectItem(_)
         | ViewerCommand::OpenItem(_)
         | ViewerCommand::SetThumbnailEdge(_)
+        | ViewerCommand::SetListViewStyle(_)
         | ViewerCommand::RefreshFolder
         | ViewerCommand::StepMedia(_) => false,
     }

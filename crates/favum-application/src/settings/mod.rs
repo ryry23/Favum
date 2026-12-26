@@ -1,4 +1,4 @@
-use favum_domain::viewing::DisplayMode;
+use favum_domain::viewing::{DisplayMode, ListViewStyle};
 use std::path::PathBuf;
 
 mod nav;
@@ -58,6 +58,7 @@ pub struct AppSettings {
     pub root: Option<PathBuf>,
     pub folder: Option<PathBuf>,
     pub display_mode: DisplayMode,
+    pub list_view_style: ListViewStyle,
     pub spread_cover: bool,
     pub sidebar_visible: bool,
     pub thumbnail_edge: u32,
@@ -76,6 +77,7 @@ impl Default for AppSettings {
             root: None,
             folder: None,
             display_mode: DisplayMode::default(),
+            list_view_style: ListViewStyle::default(),
             spread_cover: true,
             sidebar_visible: true,
             thumbnail_edge: THUMBNAIL_EDGE,

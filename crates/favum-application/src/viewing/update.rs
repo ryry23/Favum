@@ -12,6 +12,7 @@ use favum_domain::{
 use std::path::PathBuf;
 
 const MAX_PENDING_COVERS: usize = 8;
+const MAX_PENDING_ITEM_META: usize = 24;
 
 pub(super) fn save_settings(model: &mut Model, store: &mut dyn SettingsStore) {
     if model.restoring.is_some() {
@@ -27,6 +28,7 @@ pub(super) fn save_settings(model: &mut Model, store: &mut dyn SettingsStore) {
             root: model.root().cloned(),
             folder: model.folder().cloned(),
             display_mode: model.display_mode,
+            list_view_style: model.list_view_style,
             spread_cover: model.spread_cover,
             sidebar_visible: model.sidebar_visible,
             thumbnail_edge: model.thumbnail_edge,
@@ -178,6 +180,40 @@ impl ViewerService {
                 epoch,
                 scope: origin,
                 path: folder,
+            });
+            self.flush_effects();
+        }
+    }
+    pub fn request_item_meta(&mut self, path: PathBuf) {
+        if self.is_home()
+            || self.model.tab.browser.item_meta.contains_key(&path)
+            || self.model.tab.browser.pending_item_meta.contains(&path)
+            || self.model.tab.browser.pending_item_meta.len() >= MAX_PENDING_ITEM_META
+        {
+            return;
+        }
+        let Some(origin) = self
+            .model
+            .tab
+            .root
+            .as_ref()
+            .filter(|root| contains(root, &path))
+            .cloned()
+        else {
+            return;
+        };
+        if self
+            .model
+            .tab
+            .browser
+            .pending_item_meta
+            .insert(path.clone())
+        {
+            let epoch = self.model.tab.browser.epoch;
+            self.model.effects.push(Effect::ScanItemMeta {
+                epoch,
+                scope: origin,
+                path,
             });
             self.flush_effects();
         }
@@ -399,6 +435,12 @@ impl ViewerService {
             ViewerCommand::SetDisplayMode(mode) if !self.viewing_media() => {
                 self.model.display_mode = mode;
                 self.save();
+            }
+            ViewerCommand::SetListViewStyle(style) => {
+                if self.model.list_view_style != style {
+                    self.model.list_view_style = style;
+                    self.save();
+                }
             }
             ViewerCommand::SetSpreadCover(cover) if !self.viewing_media() => {
                 self.recompute_units(cover);

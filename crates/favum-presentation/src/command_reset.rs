@@ -206,6 +206,15 @@ mod tests {
                 },
             ),
             (
+                ViewerCommand::SetListViewStyle(favum_domain::viewing::ListViewStyle::List),
+                Reset {
+                    seek: true,
+                    volume: true,
+                    tab_hover: false,
+                    clicks: true,
+                },
+            ),
+            (
                 ViewerCommand::OpenFolder(p.clone()),
                 Reset {
                     seek: true,

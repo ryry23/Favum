@@ -32,6 +32,11 @@ pub enum Effect {
         scope: PathBuf,
         path: PathBuf,
     },
+    ScanItemMeta {
+        epoch: Epoch,
+        scope: PathBuf,
+        path: PathBuf,
+    },
     ScanTree {
         epoch: Epoch,
         scope: PathBuf,

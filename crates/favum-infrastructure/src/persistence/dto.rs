@@ -1,7 +1,7 @@
 use favum_application::settings::{
     AppSettings, NavExpand, SavedTab, legacy_expand, trim_media_positions, volume,
 };
-use favum_domain::viewing::DisplayMode;
+use favum_domain::viewing::{DisplayMode, ListViewStyle};
 use serde::{Deserialize, Serialize};
 use std::{collections::HashSet, path::PathBuf};
 
@@ -40,6 +40,8 @@ pub(super) struct SettingsDto {
     spread: Option<bool>,
     #[serde(default)]
     mode: Option<ModeDto>,
+    #[serde(default)]
+    list_view_style: Option<ListViewStyleDto>,
     #[serde(default = "default_true")]
     spread_cover: bool,
     #[serde(default = "default_true")]
@@ -126,6 +128,30 @@ impl From<DisplayMode> for ModeDto {
     }
 }
 
+#[derive(Clone, Copy, Serialize, Deserialize)]
+enum ListViewStyleDto {
+    Tile,
+    List,
+}
+
+impl From<ListViewStyleDto> for ListViewStyle {
+    fn from(style: ListViewStyleDto) -> Self {
+        match style {
+            ListViewStyleDto::Tile => Self::Tile,
+            ListViewStyleDto::List => Self::List,
+        }
+    }
+}
+
+impl From<ListViewStyle> for ListViewStyleDto {
+    fn from(style: ListViewStyle) -> Self {
+        match style {
+            ListViewStyle::Tile => Self::Tile,
+            ListViewStyle::List => Self::List,
+        }
+    }
+}
+
 #[derive(Serialize, Deserialize)]
 struct TabDto {
     folder: PathBuf,
@@ -198,6 +224,10 @@ impl From<SettingsDto> for AppSettings {
                     DisplayMode::Single
                 }
             }),
+            list_view_style: dto
+                .list_view_style
+                .map(ListViewStyle::from)
+                .unwrap_or_default(),
             spread_cover: dto.spread_cover,
             sidebar_visible: dto.sidebar_visible,
             thumbnail_edge: favum_application::settings::thumbnail_edge(dto.thumbnail_edge),
@@ -241,6 +271,7 @@ impl From<AppSettings> for SettingsDto {
             folder: s.folder,
             spread: Some(s.display_mode.is_spread()),
             mode: Some(s.display_mode.into()),
+            list_view_style: Some(s.list_view_style.into()),
             spread_cover: s.spread_cover,
             sidebar_visible: s.sidebar_visible,
             thumbnail_edge: s.thumbnail_edge,
@@ -280,6 +311,7 @@ impl From<&AppSettings> for SettingsDto {
             folder: s.folder.clone(),
             spread: Some(s.display_mode.is_spread()),
             mode: Some(s.display_mode.into()),
+            list_view_style: Some(s.list_view_style.into()),
             spread_cover: s.spread_cover,
             sidebar_visible: s.sidebar_visible,
             thumbnail_edge: s.thumbnail_edge,

@@ -39,6 +39,10 @@ pub(super) const NAV_BACK: &str = "戻る（Alt + ←）";
 pub(super) const NAV_FORWARD: &str = "進む（Alt + →）";
 pub(super) const NAV_UP: &str = "親フォルダへ（Backspace）";
 pub(super) const NEW_TAB: &str = "新しいタブ (Ctrl+T)";
+pub(super) const VIEW_TILE: &str = "タイル表示";
+pub(super) const VIEW_LIST: &str = "列スタイル";
+pub(super) const LIST_META_EMPTY: &str = "—";
+pub(super) const LIST_META_SEP: &str = " — ";
 
 // サイドバー
 pub(super) const NAV_REVEAL_CURRENT: &str = "現在のフォルダへ移動";

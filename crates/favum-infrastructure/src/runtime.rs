@@ -58,6 +58,9 @@ impl EffectRunner for Runtime {
                 Effect::ScanCover { epoch, scope, path } => {
                     self.backend.scan_cover(epoch, scope, path);
                 }
+                Effect::ScanItemMeta { epoch, scope, path } => {
+                    self.backend.scan_item_meta(epoch, scope, path);
+                }
                 Effect::ScanTree { epoch, scope, path } => {
                     self.backend.scan_tree(epoch, scope, path);
                 }

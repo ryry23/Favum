@@ -1,6 +1,6 @@
 use super::navigation::{Destination, Visit};
 use crate::{
-    browsing::FolderContents,
+    browsing::{FolderContents, ListItemMeta},
     error::ViewerError,
     ids::{Epoch, Generation, OpenId, PreviewId, VisitId},
     loading::{DecodedImage, ImageRequest, ImageResult},
@@ -94,6 +94,11 @@ pub enum BackgroundEvent {
         path: PathBuf,
         image: Option<PathBuf>,
     },
+    ItemMeta {
+        epoch: Epoch,
+        path: PathBuf,
+        meta: ListItemMeta,
+    },
     /// Child folder names for the tree. Image and document lists stay out of this result.
     Tree {
         epoch: Epoch,
@@ -128,6 +133,7 @@ pub trait BackgroundPort {
     fn pick_folder(&mut self);
     fn scan_folder(&mut self, epoch: Epoch, scope: PathBuf, path: PathBuf);
     fn scan_cover(&mut self, epoch: Epoch, scope: PathBuf, path: PathBuf);
+    fn scan_item_meta(&mut self, _epoch: Epoch, _scope: PathBuf, _path: PathBuf) {}
     fn scan_tree(&mut self, epoch: Epoch, scope: PathBuf, path: PathBuf);
     fn read_metadata(
         &mut self,

@@ -10,7 +10,7 @@ use crate::{
 use favum_domain::{
     navigation::Step,
     shelf::Shelf,
-    viewing::{Direction, DisplayMode},
+    viewing::{Direction, DisplayMode, ListViewStyle},
 };
 use std::path::{Path, PathBuf};
 
@@ -54,6 +54,7 @@ pub enum ViewerCommand {
     Previous,
     MoveSelection(isize),
     SetDisplayMode(DisplayMode),
+    SetListViewStyle(ListViewStyle),
     SetSpreadCover(bool),
     ToggleSidebar,
     SetThumbnailEdge(u32),
@@ -95,6 +96,7 @@ impl ViewerService {
                     .map(|tabs| super::restore::Restore::new(tabs, settings.active)),
                 visit_id: VisitId::default(),
                 display_mode: settings.display_mode,
+                list_view_style: settings.list_view_style,
                 spread_cover: settings.spread_cover,
                 sidebar_visible: settings.sidebar_visible,
                 thumbnail_edge: thumbnail_edge(settings.thumbnail_edge),
