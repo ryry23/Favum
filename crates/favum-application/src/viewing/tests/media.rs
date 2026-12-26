@@ -260,3 +260,61 @@ fn opening_another_folder_records_current_media_position() {
         Some(42.5)
     );
 }
+
+#[test]
+fn media_forward_then_escape_then_forward_reopens_media() {
+    let (mut s, io, _) = setup();
+    s.execute(ViewerCommand::OpenRoot("r".into()));
+    s.poll();
+    folder(&io, s.generation(), "r", 0);
+    if let BackgroundEvent::Folder { contents, .. } = &mut io.borrow_mut().events[0] {
+        contents
+            .media
+            .extend([PathBuf::from("r/a.mp3"), PathBuf::from("r/b.mp3")]);
+    }
+    s.poll();
+    s.execute(ViewerCommand::OpenItem(0));
+    s.poll();
+    assert_eq!(s.media_path(), Some(&PathBuf::from("r/a.mp3")));
+
+    s.execute(ViewerCommand::Navigate(Step::Forward));
+    s.poll();
+    assert_eq!(s.media_path(), Some(&PathBuf::from("r/b.mp3")));
+
+    s.execute(ViewerCommand::ShowList);
+    s.poll();
+    assert!(!s.viewing_media());
+    assert_eq!(s.folder(), Some(&PathBuf::from("r")));
+    assert!(s.can_navigate(Step::Forward));
+
+    s.execute(ViewerCommand::Navigate(Step::Forward));
+    s.poll();
+    assert!(s.viewing_media());
+    assert_eq!(s.media_path(), Some(&PathBuf::from("r/b.mp3")));
+}
+
+#[test]
+fn new_tab_media_forward_then_escape_then_forward_clears_forward_history() {
+    let (mut s, io, _) = setup();
+    s.execute(ViewerCommand::OpenRoot("r".into()));
+    s.poll();
+    folder(&io, s.generation(), "r", 0);
+    if let BackgroundEvent::Folder { contents, .. } = &mut io.borrow_mut().events[0] {
+        contents
+            .media
+            .extend([PathBuf::from("r/a.mp3"), PathBuf::from("r/b.mp3")]);
+    }
+    s.poll();
+    s.execute(ViewerCommand::BackgroundItem(0));
+    s.execute(ViewerCommand::SelectTab(1));
+    s.poll();
+    s.execute(ViewerCommand::Navigate(Step::Forward));
+    s.poll();
+    assert_eq!(s.media_path(), Some(&PathBuf::from("r/b.mp3")));
+
+    s.execute(ViewerCommand::ShowList);
+    s.poll();
+    assert!(!s.viewing_media());
+    assert_eq!(s.folder(), Some(&PathBuf::from("r")));
+    assert!(!s.can_navigate(Step::Forward));
+}
