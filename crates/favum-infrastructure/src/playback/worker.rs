@@ -43,7 +43,7 @@ pub(super) fn run(rx: mpsc::Receiver<Command>, snapshot: Arc<Mutex<MediaSnapshot
                 publish(
                     &snapshot,
                     MediaSnapshot {
-                        generation: favum_application::ids::Generation::new(generation),
+                        generation,
                         path: path.clone(),
                         volume,
                         ..Default::default()
@@ -59,7 +59,7 @@ pub(super) fn run(rx: mpsc::Receiver<Command>, snapshot: Arc<Mutex<MediaSnapshot
                     Err(error) => publish(
                         &snapshot,
                         MediaSnapshot {
-                            generation: favum_application::ids::Generation::new(generation),
+                            generation,
                             path,
                             ready: true,
                             error: Some(error.into_open_error()),

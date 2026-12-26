@@ -1,13 +1,13 @@
 use favum_application::browsing::ListItemMeta;
 use favum_domain::media::is_audio;
 use lofty::{
-    file::{AudioFile, TaggedFileExt},
+    file::{AudioFile, TaggedFile, TaggedFileExt},
     probe::Probe,
-    tag::Accessor,
+    tag::{Accessor, Tag},
 };
 use std::{path::Path, time::UNIX_EPOCH};
 
-const MAX_META_FILE_BYTES: u64 = 256 * 1024 * 1024;
+pub(super) const MAX_AUDIO_TAG_FILE_BYTES: u64 = 256 * 1024 * 1024;
 
 pub(crate) fn read_item_meta(root: &Path, path: &Path) -> ListItemMeta {
     if !crate::filesystem::valid(root, path) {
@@ -30,30 +30,41 @@ pub(crate) fn read_item_meta(root: &Path, path: &Path) -> ListItemMeta {
         album: None,
         duration_secs: None,
     };
-    if is_audio(path) && size_bytes.unwrap_or(0) <= MAX_META_FILE_BYTES {
+    if is_audio(path) && size_bytes.unwrap_or(0) <= MAX_AUDIO_TAG_FILE_BYTES {
         fill_audio_tags(path, &mut meta);
     }
     meta
 }
 
-fn non_empty(value: Option<std::borrow::Cow<'_, str>>) -> Option<String> {
+pub(super) fn non_empty(value: Option<std::borrow::Cow<'_, str>>) -> Option<String> {
     value
         .map(|s| s.trim().to_string())
         .filter(|s| !s.is_empty())
 }
 
+pub(super) fn open_tagged_audio(path: &Path) -> Option<TaggedFile> {
+    if !is_audio(path) {
+        return None;
+    }
+    if std::fs::metadata(path).ok()?.len() > MAX_AUDIO_TAG_FILE_BYTES {
+        return None;
+    }
+    Probe::open(path).ok()?.read().ok()
+}
+
+pub(super) fn primary_tag(tagged: &TaggedFile) -> Option<&Tag> {
+    tagged.primary_tag().or_else(|| tagged.tags().first())
+}
+
 fn fill_audio_tags(path: &Path, meta: &mut ListItemMeta) {
-    let Ok(probe) = Probe::open(path) else {
-        return;
-    };
-    let Ok(tagged) = probe.read() else {
+    let Ok(tagged) = Probe::open(path).and_then(|p| p.read()) else {
         return;
     };
     let secs = tagged.properties().duration().as_secs();
     if secs > 0 {
         meta.duration_secs = Some(secs);
     }
-    if let Some(tag) = tagged.primary_tag().or_else(|| tagged.tags().first()) {
+    if let Some(tag) = primary_tag(&tagged) {
         meta.artist = non_empty(tag.artist());
         meta.album = non_empty(tag.album());
     }

@@ -1,10 +1,13 @@
+use super::audio_meta::{non_empty, open_tagged_audio, primary_tag};
 use favum_application::loading::{DecodedImage, PixelOrder};
-pub(super) use favum_domain::media::is_audio;
-use lofty::{file::TaggedFileExt, picture::PictureType, probe::Probe, tag::Accessor};
+use lofty::{
+    file::{TaggedFile, TaggedFileExt},
+    picture::PictureType,
+    tag::Accessor,
+};
 use std::path::Path;
 
 const MAX_COVER_EDGE: u32 = 2048;
-const MAX_COVER_FILE_BYTES: u64 = 256 * 1024 * 1024;
 
 #[derive(Default)]
 pub(super) struct AudioDetails {
@@ -15,43 +18,23 @@ pub(super) struct AudioDetails {
 }
 
 pub(crate) fn decode_cover(path: &Path, width: u32, height: u32) -> Result<DecodedImage, String> {
-    let bytes = read_cover_bytes(path).ok_or_else(|| "cover image not found".to_string())?;
-    decode_cover_bytes(&bytes, width, height).ok_or_else(|| "cannot open image".to_string())
+    let tagged = open_tagged_audio(path).ok_or_else(|| "cover image not found".to_string())?;
+    let bytes = find_cover_picture(&tagged).ok_or_else(|| "cover image not found".to_string())?;
+    decode_cover_bytes(bytes, width, height).ok_or_else(|| "cannot open image".to_string())
 }
 
 pub(super) fn extract_audio_details(path: &Path) -> AudioDetails {
     let mut details = AudioDetails::default();
-    if !is_audio(path) {
-        return details;
-    }
-    let Ok(meta) = std::fs::metadata(path) else {
+    let Some(tagged_file) = open_tagged_audio(path) else {
         return details;
     };
-    if meta.len() > MAX_COVER_FILE_BYTES {
-        return details;
-    }
-    let Ok(tagged_file) = Probe::open(path).and_then(|p| p.read()) else {
-        return details;
-    };
-    if let Some(tag) = tagged_file
-        .primary_tag()
-        .or_else(|| tagged_file.tags().first())
-    {
+    if let Some(tag) = primary_tag(&tagged_file) {
         details.title = non_empty(tag.title());
         details.artist = non_empty(tag.artist());
         details.album = non_empty(tag.album());
     }
-    if let Some(picture) = tagged_file
-        .primary_tag()
-        .filter(|t| !t.pictures().is_empty())
-        .or_else(|| tagged_file.tags().iter().find(|t| !t.pictures().is_empty()))
-        .and_then(|tag| {
-            tag.pictures()
-                .iter()
-                .find(|p| p.pic_type() == PictureType::CoverFront)
-                .or_else(|| tag.pictures().first())
-        })
-        && let Some(decoded) = decode_cover_bytes(picture.data(), MAX_COVER_EDGE, MAX_COVER_EDGE)
+    if let Some(bytes) = find_cover_picture(&tagged_file)
+        && let Some(decoded) = decode_cover_bytes(bytes, MAX_COVER_EDGE, MAX_COVER_EDGE)
     {
         let decoded = decoded.in_order(PixelOrder::Bgra);
         let [w, h] = decoded.size;
@@ -65,30 +48,17 @@ pub(super) fn extract_audio_details(path: &Path) -> AudioDetails {
     details
 }
 
-fn non_empty(value: Option<std::borrow::Cow<'_, str>>) -> Option<String> {
-    value
-        .map(|s| s.trim().to_string())
-        .filter(|s| !s.is_empty())
-}
-
-fn read_cover_bytes(path: &Path) -> Option<Vec<u8>> {
-    if !is_audio(path) {
-        return None;
-    }
-    if std::fs::metadata(path).ok()?.len() > MAX_COVER_FILE_BYTES {
-        return None;
-    }
-    let tagged_file = Probe::open(path).ok()?.read().ok()?;
-    let tag = tagged_file
+fn find_cover_picture(tagged: &TaggedFile) -> Option<&[u8]> {
+    let tag = tagged
         .primary_tag()
         .filter(|t| !t.pictures().is_empty())
-        .or_else(|| tagged_file.tags().iter().find(|t| !t.pictures().is_empty()))?;
+        .or_else(|| tagged.tags().iter().find(|t| !t.pictures().is_empty()))?;
     let picture = tag
         .pictures()
         .iter()
         .find(|p| p.pic_type() == PictureType::CoverFront)
         .or_else(|| tag.pictures().first())?;
-    Some(picture.data().to_vec())
+    Some(picture.data())
 }
 
 fn decode_cover_bytes(bytes: &[u8], width: u32, height: u32) -> Option<DecodedImage> {
@@ -103,6 +73,7 @@ fn decode_cover_bytes(bytes: &[u8], width: u32, height: u32) -> Option<DecodedIm
 #[cfg(test)]
 mod tests {
     use super::*;
+    use favum_domain::media::is_audio;
     use std::io::Cursor;
 
     #[test]

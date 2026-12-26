@@ -1,9 +1,16 @@
-use super::{PlaybackError, is_media, mpv_engine, reader::Opened};
+use super::{PlaybackError, is_media, mpv_engine, reader::Opened, state::FrameSlot};
 use std::{path::Path, sync::Arc};
 use windows::Win32::{
     Media::MediaFoundation::{MF_VERSION, MFSTARTUP_FULL, MFShutdown, MFStartup},
     System::Com::{COINIT_MULTITHREADED, CoInitializeEx, CoUninitialize},
 };
+
+pub(super) enum SessionClock {
+    /// Monotonic clock relative to stream start (WASAPI `IAudioClock`).
+    Relative(f64),
+    /// Absolute media position reported directly by the backend (libmpv `time-pos`).
+    Absolute(f64),
+}
 
 pub(super) enum OpenedSession {
     Mf(Opened),
@@ -63,39 +70,29 @@ impl OpenedSession {
         }
     }
 
-    pub(super) fn audio_clock_seconds(&mut self) -> Option<f64> {
+    pub(super) fn clock(&mut self) -> Option<SessionClock> {
         match self {
-            Self::Mf(opened) => opened.audio_clock_seconds(),
-            Self::Mpv(opened) => opened.time_pos(),
+            Self::Mf(opened) => opened.audio_clock_seconds().map(SessionClock::Relative),
+            Self::Mpv(opened) => opened.time_pos().map(SessionClock::Absolute),
         }
     }
 
-    pub(super) fn seek(
-        &mut self,
-        target: f64,
-        bgra: &mut Option<Arc<Vec<u8>>>,
-        frame_id: &mut u64,
-        width: &mut u32,
-        height: &mut u32,
-    ) -> Result<(), PlaybackError> {
+    pub(super) fn seek(&mut self, target: f64, frame: &mut FrameSlot) -> Result<(), PlaybackError> {
         match self {
-            Self::Mf(opened) => opened.seek(target, bgra, frame_id, width, height),
-            Self::Mpv(opened) => opened.seek(target, bgra, frame_id, width, height),
+            Self::Mf(opened) => opened.seek(target, frame),
+            Self::Mpv(opened) => opened.seek(target, frame),
         }
     }
 
     pub(super) fn pump(
         &mut self,
         position: f64,
-        bgra: &mut Option<Arc<Vec<u8>>>,
-        frame_id: &mut u64,
-        width: &mut u32,
-        height: &mut u32,
+        frame: &mut FrameSlot,
     ) -> Result<(), PlaybackError> {
         match self {
-            Self::Mf(opened) => opened.pump(position, bgra, frame_id, width, height),
+            Self::Mf(opened) => opened.pump(position, frame),
             Self::Mpv(opened) => {
-                opened.pump(bgra, frame_id, width, height);
+                opened.pump(frame);
                 Ok(())
             }
         }

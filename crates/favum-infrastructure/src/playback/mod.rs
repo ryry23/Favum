@@ -16,7 +16,11 @@ mod mf;
 #[cfg(windows)]
 mod mpv_engine;
 #[cfg(windows)]
+mod mpv_ffi;
+#[cfg(windows)]
 mod reader;
+#[cfg(windows)]
+mod reader_config;
 mod state;
 #[cfg(windows)]
 mod sync;
@@ -24,7 +28,7 @@ mod sync;
 mod video_stream;
 pub(super) mod video_thumb;
 
-use favum_application::{error::ViewerError, ports::MediaSnapshot};
+use favum_application::{error::ViewerError, ids::Generation, ports::MediaSnapshot};
 use std::{
     fmt,
     path::{Path, PathBuf},
@@ -80,7 +84,7 @@ type Wake = Arc<dyn Fn() + Send + Sync>;
 
 enum Command {
     Open {
-        generation: u64,
+        generation: Generation,
         root: PathBuf,
         path: PathBuf,
     },
@@ -110,7 +114,7 @@ impl MediaPlayer {
             thread: Some(thread),
         }
     }
-    pub fn open(&self, generation: u64, root: PathBuf, path: PathBuf) {
+    pub fn open(&self, generation: Generation, root: PathBuf, path: PathBuf) {
         let _ = self.tx.send(Command::Open {
             generation,
             root,
@@ -151,7 +155,7 @@ impl Drop for MediaPlayer {
 }
 
 pub(super) fn is_media(path: &Path) -> bool {
-    cover::is_audio(path) || favum_domain::media::is_video(path)
+    favum_domain::media::is_audio(path) || favum_domain::media::is_video(path)
 }
 
 #[cfg(test)]
@@ -176,7 +180,7 @@ mod tests {
     fn missing_media_fails_to_open() {
         let player = MediaPlayer::new(Arc::new(|| {}));
         player.open(
-            1,
+            Generation::new(1),
             PathBuf::from("missing-root"),
             PathBuf::from("missing.mp4"),
         );
@@ -208,7 +212,7 @@ mod tests {
         std::fs::write(&broken, b"not a valid mp4").unwrap();
 
         let player = MediaPlayer::new(Arc::new(|| {}));
-        player.open(2, canonical.clone(), broken);
+        player.open(Generation::new(2), canonical.clone(), broken);
         let started = Instant::now();
         loop {
             let snapshot = player.snapshot();

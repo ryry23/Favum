@@ -380,25 +380,18 @@ fn seek_clears_stale_frame_for_delayed_video() {
     let _engine = crate::playback::engine::Engine::start();
     let video_delay = write_temp_avi("video-delay-seek.avi", &test_avi(5, 0));
     let mut opened = Opened::open(&video_delay).expect("video delay avi");
-    let mut frame = None;
-    let mut frame_id = 0;
-    let mut width = 0;
-    let mut height = 0;
+    let mut slot = FrameSlot::default();
 
-    opened
-        .pull_due_video(0.6, 32, &mut frame, &mut frame_id, &mut width, &mut height)
-        .unwrap();
-    assert!(frame.is_some(), "expected a frame once past 0.5s delay");
-    let prev_frame_id = frame_id;
+    opened.pull_due_video(0.6, 32, &mut slot).unwrap();
+    assert!(slot.bgra.is_some(), "expected a frame once past 0.5s delay");
+    let prev_frame_id = slot.frame_id;
 
-    opened
-        .seek(0.0, &mut frame, &mut frame_id, &mut width, &mut height)
-        .unwrap();
+    opened.seek(0.0, &mut slot).unwrap();
     assert!(
-        frame.is_none(),
+        slot.bgra.is_none(),
         "seeking before delayed first frame must clear stale frame"
     );
-    assert!(frame_id > prev_frame_id);
+    assert!(slot.frame_id > prev_frame_id);
 
     let _ = std::fs::remove_file(video_delay);
 }
