@@ -216,13 +216,14 @@ impl Viewer {
             self.service.view_model().display_mode() == DisplayMode::ToRight,
         );
         if let Some(error) = error_text.filter(|_| displayed.is_empty()) {
-            root = root.child(
-                div()
-                    .absolute()
-                    .left(px(left))
-                    .top(px(top))
-                    .child(error.to_string()),
-            );
+            root = root.child(ui::error_card_overlay(
+                left,
+                top,
+                width - left,
+                height - top,
+                error,
+                None,
+            ));
         }
         let cache = self.image_cache.read(cx);
         let mut presented_pending = false;
@@ -255,13 +256,14 @@ impl Viewer {
                         .object_fit(ObjectFit::Contain),
                 );
             } else if cache.failed(request) {
-                root = root.child(
-                    div()
-                        .absolute()
-                        .left(px(rect[0] + left))
-                        .top(px(rect[1] + top))
-                        .child(text::IMAGE_LOAD_FAILED),
-                );
+                root = root.child(ui::error_card_overlay(
+                    rect[0] + left,
+                    rect[1] + top,
+                    rect[2],
+                    rect[3],
+                    text::IMAGE_LOAD_FAILED,
+                    None,
+                ));
             }
         }
         if presented_pending {
