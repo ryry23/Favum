@@ -20,6 +20,9 @@ pub(super) struct Playback {
     bgra: Option<Arc<Vec<u8>>>,
     frame_id: u64,
     error: Option<PlaybackError>,
+    title: Option<String>,
+    artist: Option<String>,
+    album: Option<String>,
     #[cfg(windows)]
     inner: reader::Opened,
     clock: Option<Instant>,
@@ -68,6 +71,9 @@ impl Playback {
             error: self.error.as_ref().map(PlaybackError::to_viewer_error),
             ready: true,
             volume,
+            title: self.title.clone(),
+            artist: self.artist.clone(),
+            album: self.album.clone(),
         }
     }
 
@@ -204,14 +210,18 @@ pub(super) fn open_playback(
     {
         let mut opened = engine.open(path)?;
         let has_video = opened.has_video();
-        let (width, height, first_frame) = if !has_video && cover::is_audio(path) {
-            match cover::extract_cover(path) {
-                Some((w, h, bgra)) => (w, h, Some(Arc::new(bgra))),
-                None => (0, 0, None),
-            }
-        } else {
-            opened.take_video_info()
-        };
+        let (width, height, first_frame, title, artist, album) =
+            if !has_video && cover::is_audio(path) {
+                let details = cover::extract_audio_details(path);
+                let (w, h, frame) = match details.cover {
+                    Some((w, h, bgra)) => (w, h, Some(Arc::new(bgra))),
+                    None => (0, 0, None),
+                };
+                (w, h, frame, details.title, details.artist, details.album)
+            } else {
+                let (w, h, frame) = opened.take_video_info();
+                (w, h, frame, None, None, None)
+            };
         let frame_id = u64::from(first_frame.is_some());
         let mut playback = Playback {
             generation,
@@ -225,6 +235,9 @@ pub(super) fn open_playback(
             bgra: first_frame,
             frame_id,
             error: None,
+            title,
+            artist,
+            album,
             inner: opened,
             clock: None,
             clock_origin: 0.,

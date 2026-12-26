@@ -268,6 +268,12 @@ pub(super) fn image_label_overlay_bg() -> u32 {
     (active_palette().bg_seek_rail << 8) | 0xdc
 }
 
+pub(super) const AUDIO_OVERLAY_TITLE: u32 = 0xf4f6f9;
+pub(super) const AUDIO_OVERLAY_SUBTITLE: u32 = 0xd0d6df;
+pub(super) const AUDIO_OVERLAY_SCRIM_CLEAR: u32 = 0x00000000;
+pub(super) const AUDIO_OVERLAY_SCRIM_MID: u32 = 0x00000073;
+pub(super) const AUDIO_OVERLAY_SCRIM_DARK: u32 = 0x000000eb;
+
 pub(super) const RADIUS_TAB: f32 = 6.;
 pub(super) const RADIUS_NAV: f32 = 6.;
 pub(super) const RADIUS_SM: f32 = 8.;

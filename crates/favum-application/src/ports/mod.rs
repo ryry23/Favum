@@ -26,6 +26,9 @@ pub struct MediaSnapshot {
     pub error: Option<ViewerError>,
     pub ready: bool,
     pub volume: f32,
+    pub title: Option<String>,
+    pub artist: Option<String>,
+    pub album: Option<String>,
 }
 impl Default for MediaSnapshot {
     fn default() -> Self {
@@ -44,6 +47,9 @@ impl Default for MediaSnapshot {
             error: None,
             ready: false,
             volume: 1.,
+            title: None,
+            artist: None,
+            album: None,
         }
     }
 }
