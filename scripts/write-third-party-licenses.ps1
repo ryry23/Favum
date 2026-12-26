@@ -47,7 +47,7 @@ $rows = [Collections.Generic.List[string]]::new()
 # Reviewed exceptions declaring Apache-2.0 without a separate Apache license file.
 $apacheOnly = @(
     'accesskit 0.24.1', 'accesskit_consumer 0.38.0', 'accesskit_windows 0.34.0',
-    'lofty 0.22.4', 'lofty_attr 0.11.1', 'profiling-procmacros 1.0.18', 'ogg_pager 0.7.2', 'lyon_geom 1.0.20', 'lyon_path 1.0.19',
+    'lofty 0.26.0', 'lofty_attr 0.14.0', 'profiling-procmacros 1.0.18', 'ogg_pager 0.8.0', 'lyon_geom 1.0.20', 'lyon_path 1.0.19',
     'profiling 1.0.18', 'svg_fmt 0.4.5', 'dunce 1.0.5'
 )
 $patterns = @{

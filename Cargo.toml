@@ -9,17 +9,17 @@ fast_image_resize = { version = "6", default-features = false, features = ["std"
 hayro = "0.10"
 image = { version = "0.25", default-features = false, features = ["jpeg", "png", "webp", "bmp", "tiff", "gif", "ico"] }
 jpeg-decoder = { version = "0.3", default-features = false }
-lofty = "0.22"
+lofty = "0.26"
 png = "0.18"
 roxmltree = "0.20"
 zip = { version = "2", default-features = false, features = ["deflate"] }
-rfd = "0.15"
+rfd = "0.18"
 serde = { version = "1", features = ["derive"] }
-ron = "0.11"
+ron = "0.12"
 async-channel = "2"
 dunce = "1.0.5"
 raw-window-handle = "0.6.2"
-windows-sys = { version = "0.61.2", features = ["Win32_UI_Input_KeyboardAndMouse", "Win32_UI_WindowsAndMessaging"] }
+windows-sys = { version = "0.101.0", features = ["Win32_UI_Input_KeyboardAndMouse", "Win32_UI_WindowsAndMessaging"] }
 windows = { version = "0.62.2", features = [
     "Win32_Foundation",
     "Win32_Graphics_Gdi",
