@@ -74,7 +74,7 @@ impl Harness {
     fn idle(&self) {
         assert!(
             self.started
-                .recv_timeout(Duration::from_millis(100))
+                .recv_timeout(Duration::from_millis(25))
                 .is_err()
         );
     }
