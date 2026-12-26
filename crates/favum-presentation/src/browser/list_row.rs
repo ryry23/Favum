@@ -61,15 +61,7 @@ pub(super) fn format_size(bytes: Option<u64>) -> String {
 }
 
 pub(super) fn format_duration(secs: Option<u64>) -> Option<String> {
-    let secs = secs?;
-    let h = secs / 3600;
-    let m = (secs % 3600) / 60;
-    let s = secs % 60;
-    if h > 0 {
-        Some(format!("{h}:{m:02}:{s:02}"))
-    } else {
-        Some(format!("{m}:{s:02}"))
-    }
+    secs.map(layout::format_duration_secs)
 }
 
 /// Convert UNIX seconds to UTC `YYYY-MM-DD` without external crates.
@@ -93,12 +85,7 @@ pub(super) fn format_date(secs: Option<i64>) -> String {
 
 pub(super) fn audio_tag_line(meta: Option<&ListItemMeta>) -> Option<String> {
     let meta = meta?;
-    match (meta.artist.as_deref(), meta.album.as_deref()) {
-        (Some(a), Some(b)) => Some(format!("{a}{}{b}", text::LIST_META_SEP)),
-        (Some(a), None) => Some(a.to_string()),
-        (None, Some(b)) => Some(b.to_string()),
-        (None, None) => None,
-    }
+    text::audio_subtitle(meta.artist.as_deref(), meta.album.as_deref())
 }
 
 fn display_name(path: &Path) -> String {

@@ -75,11 +75,13 @@ pub(super) fn collect_overscan(
         if range.contains(&i) {
             continue;
         }
-        if let Some(image_idx) = c.image_index(i)
-            && let Some(img) = c.images.get(image_idx)
-        {
+        let path = c
+            .image_index(i)
+            .and_then(|idx| c.images.get(idx).map(|img| &img.path))
+            .or_else(|| c.media_index(i).and_then(|idx| c.media.get(idx)));
+        if let Some(path) = path {
             overscan.push(service.request(
-                img.path.clone(),
+                path.clone(),
                 grid_layout.request_edge,
                 grid_layout.request_edge,
             ));
