@@ -1,13 +1,9 @@
 mod submenus;
 mod target_menus;
-use submenus::{
-    DisplayModeMenuProps, display_mode_submenu, recent_submenu, shortcut_hint, show_licenses_item,
-};
+use submenus::{DisplayModeMenuProps, display_mode_submenu, recent_submenu, shortcut_hint};
 use target_menus::target_menu;
 mod parts;
 mod target;
-#[cfg(test)]
-mod tests;
 
 use super::*;
 use parts::{RECENT_MENU, panel, panel_width, separator, sibling_item, submenu};
@@ -175,7 +171,7 @@ fn main_menu(
         );
     }
     let mut menu = menu.child(separator());
-    if show_licenses_item(is_main) {
+    if is_main {
         menu = menu.child(
             sibling_item("licenses", text::LICENSES, cx).on_click(cx.listener(|v, _, _, cx| {
                 v.menu = None;

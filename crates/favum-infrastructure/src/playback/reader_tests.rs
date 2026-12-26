@@ -132,8 +132,8 @@ struct TestAviSpec {
 impl TestAviSpec {
     fn new(video_start: u32, audio_start: u32) -> Self {
         Self {
-            width: 160,
-            height: 120,
+            width: 32,
+            height: 24,
             fps: 10,
             frames: 20,
             sample_rate: 22_050,
@@ -247,18 +247,17 @@ fn write_movi(buf: &mut Vec<u8>, spec: &TestAviSpec) -> Vec<([u8; 4], u32, u32, 
     let movi = begin_list(buf, b"movi");
     let movi_data_start = buf.len() - 4;
     let mut index = Vec::new();
+    let bright_frame = vec![255u8; spec.frame_bytes() as usize];
+    let dark_frame = vec![32u8; spec.frame_bytes() as usize];
     for i in 0..spec.frames {
         let offset = (buf.len() - movi_data_start) as u32;
         buf.extend(b"00db");
         write_u32(buf, spec.frame_bytes());
-        let pixel = if i % spec.fps == 0 {
-            [255, 255, 255]
+        buf.extend_from_slice(if i % spec.fps == 0 {
+            &bright_frame
         } else {
-            [32, 32, 32]
-        };
-        for _ in 0..(spec.width * spec.height) {
-            buf.extend(pixel);
-        }
+            &dark_frame
+        });
         index.push((*b"00db", 0x10u32, offset, spec.frame_bytes()));
 
         let offset = (buf.len() - movi_data_start) as u32;

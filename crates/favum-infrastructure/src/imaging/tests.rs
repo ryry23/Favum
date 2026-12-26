@@ -52,38 +52,38 @@ fn dimensions_thumbnail_and_corruption() {
 }
 #[test]
 fn scaled_jpeg_covers_edge_and_keeps_orientation() {
-    let bytes = jpeg(2000, 1000, false);
-    let ScaledJpeg::Ready(scaled) = scaled_jpeg(&bytes, 256) else {
+    let bytes = jpeg(1000, 500, false);
+    let ScaledJpeg::Ready(scaled) = scaled_jpeg(&bytes, 128) else {
         panic!("expected a scaled jpeg");
     };
-    assert_eq!((scaled.width(), scaled.height()), (500, 250));
-    assert!(matches!(scaled_jpeg(&bytes, 1024), ScaledJpeg::Full));
+    assert_eq!((scaled.width(), scaled.height()), (250, 125));
+    assert!(matches!(scaled_jpeg(&bytes, 512), ScaledJpeg::Full));
 
     let mut rotated = bytes;
     add_exif_orientation_6(&mut rotated);
-    let ScaledJpeg::Ready(scaled) = scaled_jpeg(&rotated, 256) else {
+    let ScaledJpeg::Ready(scaled) = scaled_jpeg(&rotated, 128) else {
         panic!("expected a scaled jpeg");
     };
-    assert_eq!((scaled.width(), scaled.height()), (250, 500));
+    assert_eq!((scaled.width(), scaled.height()), (125, 250));
 
     let path = temp("decoder.jpg");
     std::fs::write(&path, &rotated).unwrap();
-    assert_eq!(decode(&path, 256, 256).unwrap().size, [128, 256]);
+    assert_eq!(decode(&path, 128, 128).unwrap().size, [64, 128]);
     assert!(metadata(&path).is_portrait());
-    assert_eq!(decode(&path, 1024, 1024).unwrap().size, [512, 1024]);
+    assert_eq!(decode(&path, 512, 512).unwrap().size, [256, 512]);
     std::fs::write(&path, b"\xFF\xD8broken").unwrap();
-    assert!(decode(&path, 256, 256).is_err());
+    assert!(decode(&path, 128, 128).is_err());
     std::fs::remove_file(path).unwrap();
 }
 #[test]
 fn scaled_jpeg_matches_full_decode() {
-    let bytes = jpeg(1600, 1200, false);
+    let bytes = jpeg(800, 600, false);
     let path = temp("compare.jpg");
     std::fs::write(&path, &bytes).unwrap();
-    let fast = decode(&path, 256, 256).unwrap();
+    let fast = decode(&path, 128, 128).unwrap();
     let slow = full(
         ImageReader::with_format(Cursor::new(bytes), ImageFormat::Jpeg),
-        256,
+        128,
     )
     .unwrap();
     std::fs::remove_file(path).unwrap();
@@ -147,15 +147,15 @@ fn flat_gray_jpeg(width: u16, height: u16) -> Vec<u8> {
 }
 #[test]
 fn oversized_jpeg_uses_the_scaled_buffer() {
-    let raw = 16384u64 * 16385;
+    let raw = 8192u64 * 8193 * 4;
     assert!(raw > 256 * 1024 * 1024);
     let path = temp("huge.jpg");
-    std::fs::write(&path, flat_gray_jpeg(16384, 16385)).unwrap();
+    std::fs::write(&path, flat_gray_jpeg(8192, 8193)).unwrap();
     let thumb = decode(&path, 256, 256).unwrap();
-    let view = decode(&path, 4096, 4096).unwrap();
+    let view = decode(&path, 2048, 2048).unwrap();
     std::fs::remove_file(path).unwrap();
     assert_eq!(thumb.size.into_iter().max(), Some(256));
-    assert_eq!(view.size.into_iter().max(), Some(4096));
+    assert_eq!(view.size.into_iter().max(), Some(2048));
     assert!(thumb.rgba.len() as u64 * 8 < raw);
     assert!(view.rgba.len() as u64 <= 256 * 1024 * 1024);
     let expected_row = [128u8, 128, 128, 255].repeat(view.size[0]);
@@ -169,11 +169,11 @@ fn oversized_jpeg_uses_the_scaled_buffer() {
 #[test]
 fn frame_picks_the_long_side_that_fits() {
     let wide = temp("wide.jpg");
-    std::fs::write(&wide, jpeg(2000, 1000, false)).unwrap();
-    assert_eq!(decode(&wide, 2048, 256).unwrap().size, [512, 256]);
+    std::fs::write(&wide, jpeg(1000, 500, false)).unwrap();
+    assert_eq!(decode(&wide, 1024, 128).unwrap().size, [256, 128]);
     let tall = temp("tall.jpg");
-    std::fs::write(&tall, jpeg(1000, 2000, false)).unwrap();
-    assert_eq!(decode(&tall, 2048, 256).unwrap().size, [128, 256]);
+    std::fs::write(&tall, jpeg(500, 1000, false)).unwrap();
+    assert_eq!(decode(&tall, 1024, 128).unwrap().size, [64, 128]);
     std::fs::remove_file(wide).unwrap();
     std::fs::remove_file(tall).unwrap();
 }

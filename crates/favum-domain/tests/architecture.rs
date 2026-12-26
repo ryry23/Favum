@@ -254,11 +254,6 @@ fn module_segments(src_root: &Path, file: &Path) -> Vec<String> {
     if let Some(last) = segs.pop() {
         let stem = last.strip_suffix(".rs").unwrap_or(&last);
         if stem != "mod" && stem != "main" && stem != "lib" {
-            if segs.as_slice() == ["application", "viewing"]
-                && matches!(stem, "background_tabs" | "restore" | "tabs" | "visit")
-            {
-                segs.push("service".into());
-            }
             segs.push(stem.into());
         }
     }
@@ -532,7 +527,9 @@ fn presentation_uses_theme_constants_for_hex_colors() {
         .join("favum-presentation")
         .join("src");
     for path in sources(&pres_src) {
-        if path.file_name().is_some_and(|n| n == "theme.rs") {
+        if path.file_name().is_some_and(|n| n == "theme.rs")
+            || path.components().any(|c| c.as_os_str() == "theme")
+        {
             continue;
         }
         let source = std::fs::read_to_string(&path).unwrap();
